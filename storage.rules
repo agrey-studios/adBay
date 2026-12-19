@@ -1,0 +1,86 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUploadSize() {
+      return request.resource != null && request.resource.size <= 5 * 1024 * 1024;
+    }
+
+    function isSafeRasterImage() {
+      return request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    }
+
+    function isImageOrPdf() {
+      return isSafeRasterImage()
+        || request.resource.contentType == 'application/pdf';
+    }
+
+    // Seller KYC documents (private to owner & admin)
+    match /sellers/{userId}/{fileName} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId) && isValidUploadSize() && isImageOrPdf();
+    }
+
+    // Courier National ID & verification photos (private to owner & admin)
+    match /couriers/{userId}/{fileName} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId) && isValidUploadSize() && isImageOrPdf();
+    }
+
+    // Logistics partner documents (private to owner)
+    match /logistics/{userId}/{fileName} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId) && isValidUploadSize() && isImageOrPdf();
+    }
+
+    // Official brand documents & premise photos
+    match /brands/{userId}/{fileName} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId) && isValidUploadSize() && isImageOrPdf();
+    }
+
+    // User profile pictures (public read, owner write)
+    match /users/{userId}/{fileName} {
+      allow read: if true;
+      allow write: if isOwner(userId)
+        && isValidUploadSize()
+        && isSafeRasterImage();
+    }
+
+    // Store logos and banners (public read, owner write)
+    match /stores/{userId}/{fileName} {
+      allow read: if true;
+      allow write: if isOwner(userId)
+        && isValidUploadSize()
+        && isSafeRasterImage();
+    }
+
+    // Product gallery images uploaded by seller (public read, owner write)
+    match /products/{userId}/{fileName} {
+      allow read: if true;
+      allow write: if isOwner(userId)
+        && isValidUploadSize()
+        && isSafeRasterImage();
+    }
+
+    // Delivery proof photos uploaded by courier
+    match /deliveries/{deliveryId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && isValidUploadSize()
+        && isSafeRasterImage();
+    }
+  }
+}

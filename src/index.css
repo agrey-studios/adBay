@@ -1,0 +1,120 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", "Roboto", system-ui, -apple-system, sans-serif;
+  --font-sans: "Roboto", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-adbay-bg: #121212;
+  --color-adbay-sidebar: #000000;
+  --color-adbay-card: #181818;
+  --color-adbay-elevated: #242424;
+  --color-adbay-hover: #2a2a2a;
+  --color-adbay-lime: #9dfc03;
+  --color-adbay-lime-hover: #8be600;
+  --color-adbay-green: #1db954;
+  --color-adbay-green-bright: #1ed760;
+  --color-adbay-amber: #f59e0b;
+  --color-adbay-orange: #ea580c;
+  --color-adbay-muted: #b3b3b3;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    color: #0f172a;
+    background-color: #f6f7f9;
+    color-scheme: light;
+    overflow-anchor: none;
+  }
+
+  html.dark {
+    color: #ffffff;
+    background-color: #121212;
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #f6f7f9;
+    color: #0f172a;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  html.dark body {
+    background-color: #121212;
+    color: #ffffff;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  input, select, textarea {
+    color-scheme: light;
+  }
+
+  html.dark input,
+  html.dark select,
+  html.dark textarea {
+    color-scheme: dark;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.adbay-btn-primary {
+  background-color: #9dfc03;
+  color: #0f172a;
+  font-weight: 700;
+  transition: background-color 150ms ease, transform 100ms ease;
+}
+
+.adbay-btn-primary:hover:not(:disabled) {
+  background-color: #8be600;
+}
+
+.adbay-card-equal {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.dark-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.dark-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dark-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+  border-radius: 9999px;
+}
+
+.dark-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.32);
+}
+
+html.dark .dark-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+html.dark .dark-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}

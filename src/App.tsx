@@ -1,0 +1,223 @@
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AlertTriangle, LogOut } from 'lucide-react';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { ToastContainer } from './components/common/ToastContainer';
+import { LeftSidebar } from './components/layout/LeftSidebar';
+import { Header } from './components/layout/Header';
+import { MobileBottomNav } from './components/layout/MobileBottomNav';
+import { RightShoppingPanel } from './components/layout/RightShoppingPanel';
+import { Footer } from './components/layout/Footer';
+import { ConfirmActionProvider } from './context/ConfirmActionContext';
+import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
+import { HomePage } from './pages/HomePage';
+import { ListingPage } from './pages/ListingPage';
+import { CategoriesPage } from './pages/CategoriesPage';
+import { StoresPage } from './pages/StoresPage';
+import { CmsPageView } from './pages/CmsPageView';
+import { ProductDetailPage } from './pages/ProductDetailPage';
+import { CartPage } from './pages/CartPage';
+import { CheckoutPage } from './pages/CheckoutPage';
+import { AuthPage } from './pages/AuthPage';
+import { CustomerDashboardPage } from './pages/CustomerDashboardPage';
+import { SellOnboardingPage } from './pages/SellOnboardingPage';
+import { SellerDashboardPage } from './pages/SellerDashboardPage';
+import { CourierDashboardPage } from './pages/CourierDashboardPage';
+import { LogisticsDashboardPage } from './pages/LogisticsDashboardPage';
+import { CourierCompanyDashboardPage } from './pages/CourierCompanyDashboardPage';
+import { PickupStationDashboardPage } from './pages/PickupStationDashboardPage';
+import { PartnerRegisterPage } from './pages/PartnerRegisterPage';
+import { ShipmentDetailPage } from './pages/ShipmentDetailPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
+
+function ScrollToTop() {
+  const { pathname, search, hash } = useLocation();
+
+  useEffect(() => {
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (hash) {
+      let targetId = hash.slice(1);
+      try {
+        targetId = decodeURIComponent(targetId);
+      } catch {
+        // Keep raw fragment if percent-decoding fails
+      }
+      const targetEl = targetId ? document.getElementById(targetId) : null;
+      if (targetEl) {
+        targetEl.scrollIntoView();
+        return;
+      }
+    }
+
+    const scrollTopNow = () => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+
+    scrollTopNow();
+    const rafId = window.requestAnimationFrame(scrollTopNow);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [pathname, search, hash]);
+
+  return null;
+}
+
+function AppShell() {
+  const location = useLocation();
+  const { isSuspended, userProfile, siteContent, logout } = useMarketplace();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [rightPanelOpen, setRightPanelOpen] = useState(false);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const isAdminRoute =
+    location.pathname === '/admin' || location.pathname.startsWith('/admin/');
+  const isPortalRoute = ['/seller', '/logistics', '/courier', '/courier-company', '/station'].some(
+    (p) => location.pathname === p || location.pathname.startsWith(`${p}/`)
+  );
+  const hideStorefrontChrome = isAdminRoute || isPortalRoute;
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  useEffect(() => {
+    if (hideStorefrontChrome && rightPanelOpen) {
+      setRightPanelOpen(false);
+    }
+    if (hideStorefrontChrome && mobileMenuOpen) {
+      setMobileMenuOpen(false);
+    }
+  }, [hideStorefrontChrome, rightPanelOpen, mobileMenuOpen]);
+
+  if (isSuspended) {
+    return (
+      <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#121212] text-slate-900 dark:text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white dark:bg-[#181818] border border-red-500/30 rounded-[10px] p-6 space-y-4 text-center shadow-sm dark:shadow-none">
+          <div className="w-12 h-12 rounded-full bg-red-500/15 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h1 className="text-[20px] font-extrabold text-slate-900 dark:text-white">Account Suspended</h1>
+          <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
+            The adBay account for <strong className="text-slate-900 dark:text-white">{userProfile?.email}</strong> has been suspended by an administrator. Please contact{' '}
+            <span className="text-[#15803D] dark:text-[#1DB954] font-semibold">{siteContent.contactEmail}</span> for review.
+          </p>
+          <button
+            type="button"
+            onClick={logout}
+            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-white text-[13px] font-bold rounded-full inline-flex items-center gap-2"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+        <ToastContainer />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex bg-[#F6F7F9] dark:bg-[#121212] text-slate-900 dark:text-white">
+      {!isAdminRoute && !isPortalRoute && (
+        <LeftSidebar
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen pb-14 lg:pb-0">
+        {mapsQuotaExceeded && (
+          <div
+            role="alert"
+            className="sticky top-0 z-50 bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2 text-[12px] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="font-medium">
+              Live map view is temporarily unavailable. Location details remain accessible below.
+            </span>
+            <button
+              type="button"
+              onClick={() => setMapsQuotaExceeded(false)}
+              className="px-2 py-0.5 rounded bg-amber-200 hover:bg-amber-300 font-bold text-[11px]"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        {!isAdminRoute && !isPortalRoute && (
+          <Header
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            rightPanelOpen={hideStorefrontChrome ? false : rightPanelOpen}
+            onToggleRightPanel={() => setRightPanelOpen((o) => !o)}
+            showLeftSidebarToggle={!isAdminRoute}
+            showRightPanelToggle={!isAdminRoute}
+          />
+        )}
+        <main className="flex-1">
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/shop" element={<ListingPage />} />
+            <Route path="/deals" element={<ListingPage />} />
+            <Route path="/search" element={<ListingPage />} />
+            <Route path="/category/:slug" element={<ListingPage />} />
+            <Route path="/categories" element={<CategoriesPage />} />
+            <Route path="/brands" element={<StoresPage />} />
+            <Route path="/stores" element={<StoresPage />} />
+            <Route path="/page/:slug" element={<CmsPageView />} />
+            <Route path="/product/:slug" element={<ProductDetailPage />} />
+            <Route path="/cart" element={<CartPage />} />
+            <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/auth" element={<AuthPage />} />
+            <Route path="/account" element={<CustomerDashboardPage />} />
+            <Route path="/track" element={<Navigate to="/account?tab=tracking" replace />} />
+            <Route path="/sell" element={<SellOnboardingPage />} />
+            <Route path="/seller" element={<SellerDashboardPage />} />
+            <Route path="/courier" element={<CourierDashboardPage />} />
+            <Route path="/logistics" element={<LogisticsDashboardPage />} />
+            <Route path="/logistics/:companyId" element={<LogisticsDashboardPage />} />
+            <Route path="/partner/register" element={<PartnerRegisterPage />} />
+            <Route path="/courier-company" element={<CourierCompanyDashboardPage />} />
+            <Route path="/courier-company/:orgId" element={<CourierCompanyDashboardPage />} />
+            <Route path="/station" element={<PickupStationDashboardPage />} />
+            <Route path="/station/:stationId" element={<PickupStationDashboardPage />} />
+            <Route path="/shipments/:shipmentId" element={<ShipmentDetailPage />} />
+            <Route path="/admin" element={<AdminDashboardPage />} />
+            <Route path="/admin/*" element={<AdminDashboardPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </main>
+        {!isAdminRoute && !isPortalRoute && <Footer />}
+      </div>
+
+      {!isAdminRoute && !isPortalRoute && (
+        <RightShoppingPanel
+          open={rightPanelOpen}
+          onClose={() => setRightPanelOpen(false)}
+        />
+      )}
+
+      {!isAdminRoute && !isPortalRoute && <MobileBottomNav />}
+      <ToastContainer />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <MarketplaceProvider>
+        <ConfirmActionProvider>
+          <BrowserRouter>
+            <ScrollToTop />
+            <AppShell />
+          </BrowserRouter>
+        </ConfirmActionProvider>
+      </MarketplaceProvider>
+    </ErrorBoundary>
+  );
+}

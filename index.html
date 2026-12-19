@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#9dfc03" />
+    <title>adBay – Buy &amp; Sell Online | B2C Retail Marketplace</title>
+    <meta
+      name="description"
+      content="Shop smartphones, laptops, electronics, fashion, and home essentials from verified sellers on adBay.co.ke with M-Pesa &amp; nationwide delivery."
+    />
+    <meta property="og:title" content="adBay – Buy &amp; Sell Online | B2C Retail Marketplace" />
+    <meta
+      property="og:description"
+      content="Shop smartphones, laptops, electronics, fashion, and home essentials from verified sellers on adBay.co.ke with M-Pesa &amp; nationwide delivery."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="adBay" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="adBay – Buy &amp; Sell Online | B2C Retail Marketplace" />
+    <meta
+      name="twitter:description"
+      content="Shop smartphones, laptops, electronics, fashion, and home essentials from verified sellers on adBay.co.ke."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&family=Roboto:wght@400;500;700;900&display=swap"
+      rel="stylesheet"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "adBay",
+        "alternateName": "adBay Marketplace",
+        "url": "https://www.adbay.co.ke",
+        "description": "Trusted B2C multivendor e-commerce marketplace connecting independent sellers directly with consumers.",
+        "potentialAction": {
+          "@type": "SearchAction",
+          "target": "https://www.adbay.co.ke/search?q={search_term_string}",
+          "query-input": "required name=search_term_string"
+        }
+      }
+    </script>
+    <script>
+      (function () {
+        try {
+          var isDark = localStorage.getItem('adbay_theme_v1') === 'dark';
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute('content', isDark ? '#121212' : '#9dfc03');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F6F7F9] text-slate-900 dark:bg-[#121212] dark:text-[#FFFFFF] antialiased selection:bg-[#9dfc03] selection:text-black">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

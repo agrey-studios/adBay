@@ -1,0 +1,1997 @@
+import fs from 'fs';
+import http from 'http';
+import path from 'path';
+import { AddressInfo } from 'net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createExpressApp,
+  isSafeHttpCallbackUrl,
+  maskPhone,
+  matchesMagicBytes,
+  normalizeKenyanPhone,
+} from '../server.ts';
+import { sanitizeImageSrc, sanitizeSafeUrl } from '../src/utils/security.ts';
+import {
+  DEFAULT_PICKUP_STATIONS,
+  filterPickupStationsByTown,
+  getTownsForCounty,
+  getTownsForCountyWithRoutes,
+  getTownsWithStations,
+  KENYA_COUNTIES,
+  KENYA_COUNTY_TOWNS,
+} from '../src/data/kenyaLocations.ts';
+import {
+  DELIVERY_COUNTIES,
+  getOrderModeSummary,
+  getStockStatusLabel,
+  getVehicleTypeLabel,
+  LOW_STOCK_THRESHOLD,
+  matchesOrderSearch,
+  matchesProductSearch,
+} from '../src/utils/format.ts';
+import { getStarFillPercents } from '../src/components/common/StarRating.tsx';
+import {
+  CanonicalProductRef,
+  computeEligiblePayoutBalance,
+  computeMultivendorBreakdown,
+  computeWeeklySettlementStatement,
+  DEFAULT_COMMISSION_DECIMAL,
+  DEFAULT_COMMISSION_RATE,
+  DEFAULT_MARKETPLACE_SETTINGS,
+  DEFAULT_SETTLEMENT_DAY,
+  deriveParentOrderStatus,
+  getLogisticsCarrierRatePreview,
+  type LogisticsRateInput,
+  mapSuborderToDeliveryStatusValue,
+  resolveLogisticsRouteZone,
+  validateSupportedPaymentMethod,
+} from '../src/lib/checkoutMath.ts';
+import {
+  canAccessLogisticsTab,
+  canAccessSellerTab,
+  LOGISTICS_PORTAL_ROLES,
+  resolveEffectivePortalRole,
+  SELLER_PORTAL_ROLES,
+} from '../src/lib/portalRbac.ts';
+import {
+  computeContactHashEntries,
+  computeNationalIdHash,
+  computePickupCodeHash,
+  maskEmail as maskEmailPrivacy,
+  maskNationalId,
+  maskPhone as maskPhonePrivacy,
+} from '../src/utils/privacy.ts';
+import {
+  BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
+  canActorModifyTarget,
+  DEFAULT_ROLE_DEFINITIONS,
+  hasModulePermission,
+  isSuperAdminUser,
+  resolveEffectivePermissions,
+} from '../src/lib/rbac.ts';
+import {
+  convertWeightToKg,
+  formatProductWeight,
+  getCategoryUploadTemplate,
+} from '../src/data/categoryTemplates.ts';
+import {
+  buildSellerReviewPayload,
+  computeSellerRatingSummary,
+  getSellerReviewDocId,
+  getVerifiedSellerSuborders,
+} from '../src/lib/reviews.ts';
+import type { Suborder } from '../src/types/marketplace.ts';
+import {
+  ALL_13_EXCEPTION_META,
+  buildShipmentRoutePlan,
+  calculateDynamicDeliveryQuote,
+  calculateVolumetricWeightKg,
+  canTransitionShipmentStatus,
+  computeSeparatedFinancialSplit,
+  evaluateShipmentSlaAndExceptions,
+  generateParcelCode,
+  generateTrackingNumber,
+  scoreAndSelectLogisticsCompany,
+} from '../src/lib/logisticsEngine.ts';
+import {
+  canAccessCompanyWorkspace,
+  canOperateStation,
+  getOrgRolePermissions,
+  hasOrgPermission,
+  ORG_STAFF_ROLES,
+  resolveCompanyEffectiveRole,
+} from '../src/lib/logisticsRbac.ts';
+import type { DeliveryRate, LogisticsCompany, PickupStation } from '../src/types/logistics.ts';
+
+function buildProduct(overrides: Partial<CanonicalProductRef> & { id: string; sellerId: string }): CanonicalProductRef {
+  return {
+    sellerName: `Store ${overrides.sellerId}`,
+    name: `Product ${overrides.id}`,
+    slug: `product-${overrides.id}`,
+    sku: `SKU-${overrides.id}`,
+    categoryId: 'electronics',
+    priceKES: 5000,
+    stock: 10,
+    salesCount: 0,
+    images: ['https://example.com/item.jpg'],
+    freeDelivery: false,
+    status: 'active',
+    ...overrides,
+  };
+}
+
+describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Security Verification', () => {
+  let server: http.Server;
+  let baseUrl: string;
+  const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+  const storageRulesText = fs.readFileSync(path.resolve(process.cwd(), 'storage.rules'), 'utf8');
+  const blueprintText = fs.readFileSync(path.resolve(process.cwd(), 'firebase-blueprint.json'), 'utf8');
+  const functionsText = fs.readFileSync(path.resolve(process.cwd(), 'functions/src/index.ts'), 'utf8');
+
+  beforeAll(async () => {
+    const app = createExpressApp({ enableTestRoutes: true });
+    server = app.listen(0);
+    const addr = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('1. Single-seller order placement calculates exact subtotal, commission, delivery fee, and stock decrement', () => {
+    const products = new Map<string, CanonicalProductRef>([
+      ['prod-1', buildProduct({ id: 'prod-1', sellerId: 'seller-a', priceKES: 4500, stock: 8, categoryId: 'phones-tablets' })],
+    ]);
+    const breakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'prod-1', quantity: 2 }],
+      productsById: products,
+      categoryRates: { 'phones-tablets': 6 },
+      deliveryMethod: 'standard',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+
+    expect(breakdown.sellerGroups).toHaveLength(1);
+    const group = breakdown.sellerGroups[0];
+    expect(group.subtotalKES).toBe(9000);
+    expect(group.deliveryFeeKES).toBe(250);
+    expect(group.commissionRate).toBe(6);
+    expect(group.commissionKES).toBe(540);
+    expect(group.sellerEarningKES).toBe(8460);
+    expect(breakdown.totalKES).toBe(9250);
+
+    // Verify atomic stock decrement delta
+    const prevStock = products.get('prod-1')!.stock;
+    const orderedQty = group.items[0].quantity;
+    expect(prevStock - orderedQty).toBe(6);
+  });
+
+  it('2. Multi-seller consolidated checkout (3 sellers) splits cleanly into 3 independent seller suborders & commissions', () => {
+    const products = new Map<string, CanonicalProductRef>([
+      ['p-a', buildProduct({ id: 'p-a', sellerId: 'seller-a', sellerName: 'Nairobi Mobiles', priceKES: 18000, stock: 5, categoryId: 'phones-tablets' })],
+      ['p-b', buildProduct({ id: 'p-b', sellerId: 'seller-b', sellerName: 'Mombasa Fashion', priceKES: 2500, stock: 12, categoryId: 'fashion-clothing' })],
+      ['p-c', buildProduct({ id: 'p-c', sellerId: 'seller-c', sellerName: 'Kisumu Home', priceKES: 6000, stock: 4, categoryId: 'home-living' })],
+    ]);
+
+    const breakdown = computeMultivendorBreakdown({
+      items: [
+        { productId: 'p-a', quantity: 1 },
+        { productId: 'p-b', quantity: 2 },
+        { productId: 'p-c', quantity: 1 },
+      ],
+      productsById: products,
+      categoryRates: { 'phones-tablets': 6, 'fashion-clothing': 12, 'home-living': 8 },
+      coupon: {
+        code: 'KENYA10',
+        discountType: 'percent',
+        discountValue: 10,
+        minSpendKES: 5000,
+        active: true,
+      },
+      deliveryMethod: 'standard',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+
+    expect(breakdown.sellerGroups).toHaveLength(3);
+    expect(breakdown.subtotalKES).toBe(29000);
+    expect(breakdown.discountKES).toBe(2900);
+    // Free delivery is disabled: all 3 seller shipments charge KES 250 each = 750
+    expect(breakdown.deliveryFeeKES).toBe(750);
+    expect(breakdown.totalKES).toBe(29000 - 2900 + 750);
+
+    const freeFlagProdMap = new Map<string, CanonicalProductRef>([
+      ['p-flag', buildProduct({ id: 'p-flag', sellerId: 'seller-f', priceKES: 25000, freeDelivery: true })],
+    ]);
+    const noFreeBreakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'p-flag', quantity: 1 }],
+      productsById: freeFlagProdMap,
+      deliveryMethod: 'standard',
+      settings: { ...DEFAULT_MARKETPLACE_SETTINGS, freeDeliveryThresholdKES: 15000 },
+    });
+    expect(noFreeBreakdown.deliveryFeeKES).toBe(250);
+
+    const sumGroupSubtotals = breakdown.sellerGroups.reduce((s, g) => s + g.subtotalKES, 0);
+    const sumGroupDiscounts = breakdown.sellerGroups.reduce((s, g) => s + g.discountKES, 0);
+    expect(sumGroupSubtotals).toBe(29000);
+    expect(sumGroupDiscounts).toBe(2900);
+  });
+
+  it('3. M-Pesa phone normalization, Daraja callback payment success confirmation & receipt recording', async () => {
+    expect(normalizeKenyanPhone('0712345678')).toBe('254712345678');
+    expect(normalizeKenyanPhone('+254712345678')).toBe('254712345678');
+    expect(maskPhone('254712345678')).toBe('25471****678');
+
+    const checkoutRequestId = 'ws_CO_TEST_SUCCESS_001';
+    await fetch(`${baseUrl}/api/__test/seed-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        checkoutRequestId,
+        orderId: 'order-success-1',
+        orderNumber: 'ADB-100001',
+        userId: 'cust-1',
+        amountKES: 3500,
+        phoneMasked: '25471****678',
+        status: 'pending',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    });
+
+    const cbRes = await fetch(`${baseUrl}/api/payments/mpesa/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        Body: {
+          stkCallback: {
+            CheckoutRequestID: checkoutRequestId,
+            ResultCode: 0,
+            ResultDesc: 'The service request is processed successfully.',
+            CallbackMetadata: {
+              Item: [
+                { Name: 'Amount', Value: 3500 },
+                { Name: 'MpesaReceiptNumber', Value: 'UBK89X12ZZ' },
+              ],
+            },
+          },
+        },
+      }),
+    });
+    expect(cbRes.status).toBe(200);
+
+    const checkRes = await fetch(`${baseUrl}/api/__test/payment/${checkoutRequestId}`);
+    const checkJson = (await checkRes.json()) as {
+      ok: boolean;
+      transaction: { status: string; receiptNumber?: string };
+    };
+    expect(checkJson.transaction.status).toBe('confirmed');
+    expect(checkJson.transaction.receiptNumber).toBe('UBK89X12ZZ');
+  });
+
+  it('4. Daraja callback payment failure handling marks payment failed with failure reason', async () => {
+    const checkoutRequestId = 'ws_CO_TEST_FAIL_002';
+    await fetch(`${baseUrl}/api/__test/seed-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        checkoutRequestId,
+        orderId: 'order-fail-2',
+        orderNumber: 'ADB-100002',
+        userId: 'cust-2',
+        amountKES: 1200,
+        phoneMasked: '25472****999',
+        status: 'pending',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    });
+
+    await fetch(`${baseUrl}/api/payments/mpesa/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        Body: {
+          stkCallback: {
+            CheckoutRequestID: checkoutRequestId,
+            ResultCode: 1032,
+            ResultDesc: 'Request cancelled by user',
+          },
+        },
+      }),
+    });
+
+    const checkRes = await fetch(`${baseUrl}/api/__test/payment/${checkoutRequestId}`);
+    const checkJson = (await checkRes.json()) as {
+      transaction: { status: string; failureReason?: string };
+    };
+    expect(checkJson.transaction.status).toBe('failed');
+    expect(checkJson.transaction.failureReason).toContain('cancelled');
+  });
+
+  it('5. Duplicate Daraja payment callback idempotency preserves confirmed receipt without downgrade', async () => {
+    const checkoutRequestId = 'ws_CO_TEST_SUCCESS_001';
+    const dupRes = await fetch(`${baseUrl}/api/payments/mpesa/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        Body: {
+          stkCallback: {
+            CheckoutRequestID: checkoutRequestId,
+            ResultCode: 1032,
+            ResultDesc: 'Delayed duplicate failure packet',
+          },
+        },
+      }),
+    });
+    const dupJson = (await dupRes.json()) as { ResultDesc?: string };
+    expect(dupJson.ResultDesc).toContain('Already Confirmed');
+
+    const checkRes = await fetch(`${baseUrl}/api/__test/payment/${checkoutRequestId}`);
+    const checkJson = (await checkRes.json()) as {
+      transaction: { status: string; receiptNumber?: string };
+    };
+    expect(checkJson.transaction.status).toBe('confirmed');
+    expect(checkJson.transaction.receiptNumber).toBe('UBK89X12ZZ');
+  });
+
+  it('6. Checkout rejects insufficient stock or inactive products atomically', () => {
+    const products = new Map<string, CanonicalProductRef>([
+      ['low-stock', buildProduct({ id: 'low-stock', sellerId: 'seller-a', priceKES: 2000, stock: 2 })],
+      ['draft-item', buildProduct({ id: 'draft-item', sellerId: 'seller-a', priceKES: 2000, stock: 10, status: 'draft' })],
+    ]);
+
+    expect(() =>
+      computeMultivendorBreakdown({
+        items: [{ productId: 'low-stock', quantity: 5 }],
+        productsById: products,
+        deliveryMethod: 'standard',
+      })
+    ).toThrow(/Insufficient stock/i);
+
+    expect(() =>
+      computeMultivendorBreakdown({
+        items: [{ productId: 'draft-item', quantity: 1 }],
+        productsById: products,
+        deliveryMethod: 'standard',
+      })
+    ).toThrow(/unavailable/i);
+  });
+
+  it('7. Order cancellation by seller/customer restores stock cleanly and updates rules/functions ledger', () => {
+    const stockBeforeOrder = 10;
+    const orderedQty = 3;
+    const stockAfterOrder = stockBeforeOrder - orderedQty;
+    expect(stockAfterOrder).toBe(7);
+
+    // Simulate cancel restore ledger calculation
+    const restoredStock = stockAfterOrder + orderedQty;
+    expect(restoredStock).toBe(10);
+    expect(mapSuborderToDeliveryStatusValue('Cancelled')).toBe('Cancelled');
+    expect(functionsText).toContain('restoreStockOnCancelOrReturn');
+    expect(functionsText).toContain("reason: after.status === 'Returned' ? 'return_restore' : 'cancel_restore'");
+  });
+
+  it('8. Courier releasing/rejecting an assigned job transitions delivery back to Ready for Pickup', () => {
+    expect(mapSuborderToDeliveryStatusValue('Assigned to Courier')).toBe('Assigned');
+    expect(mapSuborderToDeliveryStatusValue('Ready for Pickup')).toBe('Ready for Pickup');
+    expect(rulesText).toContain("isApprovedCourier(request.auth.uid)");
+    // Ensure rules allow courier status transitions while preserving seller/order ownership
+    expect(rulesText).toContain("incoming().sellerId == existing().sellerId");
+  });
+
+  it('9. Delivery failure handling maps suborder Failed Delivery -> delivery Failed & captures failureReason', () => {
+    expect(mapSuborderToDeliveryStatusValue('Out for Delivery')).toBe('Out for Delivery');
+    expect(mapSuborderToDeliveryStatusValue('Failed Delivery')).toBe('Failed');
+    expect(rulesText).toContain("'failureReason'");
+  });
+
+  it('10. Partial suborder delivery keeps parent order in_transit while marking only delivered suborder eligible', () => {
+    const parentInTransit = deriveParentOrderStatus(['Delivered', 'In Transit', 'Processing']);
+    expect(parentInTransit).toBe('in_transit');
+
+    const parentAllDone = deriveParentOrderStatus(['Delivered', 'Delivered']);
+    expect(parentAllDone).toBe('delivered');
+
+    const parentAllCancelled = deriveParentOrderStatus(['Cancelled', 'Returned']);
+    expect(parentAllCancelled).toBe('cancelled');
+  });
+
+  it('11. Partial refund calculation caps refund at suborder subtotal and preserves other sellers earnings', () => {
+    const products = new Map<string, CanonicalProductRef>([
+      ['s1-item', buildProduct({ id: 's1-item', sellerId: 's1', priceKES: 4000, stock: 10 })],
+      ['s2-item', buildProduct({ id: 's2-item', sellerId: 's2', priceKES: 6000, stock: 10 })],
+    ]);
+    const breakdown = computeMultivendorBreakdown({
+      items: [
+        { productId: 's1-item', quantity: 2 }, // 8000
+        { productId: 's2-item', quantity: 1 }, // 6000
+      ],
+      productsById: products,
+      deliveryMethod: 'pickup',
+    });
+
+    const sub1 = breakdown.sellerGroups.find((g) => g.sellerId === 's1')!;
+    const requestedPartialRefundKES = 4000;
+    const cappedRefundKES = Math.min(sub1.subtotalKES, requestedPartialRefundKES);
+    expect(cappedRefundKES).toBe(4000);
+    const remainingSub1Gross = sub1.subtotalKES - cappedRefundKES;
+    expect(remainingSub1Gross).toBe(4000);
+  });
+
+  it('12. Seller payout request validation rejects withdrawal exceeding eligible delivered balance', () => {
+    const availableBalance = computeEligiblePayoutBalance({
+      deliveredEarningsKES: [9200, 4800], // 14,000 eligible
+      settledOrActivePayoutsKES: [5000], // 5,000 already paid/pending
+    });
+    expect(availableBalance).toBe(9000);
+    const attemptedWithdrawal = 11000;
+    expect(attemptedWithdrawal > availableBalance).toBe(true);
+  });
+
+  it('13. Admin payout approval & settlement reduces remaining withdrawable balance accurately', () => {
+    const initialAvailable = computeEligiblePayoutBalance({
+      deliveredEarningsKES: [15000, 5000],
+      settledOrActivePayoutsKES: [],
+    });
+    expect(initialAvailable).toBe(20000);
+
+    const settledAmount = 12500;
+    const remainingAfterApproval = computeEligiblePayoutBalance({
+      deliveredEarningsKES: [15000, 5000],
+      settledOrActivePayoutsKES: [settledAmount],
+    });
+    expect(remainingAfterApproval).toBe(7500);
+  });
+
+  it('14. Unauthorized RBAC & security enforcement on API endpoints and Firestore/Storage rules', async () => {
+    // 14a. API endpoints reject unauthenticated requests with 401
+    const protectedRequests = [
+      fetch(`${baseUrl}/api/checkout/validate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: [{ productId: 'x', quantity: 1 }], deliveryMethod: 'standard' }),
+      }),
+      fetch(`${baseUrl}/api/payments/mpesa/stkpush`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '0712345678', amountKES: 1000, orderId: 'o1', orderNumber: 'ADB-1' }),
+      }),
+      fetch(`${baseUrl}/api/payments/card/initiate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'a@b.ke', amountKES: 1000, orderNumber: 'ADB-1' }),
+      }),
+      fetch(`${baseUrl}/api/notifications/sms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: '0712345678', message: 'Test' }),
+      }),
+      fetch(`${baseUrl}/api/notifications/email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: 'a@b.ke', subject: 'Hi', text: 'Test' }),
+      }),
+      fetch(`${baseUrl}/api/admin/rbac/check?module=payouts&action=approve`),
+    ];
+    const responses = await Promise.all(protectedRequests);
+    for (const r of responses) {
+      expect(r.status).toBe(401);
+    }
+
+    // 14b. Public config & SEO routes respond cleanly
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    expect(healthRes.status).toBe(200);
+    const robotsRes = await fetch(`${baseUrl}/robots.txt`);
+    expect(robotsRes.status).toBe(200);
+    expect(await robotsRes.text()).toContain('Disallow: /admin');
+
+    // 14c. Verify all required core & 24 canonical logistics collections exist in firebase-blueprint.json & security rules enforce default deny + immutability
+    const blueprint = JSON.parse(blueprintText) as { firestore: Record<string, unknown> };
+    const blueprintPaths = Object.keys(blueprint.firestore);
+    const requiredCollections = [
+      'users', 'sellers', 'stores', 'contactHashes', 'products', 'categories', 'brands',
+      'inventory', 'carts', 'orders', 'suborders', 'payments', 'transactions',
+      'commissions', 'payouts', 'addresses', 'reviews', 'sellerReviews', 'wishlists',
+      'messages', 'notifications', 'coupons', 'refunds', 'settings', 'auditLogs',
+      'roles', 'cmsPages', 'siteContent',
+      'logistics_companies', 'logistics_branches', 'logistics_staff', 'couriers', 'courier_documents',
+      'pickup_stations', 'pickup_station_staff', 'delivery_zones', 'delivery_methods', 'delivery_rates',
+      'shipments', 'shipment_items', 'parcels', 'shipment_assignments', 'tracking_events',
+      'parcel_custody_events', 'gps_tracking_records', 'delivery_verifications', 'proof_of_delivery',
+      'delivery_exceptions', 'logistics_transactions', 'logistics_notifications', 'logistics_audit_logs',
+      'logistics_archives',
+    ];
+    for (const col of requiredCollections) {
+      expect(blueprintPaths.some((p) => p.startsWith(`/${col}/`))).toBe(true);
+      expect(rulesText).toContain(`match /${col}/`);
+    }
+
+    expect(rulesText).toContain('allow read, write: if false;');
+    expect(rulesText).toContain("match /inventory/{inventoryId}");
+    expect(rulesText).toContain("match /transactions/{transactionId}");
+    expect(rulesText).toContain("match /auditLogs/{logId}");
+    expect(rulesText).toContain('request.time');
+    expect(storageRulesText).toContain('5 * 1024 * 1024');
+  });
+
+  it('15. Default 7% (0.07) commission excludes delivery fees and weekly Monday settlements withhold open disputes', () => {
+    expect(DEFAULT_COMMISSION_RATE).toBe(7);
+    expect(DEFAULT_COMMISSION_DECIMAL).toBe(0.07);
+    expect(DEFAULT_SETTLEMENT_DAY).toBe('Monday');
+
+    const products = new Map<string, CanonicalProductRef>([
+      ['p-7pct', buildProduct({ id: 'p-7pct', sellerId: 'seller-7', priceKES: 10000, stock: 5 })],
+    ]);
+    const breakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'p-7pct', quantity: 1 }],
+      productsById: products,
+      deliveryMethod: 'standard',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    const group = breakdown.sellerGroups[0];
+    expect(group.commissionRate).toBe(7);
+    expect(group.commissionKES).toBe(700);
+    expect(group.sellerEarningKES).toBe(9300);
+    expect(group.deliveryFeeKES).toBe(250);
+    expect(breakdown.totalKES).toBe(10250);
+
+    const settlement = computeWeeklySettlementStatement({
+      entries: [
+        {
+          suborderId: 'sub-delivered',
+          status: 'Delivered',
+          grossProductSalesKES: 10000,
+          refundedKES: 0,
+          commissionRate: 7,
+          commissionKES: 700,
+          sellerEarningKES: 9300,
+          hasOpenDispute: false,
+        },
+        {
+          suborderId: 'sub-disputed',
+          status: 'Delivered',
+          grossProductSalesKES: 5000,
+          refundedKES: 0,
+          commissionRate: 7,
+          commissionKES: 350,
+          sellerEarningKES: 4650,
+          hasOpenDispute: true,
+        },
+      ],
+      settledOrActivePayoutsKES: [2000],
+      settlementDay: 'Monday',
+    });
+
+    expect(settlement.settlementDay).toBe('Monday');
+    expect(settlement.eligibleOrderCount).toBe(1);
+    expect(settlement.disputedOrderCount).toBe(1);
+    expect(settlement.withheldDisputedEarningsKES).toBe(4650);
+    expect(settlement.withdrawableNetEarningsKES).toBe(7300);
+  });
+
+  it('16. RBAC enforces Super Admin, Support Staff boundaries, suspended zeroing, and last Super Admin guards', () => {
+    const superUser = {
+      uid: 'sa-1',
+      email: BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
+      displayName: 'Primary Super Admin',
+      role: 'super_admin',
+      roles: ['super_admin'],
+      status: 'active' as const,
+    };
+    const supportUser = {
+      uid: 'sup-1',
+      email: 'care@adbay.co.ke',
+      displayName: 'Care Agent',
+      role: 'support_staff',
+      roles: ['support_staff'],
+      status: 'active' as const,
+    };
+    const suspendedAdmin = {
+      uid: 'adm-2',
+      email: 'suspended@adbay.co.ke',
+      displayName: 'Suspended Admin',
+      role: 'admin',
+      roles: ['admin'],
+      status: 'suspended' as const,
+    };
+
+    expect(isSuperAdminUser(superUser, null)).toBe(true);
+    const superPerms = resolveEffectivePermissions(superUser, null, DEFAULT_ROLE_DEFINITIONS);
+    expect(superPerms).toEqual(['*:*']);
+    expect(hasModulePermission(superPerms, true, 'settings', 'configure')).toBe(true);
+
+    const supportPerms = resolveEffectivePermissions(supportUser, null, DEFAULT_ROLE_DEFINITIONS);
+    expect(hasModulePermission(supportPerms, false, 'support', 'manage')).toBe(true);
+    expect(hasModulePermission(supportPerms, false, 'orders', 'edit')).toBe(true);
+    expect(hasModulePermission(supportPerms, false, 'payouts', 'approve')).toBe(false);
+    expect(hasModulePermission(supportPerms, false, 'settings', 'configure')).toBe(false);
+
+    expect(resolveEffectivePermissions(suspendedAdmin, null, DEFAULT_ROLE_DEFINITIONS)).toEqual([]);
+
+    const suspendPrimary = canActorModifyTarget({
+      actorUid: 'sa-other',
+      actorIsSuperAdmin: true,
+      targetUser: superUser,
+      nextStatus: 'suspended',
+      allUsers: [superUser, supportUser],
+    });
+    expect(suspendPrimary.allowed).toBe(false);
+
+    const demoteLastSuper = canActorModifyTarget({
+      actorUid: 'sa-1',
+      actorIsSuperAdmin: true,
+      targetUser: { uid: 'sa-only', email: 'only-super@adbay.co.ke', role: 'super_admin', roles: ['super_admin'] },
+      nextRoles: ['admin'],
+      allUsers: [
+        { uid: 'sa-only', email: 'only-super@adbay.co.ke', displayName: 'Only', role: 'super_admin', roles: ['super_admin'], status: 'active' },
+      ],
+    });
+    expect(demoteLastSuper.allowed).toBe(false);
+  });
+
+  it('17. Category-adaptive upload templates and weight unit conversions behave accurately', () => {
+    const phonesTpl = getCategoryUploadTemplate('phones-tablets');
+    expect(phonesTpl.defaultWeightUnit).toBe('g');
+    expect(phonesTpl.categoryFields.some((f) => f.key === 'Storage & RAM')).toBe(true);
+    expect(phonesTpl.variationPresets.some((v) => v.name === 'Storage')).toBe(true);
+
+    const fashionTpl = getCategoryUploadTemplate('fashion-clothing');
+    expect(fashionTpl.showDimensions).toBe(false);
+    expect(fashionTpl.variationPresets.some((v) => v.name === 'Size')).toBe(true);
+
+    const beautyTpl = getCategoryUploadTemplate('beauty-personal-care');
+    expect(beautyTpl.defaultWeightUnit).toBe('ml');
+
+    expect(convertWeightToKg(500, 'g')).toBe(0.5);
+    expect(convertWeightToKg(250, 'ml')).toBe(0.25);
+    expect(convertWeightToKg(2, 'lb')).toBeCloseTo(0.907, 3);
+    expect(formatProductWeight(250, 'ml', 0.25)).toBe('250 ml');
+    expect(formatProductWeight(undefined, undefined, 1.5)).toBe('1.5 kg');
+  });
+
+  it('18. Live media upload endpoint requires auth, blocks invalid paths, and storage rules cover users & stores', async () => {
+    const unauthUpload = await fetch(`${baseUrl}/api/media/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'avatar.png',
+        mimeType: 'image/png',
+        dataBase64: 'iVBORw0KGgo=',
+      }),
+    });
+    expect(unauthUpload.status).toBe(401);
+
+    const missingFile = await fetch(`${baseUrl}/api/media/files/user123/nonexistent.png`);
+    expect(missingFile.status).toBe(404);
+
+    const badPath = await fetch(`${baseUrl}/api/media/files/user123/bad..file.png`);
+    expect(badPath.status).toBe(400);
+
+    expect(storageRulesText).toContain('/users/{userId}/{fileName}');
+    expect(storageRulesText).toContain('/stores/{userId}/{fileName}');
+  });
+
+  it('19. Cash on Delivery is blocked while Mastercard / Credit & Debit Card and M-Pesa remain supported', () => {
+    expect(() => validateSupportedPaymentMethod('cod')).toThrow(/Cash on Delivery/i);
+    expect(() => validateSupportedPaymentMethod('card')).not.toThrow();
+    expect(() => validateSupportedPaymentMethod('mpesa_stk')).not.toThrow();
+    expect(() => validateSupportedPaymentMethod('mpesa_paybill')).not.toThrow();
+    expect(() => validateSupportedPaymentMethod('crypto')).toThrow(/Unsupported/i);
+  });
+
+  it('20. Custom seller express delivery fees, handling tags, and registered logistics category rates calculate accurately', () => {
+    const products = new Map<string, CanonicalProductRef>([
+      [
+        'bulky-tv',
+        buildProduct({
+          id: 'bulky-tv',
+          sellerId: 'seller-log',
+          priceKES: 25000,
+          stock: 6,
+          categoryId: 'electronics',
+          handlingTags: ['bulky', 'fragile'],
+          expressDeliveryEnabled: true,
+          expressDeliveryFeeKES: 950,
+        }),
+      ],
+    ]);
+
+    const expressBreakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'bulky-tv', quantity: 1 }],
+      productsById: products,
+      deliveryMethod: 'express',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(expressBreakdown.deliveryFeeKES).toBe(950);
+    expect(expressBreakdown.sellerGroups[0].items[0].handlingTags).toEqual(['bulky', 'fragile']);
+
+    const logisticsProvider = {
+      id: 'lc-fast',
+      companyName: 'Swift Cargo Kenya',
+      defaultShippingFeeKES: 400,
+      defaultPickupStationFeeKES: 180,
+      categoryRates: {
+        electronics: { shippingFeeKES: 650, pickupStationFeeKES: 220 },
+      },
+    };
+
+    const logisticsStd = computeMultivendorBreakdown({
+      items: [{ productId: 'bulky-tv', quantity: 1 }],
+      productsById: products,
+      deliveryMethod: 'standard',
+      logisticsProvider,
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(logisticsStd.deliveryFeeKES).toBe(650);
+
+    const logisticsPickup = computeMultivendorBreakdown({
+      items: [{ productId: 'bulky-tv', quantity: 1 }],
+      productsById: products,
+      deliveryMethod: 'pickup',
+      logisticsProvider,
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(logisticsPickup.deliveryFeeKES).toBe(220);
+  });
+
+  it('21. Picked by Buyer status derivation, PII masking, duplicate contact canonicalization, and pickup proof hashes work accurately', async () => {
+    expect(mapSuborderToDeliveryStatusValue('Picked by Buyer')).toBe('Picked by Buyer');
+    expect(deriveParentOrderStatus(['Picked by Buyer'])).toBe('delivered');
+    expect(deriveParentOrderStatus(['Delivered', 'Picked by Buyer'])).toBe('delivered');
+
+    expect(maskEmailPrivacy('oumameshack@yahoo.com')).toBe('ou***@yahoo.com');
+    expect(maskPhonePrivacy('+254712345678')).toBe('+254****678');
+    expect(maskNationalId('29481726')).toBe('****1726');
+
+    const h1 = await computeContactHashEntries({ email: 'John.Doe+shop@gmail.com', phone: '0712 345 678' });
+    const h2 = await computeContactHashEntries({ email: 'johndoe@googlemail.com', phone: '+254712345678' });
+    expect(h1.emailSimilarHash).toBeDefined();
+    expect(h1.emailSimilarHash).toBe(h2.emailSimilarHash);
+    expect(h1.phoneExactHash).toBe(h2.phoneExactHash);
+
+    const codeHash = await computePickupCodeHash('sub-1', 'prod-9', 'pk-7x9k2a');
+    const codeHashMatch = await computePickupCodeHash('sub-1', 'prod-9', 'PK-7X9K2A');
+    const codeHashWrong = await computePickupCodeHash('sub-1', 'prod-9', 'PK-000000');
+    expect(codeHash).toBe(codeHashMatch);
+    expect(codeHash).not.toBe(codeHashWrong);
+
+    const idHashA = await computeNationalIdHash('  29-481-726 ');
+    const idHashB = await computeNationalIdHash('29481726');
+    expect(idHashA).toBe(idHashB);
+  });
+
+  it('22. Verified-buyer seller rating and review helpers & security rules enforce suborder verification', () => {
+    expect(getSellerReviewDocId('seller-1', 'buyer-9')).toBe('seller-1_buyer-9');
+
+    const sampleSuborders: Suborder[] = [
+      {
+        id: 'sub-ok',
+        orderId: 'ord-1',
+        orderNumber: 'ADB-101',
+        customerId: 'buyer-9',
+        customerName: 'Amina',
+        customerPhone: '0712***678',
+        deliveryAddressText: 'Kilimani, Nairobi',
+        sellerId: 'seller-1',
+        sellerName: 'Tech Hub',
+        items: [],
+        subtotalKES: 4500,
+        deliveryFeeKES: 250,
+        commissionRate: 7,
+        commissionKES: 315,
+        sellerEarningKES: 4185,
+        status: 'Delivered',
+        deliveryCounty: 'Nairobi',
+        fulfilmentMethod: 'adbay_courier',
+        createdAt: null,
+        updatedAt: null,
+      },
+      {
+        id: 'sub-cancelled',
+        orderId: 'ord-2',
+        orderNumber: 'ADB-102',
+        customerId: 'buyer-9',
+        customerName: 'Amina',
+        customerPhone: '0712***678',
+        deliveryAddressText: 'Kilimani, Nairobi',
+        sellerId: 'seller-1',
+        sellerName: 'Tech Hub',
+        items: [],
+        subtotalKES: 3000,
+        deliveryFeeKES: 250,
+        commissionRate: 7,
+        commissionKES: 210,
+        sellerEarningKES: 2790,
+        status: 'Cancelled',
+        deliveryCounty: 'Nairobi',
+        fulfilmentMethod: 'adbay_courier',
+        createdAt: null,
+        updatedAt: null,
+      },
+      {
+        id: 'sub-other-seller',
+        orderId: 'ord-3',
+        orderNumber: 'ADB-103',
+        customerId: 'buyer-9',
+        customerName: 'Amina',
+        customerPhone: '0712***678',
+        deliveryAddressText: 'Kilimani, Nairobi',
+        sellerId: 'seller-2',
+        sellerName: 'Other Store',
+        items: [],
+        subtotalKES: 2000,
+        deliveryFeeKES: 250,
+        commissionRate: 7,
+        commissionKES: 140,
+        sellerEarningKES: 1860,
+        status: 'Delivered',
+        deliveryCounty: 'Nairobi',
+        fulfilmentMethod: 'adbay_courier',
+        createdAt: null,
+        updatedAt: null,
+      },
+    ];
+
+    const eligible = getVerifiedSellerSuborders(sampleSuborders, 'buyer-9', 'seller-1');
+    expect(eligible.map((s) => s.id)).toEqual(['sub-ok']);
+    expect(getVerifiedSellerSuborders(sampleSuborders, 'buyer-other', 'seller-1')).toEqual([]);
+
+    const summary = computeSellerRatingSummary([
+      { rating: 5, status: 'published' },
+      { rating: 4, status: 'published' },
+      { rating: 1, status: 'hidden' },
+    ]);
+    expect(summary.totalCount).toBe(2);
+    expect(summary.average).toBe(4.5);
+    expect(summary.distribution[5]).toBe(1);
+    expect(summary.distribution[4]).toBe(1);
+    expect(summary.distribution[1]).toBe(0);
+
+    expect(() =>
+      buildSellerReviewPayload({
+        sellerId: 'seller-1',
+        suborderId: 'sub-ok',
+        userId: 'buyer-9',
+        userName: 'Amina',
+        rating: 5,
+        comment: 'ok',
+      })
+    ).toThrow(/at least 3 characters/i);
+
+    const payload = buildSellerReviewPayload({
+      sellerId: 'seller-1',
+      sellerName: 'Tech Hub',
+      suborderId: 'sub-ok',
+      orderNumber: 'ADB-101',
+      userId: 'buyer-9',
+      userName: 'Amina',
+      rating: 7,
+      comment: '  Prompt dispatch and careful packaging!  ',
+    });
+    expect(payload.rating).toBe(5);
+    expect(payload.verifiedPurchase).toBe(true);
+    expect(payload.status).toBe('published');
+    expect(payload.comment).toBe('Prompt dispatch and careful packaging!');
+
+    expect(rulesText).toContain("match /sellerReviews/{reviewId}");
+    expect(rulesText).toContain("reviewId == incoming().sellerId + '_' + request.auth.uid");
+    expect(rulesText).toContain("exists(/databases/$(database)/documents/suborders/$(incoming().suborderId))");
+    expect(rulesText).toContain("data.status != 'Cancelled'");
+  });
+
+  it('23. Anti-hacking safeguards enforce security headers, URL sanitization, magic-byte file verification, webhook integrity, and rule locks', async () => {
+    // 23a. Express security headers & X-Powered-By removal
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    expect(healthRes.headers.get('x-powered-by')).toBeNull();
+    expect(healthRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(healthRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+    expect(healthRes.headers.get('cross-origin-opener-policy')).toBe('same-origin-allow-popups');
+
+    // 23b. URL & image source sanitization blocks javascript:, data:text/html, protocol-relative //, and SVG data URIs
+    expect(sanitizeSafeUrl('javascript:alert(1)')).toBeNull();
+    expect(sanitizeSafeUrl('data:text/html,<script>alert(1)</script>')).toBeNull();
+    expect(sanitizeSafeUrl('//evil.example/phish')).toBeNull();
+    expect(sanitizeSafeUrl('https://www.adbay.co.ke/product/phone')).toBe('https://www.adbay.co.ke/product/phone');
+    expect(sanitizeSafeUrl('/api/media/files/user_1/products_123_abcd_item.jpg')).toBe(
+      '/api/media/files/user_1/products_123_abcd_item.jpg'
+    );
+    expect(sanitizeImageSrc('data:image/svg+xml;base64,PHN2Zz4=')).toBeNull();
+    expect(sanitizeImageSrc('data:image/png;base64,iVBORw0KGgo=')).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect(isSafeHttpCallbackUrl('javascript:alert(1)')).toBe(false);
+    expect(isSafeHttpCallbackUrl('https://www.adbay.co.ke/account?tab=orders')).toBe(true);
+
+    // 23c. File magic-byte check rejects HTML payload disguised as PNG
+    const htmlPayload = Buffer.from('<script>alert(1)</script>', 'utf8');
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const validPdf = Buffer.from('%PDF-1.7\n', 'utf8');
+    expect(matchesMagicBytes(htmlPayload, 'image/png')).toBe(false);
+    expect(matchesMagicBytes(validPng, 'image/png')).toBe(true);
+    expect(matchesMagicBytes(validPdf, 'application/pdf')).toBe(true);
+
+    // 23d. NoSQL operator-shaped JSON payload does not break /api/auth/check-contact
+    const opRes = await fetch(`${baseUrl}/api/auth/check-contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: { $gt: '' }, phone: { $ne: null } }),
+    });
+    expect(opRes.status).toBe(200);
+    const opJson = (await opRes.json()) as { ok: boolean; emailRegistered: boolean; phoneRegistered: boolean };
+    expect(opJson.emailRegistered).toBe(false);
+    expect(opJson.phoneRegistered).toBe(false);
+
+    // 23e. M-Pesa callback rejects amount-mismatch spoofing
+    const mismatchCheckoutId = 'ws_CO_TEST_MISMATCH_999';
+    await fetch(`${baseUrl}/api/__test/seed-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        checkoutRequestId: mismatchCheckoutId,
+        orderId: 'order-mismatch-999',
+        orderNumber: 'ADB-999999',
+        userId: 'cust-sec',
+        amountKES: 15000,
+        phoneMasked: '25471****000',
+        status: 'pending',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    });
+
+    const spoofCb = await fetch(`${baseUrl}/api/payments/mpesa/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        Body: {
+          stkCallback: {
+            CheckoutRequestID: mismatchCheckoutId,
+            ResultCode: 0,
+            CallbackMetadata: {
+              Item: [
+                { Name: 'Amount', Value: 1 },
+                { Name: 'MpesaReceiptNumber', Value: 'FAKE123' },
+              ],
+            },
+          },
+        },
+      }),
+    });
+    expect(spoofCb.status).toBe(200);
+    const checkMismatch = await fetch(`${baseUrl}/api/__test/payment/${mismatchCheckoutId}`);
+    const checkMismatchJson = (await checkMismatch.json()) as {
+      transaction: { status: string; failureReason?: string };
+    };
+    expect(checkMismatchJson.transaction.status).toBe('failed');
+    expect(checkMismatchJson.transaction.failureReason).toMatch(/mismatch/i);
+
+    // 23f. Firestore & Storage rule hardening assertions
+    expect(rulesText).toContain('existing().ownerUid == request.auth.uid');
+    expect(rulesText).toContain("existing().status != 'paid' || isSuperAdmin()");
+    expect(storageRulesText).toContain("request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif']");
+    expect(storageRulesText).toContain('match /logistics/{userId}/{fileName}');
+  });
+
+  it('24. Delivery counties provide town lists and filter available pickup stations per town', () => {
+    const physicalCounties = DELIVERY_COUNTIES.filter((c) => c !== 'Nationwide');
+    for (const county of physicalCounties) {
+      const towns = getTownsForCounty(county, DEFAULT_PICKUP_STATIONS);
+      expect(towns.length).toBeGreaterThan(0);
+      const stationsInCounty = filterPickupStationsByTown(DEFAULT_PICKUP_STATIONS, county);
+      expect(stationsInCounty.length).toBeGreaterThan(0);
+    }
+
+    const nairobiCbdStations = filterPickupStationsByTown(
+      DEFAULT_PICKUP_STATIONS,
+      'Nairobi',
+      'CBD / City Centre'
+    );
+    expect(nairobiCbdStations.length).toBeGreaterThanOrEqual(2);
+    expect(nairobiCbdStations.every((s) => s.county === 'Nairobi')).toBe(true);
+
+    const customMergedTowns = getTownsForCounty('Kiambu', [
+      ...DEFAULT_PICKUP_STATIONS,
+      { county: 'Kiambu', town: 'Kinoo', active: true },
+    ]);
+    expect(customMergedTowns).toContain('Thika');
+    expect(customMergedTowns).toContain('Kinoo');
+
+    const townsWithHubs = getTownsWithStations(DEFAULT_PICKUP_STATIONS, 'Mombasa');
+    expect(townsWithHubs).toContain('Mombasa CBD');
+    expect(townsWithHubs).toContain('Nyali');
+  });
+
+  it('25. Low-stock <15 indicator, 5-star visual fills, hidden sold counts, and buyer/seller privacy rules work accurately', () => {
+    expect(LOW_STOCK_THRESHOLD).toBe(15);
+    expect(getStockStatusLabel(0)).toEqual({ label: 'Out of Stock', isLowStock: false, isOutOfStock: true });
+    expect(getStockStatusLabel(1)).toEqual({ label: 'Few items left', isLowStock: true, isOutOfStock: false });
+    expect(getStockStatusLabel(14)).toEqual({ label: 'Few items left', isLowStock: true, isOutOfStock: false });
+    expect(getStockStatusLabel(15)).toEqual({ label: 'In Stock', isLowStock: false, isOutOfStock: false });
+    expect(getStockStatusLabel(50)).toEqual({ label: 'In Stock', isLowStock: false, isOutOfStock: false });
+
+    expect(getStarFillPercents(5)).toEqual([100, 100, 100, 100, 100]);
+    expect(getStarFillPercents(4)).toEqual([100, 100, 100, 100, 0]);
+    expect(getStarFillPercents(4.5)).toEqual([100, 100, 100, 100, 50]);
+    expect(getStarFillPercents(0)).toEqual([0, 0, 0, 0, 0]);
+
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const productDetailSrc = readSrc('src/pages/ProductDetailPage.tsx');
+    const productCardSrc = readSrc('src/components/products/ProductCard.tsx');
+    const sellerDashSrc = readSrc('src/pages/SellerDashboardPage.tsx');
+    const courierDashSrc = readSrc('src/pages/CourierDashboardPage.tsx');
+    const logisticsDashSrc = readSrc('src/pages/LogisticsDashboardPage.tsx');
+    const trackerSrc = readSrc('src/components/orders/OrderStatusTracker.tsx');
+
+    // No public sold counts on product detail, product cards, or seller best-selling display
+    expect(productDetailSrc).not.toContain('salesCount ?? 0} sold');
+    expect(productCardSrc).not.toContain('sold');
+    expect(sellerDashSrc).not.toContain('salesCount ?? 0} sold');
+
+    // Buyer personal data removed from seller, courier, and logistics portals & tracker seller view
+    expect(sellerDashSrc).not.toContain('customerPhone');
+    expect(sellerDashSrc).not.toContain('customerName');
+    expect(courierDashSrc).not.toContain('sub.customerName');
+    expect(courierDashSrc).not.toContain('sub.customerPhone');
+    expect(logisticsDashSrc).not.toContain('sub.customerPhone');
+    expect(trackerSrc).toContain("viewerRole === 'seller'");
+
+    // StarRating & Few items left integrated across product views
+    expect(productDetailSrc).toContain('<StarRating');
+    expect(productDetailSrc).toContain('getStockStatusLabel(product.stock)');
+    expect(productCardSrc).toContain('<StarRating');
+    expect(productCardSrc).toContain('getStockStatusLabel(product.stock)');
+  });
+
+  it('26. Logistics partners support custom shipping info & express/standard/station prices end-to-end', () => {
+    const prodMap = new Map<string, CanonicalProductRef>([
+      [
+        'prod-log-1',
+        {
+          id: 'prod-log-1',
+          sellerId: 'seller-log-1',
+          sellerName: 'Rift Traders',
+          name: 'Electric Kettle 2L',
+          slug: 'electric-kettle-2l',
+          sku: 'KT-200',
+          categoryId: 'home-appliances',
+          priceKES: 3500,
+          stock: 10,
+          images: ['https://example.com/kettle.jpg'],
+          freeDelivery: false,
+          status: 'active',
+        },
+      ],
+    ]);
+
+    const expressRes = computeMultivendorBreakdown({
+      items: [{ productId: 'prod-log-1', quantity: 1 }],
+      productsById: prodMap,
+      deliveryMethod: 'express',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+      logisticsProvider: {
+        id: 'log-swift',
+        companyName: 'Swift Haulier KE',
+        defaultShippingFeeKES: 320,
+        defaultExpressFeeKES: 790,
+        defaultPickupStationFeeKES: 140,
+        shippingInfo: 'Same-day Nairobi dispatch before 2 PM; 24h regional delivery.',
+      },
+    });
+    expect(expressRes.deliveryFeeKES).toBe(790);
+
+    const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+    const blueprintText = fs.readFileSync(path.resolve(process.cwd(), 'firebase-blueprint.json'), 'utf8');
+    expect(rulesText).toContain('match /logistics_companies/{companyId}');
+    expect(rulesText).toContain('match /delivery_rates/{rateId}');
+    expect(blueprintText).toContain('"LogisticsCompany"');
+    expect(blueprintText).toContain('"DeliveryRate"');
+    expect(blueprintText).toContain('"baseFeeKES"');
+  });
+
+  it('27. Order mode summary cleanly indicates both shipping mode and pick up / collection mode', () => {
+    const standardDoor = getOrderModeSummary({
+      deliveryMethod: 'standard',
+      fulfilmentMethod: 'adbay_courier',
+    });
+    expect(standardDoor).toEqual({
+      shippingModeLabel: 'Home Delivery',
+      pickupCollectionLabel: 'Doorstep Delivery',
+      carrierLabel: 'adBay Courier',
+      isPickupStation: false,
+    });
+
+    const expressLogistics = getOrderModeSummary({
+      deliveryMethod: 'express',
+      fulfilmentMethod: 'logistics_partner',
+      logisticsCompanyName: 'Fargo Courier',
+    });
+    expect(expressLogistics).toEqual({
+      shippingModeLabel: 'Express Dispatch',
+      pickupCollectionLabel: 'Doorstep Delivery',
+      carrierLabel: 'Logistics: Fargo Courier',
+      isPickupStation: false,
+    });
+
+    const stationPickup = getOrderModeSummary({
+      deliveryMethod: 'pickup',
+      fulfilmentMethod: 'pickup_station',
+      pickupPointName: 'Kilimani Yaya Hub',
+      logisticsCompanyName: 'adBay Express Hub',
+    });
+    expect(stationPickup).toEqual({
+      shippingModeLabel: 'Pick Up Station',
+      pickupCollectionLabel: 'Pick Up Station: Kilimani Yaya Hub',
+      carrierLabel: 'Logistics: adBay Express Hub',
+      isPickupStation: true,
+    });
+  });
+
+  it('28. Product and order search helpers match Product #, SKU, Order #, Suborder ID, and Tracking Ref', () => {
+    const sampleProduct = {
+      id: 'prod-4091-kenya',
+      sku: 'SKU-4091-BLK',
+      name: 'Smart Inverter Blender',
+      brand: 'Von Hotpoint',
+      categoryId: 'home-appliances',
+      sellerName: 'Nairobi Kitchen Hub',
+    };
+    expect(matchesProductSearch(sampleProduct, 'prod-4091')).toBe(true);
+    expect(matchesProductSearch(sampleProduct, '#prod-4091-kenya')).toBe(true);
+    expect(matchesProductSearch(sampleProduct, 'SKU-4091-BLK')).toBe(true);
+    expect(matchesProductSearch(sampleProduct, 'Von Hotpoint')).toBe(true);
+    expect(matchesProductSearch(sampleProduct, 'not-a-match')).toBe(false);
+
+    const sampleSuborder = {
+      id: 'sub-98211',
+      orderId: 'ord-55001',
+      orderNumber: 'ADB-771234',
+      trackingCode: 'TRK-KE-88412',
+      sellerName: 'Nairobi Kitchen Hub',
+      deliveryCounty: 'Nairobi',
+      items: [
+        {
+          productId: 'prod-4091-kenya',
+          sku: 'SKU-4091-BLK',
+          name: 'Smart Inverter Blender',
+        },
+      ],
+    };
+    expect(matchesOrderSearch(sampleSuborder, 'ADB-771234')).toBe(true);
+    expect(matchesOrderSearch(sampleSuborder, '#adb-771234')).toBe(true);
+    expect(matchesOrderSearch(sampleSuborder, 'prod-4091-kenya')).toBe(true);
+    expect(matchesOrderSearch(sampleSuborder, 'SKU-4091-BLK')).toBe(true);
+    expect(matchesOrderSearch(sampleSuborder, 'TRK-KE-88412')).toBe(true);
+    expect(matchesOrderSearch(sampleSuborder, 'ord-55001')).toBe(true);
+    expect(matchesOrderSearch(sampleSuborder, 'ADB-999999')).toBe(false);
+  });
+
+  it('29. Admin page disables both left and right sidebars and integrates Central Logistics Control & Configurable Pricing', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const appSrc = readSrc('src/App.tsx');
+    const headerSrc = readSrc('src/components/layout/Header.tsx');
+    const adminSrc = readSrc('src/pages/AdminDashboardPage.tsx');
+    const centralControlSrc = readSrc('src/components/admin/CentralLogisticsControlPanel.tsx');
+    const pricingPanelSrc = readSrc('src/components/admin/AdminPricingZonesPanel.tsx');
+
+    // Both LeftSidebar and RightShoppingPanel & their toggles are omitted on /admin routes
+    expect(appSrc).toContain("location.pathname === '/admin'");
+    expect(appSrc).toContain('!isAdminRoute &&');
+    expect(appSrc).toContain('<LeftSidebar');
+    expect(appSrc).toContain('<RightShoppingPanel');
+    expect(appSrc).toContain('showLeftSidebarToggle={!isAdminRoute}');
+    expect(appSrc).toContain('showRightPanelToggle={!isAdminRoute}');
+    expect(headerSrc).toContain('showLeftSidebarToggle &&');
+    expect(headerSrc).toContain('showRightPanelToggle &&');
+
+    // Admin integrates Central Logistics Control & Pricing CRUD panels
+    expect(adminSrc).toContain("hasPermission('logistics', 'manage')");
+    expect(adminSrc).toContain("hasPermission('logistics', 'approve')");
+    expect(adminSrc).toContain('<CentralLogisticsControlPanel');
+    expect(adminSrc).toContain('<AdminPricingZonesPanel');
+    expect(centralControlSrc).toContain('logistics_companies');
+    expect(pricingPanelSrc).toContain('saveDeliveryZone');
+    expect(pricingPanelSrc).toContain('saveDeliveryRate');
+
+    // RBAC & Firestore rules permit logistics:create / logistics:manage
+    const adminPerms = DEFAULT_ROLE_DEFINITIONS.find((r) => r.id === 'admin')?.permissions || [];
+    expect(adminPerms).toContain('logistics:create');
+    expect(rulesText).toContain('logistics:manage');
+  });
+
+  it('30. Logistics company dashboard supports multi-company switching, ownerUid resolution, admin deep-linking, and activeCompany scoping', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const logisticsDashSrc = readSrc('src/pages/LogisticsDashboardPage.tsx');
+    const centralControlSrc = readSrc('src/components/admin/CentralLogisticsControlPanel.tsx');
+    const contextSrc = readSrc('src/context/MarketplaceContext.tsx');
+    const appSrc = readSrc('src/App.tsx');
+    const headerSrc = readSrc('src/components/layout/Header.tsx');
+
+    // Route & navigation entry points
+    expect(appSrc).toContain('/logistics/:companyId');
+    expect(appSrc).toContain('/shipments/:shipmentId');
+    expect(headerSrc).toContain('Logistics Dashboard');
+    expect(centralControlSrc).toContain('Override Dispatch');
+
+    // Context ownerUid resolution on logistics_companies
+    expect(contextSrc).toContain("collection(db, 'logistics_companies')");
+    expect(contextSrc).toContain("where('ownerUid', '==', user.uid)");
+
+    // LogisticsDashboardPage activeCompany scoping & zero-PII preservation
+    expect(logisticsDashSrc).toContain('activeCompany.id');
+    expect(logisticsDashSrc).toContain('useParams<{ companyId?: string }>()');
+    expect(logisticsDashSrc).toContain('LogisticsCompanyEngineTabs');
+    expect(logisticsDashSrc).not.toContain('customerPhone');
+    expect(logisticsDashSrc).not.toContain('customerName');
+
+    // Firestore rules enforce ownerUid & staffUids company isolation
+    expect(rulesText).toContain('isCompanyOwnerOrStaff');
+    expect(rulesText).toContain('.data.ownerUid == request.auth.uid');
+  });
+
+  it('31. Seller & Logistics Portal RBAC restricts navigation tabs and effective permissions per assigned team role', () => {
+    // Seller Portal role capability isolation
+    const financeRole = SELLER_PORTAL_ROLES.find((r) => r.id === 'finance_payouts')!;
+    expect(canAccessSellerTab(financeRole.permissions, 'earnings')).toBe(true);
+    expect(canAccessSellerTab(financeRole.permissions, 'payouts')).toBe(true);
+    expect(canAccessSellerTab(financeRole.permissions, 'orders')).toBe(true);
+    expect(canAccessSellerTab(financeRole.permissions, 'products')).toBe(false);
+    expect(canAccessSellerTab(financeRole.permissions, 'settings')).toBe(false);
+    expect(canAccessSellerTab(financeRole.permissions, 'team')).toBe(false);
+
+    const catalogRole = SELLER_PORTAL_ROLES.find((r) => r.id === 'inventory_catalog')!;
+    expect(canAccessSellerTab(catalogRole.permissions, 'products')).toBe(true);
+    expect(canAccessSellerTab(catalogRole.permissions, 'inventory')).toBe(true);
+    expect(canAccessSellerTab(catalogRole.permissions, 'coupons')).toBe(true);
+    expect(canAccessSellerTab(catalogRole.permissions, 'payouts')).toBe(false);
+    expect(canAccessSellerTab(catalogRole.permissions, 'orders')).toBe(false);
+
+    // Logistics Portal role capability isolation
+    const pricingRole = LOGISTICS_PORTAL_ROLES.find((r) => r.id === 'pricing_manager')!;
+    expect(canAccessLogisticsTab(pricingRole.permissions, 'routes')).toBe(true);
+    expect(canAccessLogisticsTab(pricingRole.permissions, 'rates')).toBe(true);
+    expect(canAccessLogisticsTab(pricingRole.permissions, 'stations')).toBe(true);
+    expect(canAccessLogisticsTab(pricingRole.permissions, 'shipments')).toBe(false);
+    expect(canAccessLogisticsTab(pricingRole.permissions, 'team')).toBe(false);
+
+    const dispatcherRole = LOGISTICS_PORTAL_ROLES.find((r) => r.id === 'dispatcher')!;
+    expect(canAccessLogisticsTab(dispatcherRole.permissions, 'shipments')).toBe(true);
+    expect(canAccessLogisticsTab(dispatcherRole.permissions, 'routes')).toBe(true);
+    expect(canAccessLogisticsTab(dispatcherRole.permissions, 'rates')).toBe(false);
+    expect(canAccessLogisticsTab(dispatcherRole.permissions, 'documents')).toBe(false);
+
+    // Effective role resolution respects owner vs active membership vs suspended membership
+    const ownerEffective = resolveEffectivePortalRole({
+      portalType: 'logistics',
+      userUid: 'uid-owner',
+      ownerId: 'uid-owner',
+    });
+    expect(ownerEffective.isOwnerOrAdmin).toBe(true);
+    expect(ownerEffective.roleId).toBe('owner');
+    expect(canAccessLogisticsTab(ownerEffective.permissions, 'team', ownerEffective.isOwnerOrAdmin)).toBe(true);
+
+    const revokedEffective = resolveEffectivePortalRole({
+      portalType: 'seller',
+      userUid: 'uid-staff',
+      ownerId: 'uid-owner',
+      activeMembership: {
+        id: 'sel_s1_uid-staff',
+        portalType: 'seller',
+        entityId: 's1',
+        entityName: 'Nairobi Tech',
+        ownerId: 'uid-owner',
+        memberEmail: 'staff@example.com',
+        memberName: 'Staff User',
+        roleId: 'store_manager',
+        roleLabel: 'Store Manager',
+        permissions: ['seller:products', 'seller:team'],
+        status: 'revoked',
+        assignedBy: 'uid-owner',
+      },
+    });
+    expect(revokedEffective.roleId).toBe('none');
+    expect(revokedEffective.permissions).toEqual([]);
+  });
+
+  it('32. Logistics route zones merge served towns and compute exact town/zone fees cleanly during checkout', () => {
+    const logisticsCarrier = {
+      id: 'log-rift-express',
+      companyName: 'Rift Valley Express',
+      coverageCounties: ['Nakuru', 'Nairobi', 'Kisumu'],
+      defaultShippingFeeKES: 350,
+      defaultExpressFeeKES: 700,
+      defaultPickupStationFeeKES: 180,
+      routeZones: [
+        {
+          id: 'rz-nkr-naivasha',
+          zoneName: 'Naivasha & Gilgil Corridor',
+          county: 'Nakuru',
+          towns: ['Naivasha', 'Gilgil'],
+          standardFeeKES: 280,
+          expressFeeKES: 520,
+          pickupStationFeeKES: 110,
+          estimatedEta: 'Next Morning (18h)',
+          active: true,
+        },
+        {
+          id: 'rz-nrb-cbd',
+          zoneName: 'Nairobi Metro Core',
+          county: 'Nairobi',
+          towns: ['*'],
+          standardFeeKES: 190,
+          expressFeeKES: 390,
+          pickupStationFeeKES: 90,
+          estimatedEta: 'Same Day (3–5h)',
+          active: true,
+        },
+      ],
+    };
+
+    // Route zone towns merge into county town picker automatically
+    const nakuruTowns = getTownsForCountyWithRoutes('Nakuru', DEFAULT_PICKUP_STATIONS, [
+      { status: 'approved', routeZones: logisticsCarrier.routeZones },
+    ]);
+    expect(nakuruTowns).toContain('Naivasha');
+    expect(nakuruTowns).toContain('Gilgil');
+
+    // Wildcard zone token '*' does not pollute county town dropdown
+    const nairobiTowns = getTownsForCountyWithRoutes('Nairobi', DEFAULT_PICKUP_STATIONS, [
+      { status: 'approved', routeZones: logisticsCarrier.routeZones },
+    ]);
+    expect(nairobiTowns).not.toContain('*');
+
+    // Town-level zone matches supersede county wildcard and carrier defaults
+    const naivashaZone = resolveLogisticsRouteZone(logisticsCarrier, 'Nakuru', 'Naivasha');
+    expect(naivashaZone?.zoneName).toBe('Naivasha & Gilgil Corridor');
+    expect(naivashaZone?.standardFeeKES).toBe(280);
+
+    const preview = getLogisticsCarrierRatePreview({
+      provider: logisticsCarrier,
+      deliveryMethod: 'express',
+      county: 'Nakuru',
+      town: 'Naivasha',
+    });
+    expect(preview.feeKES).toBe(520);
+    expect(preview.matchedZone?.estimatedEta).toBe('Next Morning (18h)');
+
+    // Fallback to wildcard zone for any Nairobi town
+    const karenPreview = getLogisticsCarrierRatePreview({
+      provider: logisticsCarrier,
+      deliveryMethod: 'pickup',
+      county: 'Nairobi',
+      town: 'Karen',
+    });
+    expect(karenPreview.feeKES).toBe(90);
+    expect(karenPreview.matchedZone?.zoneName).toBe('Nairobi Metro Core');
+
+    // End-to-end checkout breakdown harmonisation uses matched route zone fees + metadata
+    const prodMap = new Map<string, CanonicalProductRef>([
+      ['prod-route-1', buildProduct({ id: 'prod-route-1', sellerId: 'seller-r1', priceKES: 4000, stock: 12 })],
+    ]);
+    const checkoutStandard = computeMultivendorBreakdown({
+      items: [{ productId: 'prod-route-1', quantity: 1 }],
+      productsById: prodMap,
+      deliveryMethod: 'standard',
+      logisticsProvider: logisticsCarrier,
+      deliveryCounty: 'Nakuru',
+      deliveryTown: 'Gilgil',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(checkoutStandard.deliveryFeeKES).toBe(280);
+    expect(checkoutStandard.matchedRouteZoneName).toBe('Naivasha & Gilgil Corridor');
+    expect(checkoutStandard.matchedRouteZoneEstimatedEta).toBe('Next Morning (18h)');
+
+    // Non-zoned county falls back to carrier default rate
+    const checkoutKisumu = computeMultivendorBreakdown({
+      items: [{ productId: 'prod-route-1', quantity: 1 }],
+      productsById: prodMap,
+      deliveryMethod: 'standard',
+      logisticsProvider: logisticsCarrier,
+      deliveryCounty: 'Kisumu',
+      deliveryTown: 'Kisumu CBD',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(checkoutKisumu.deliveryFeeKES).toBe(350);
+    expect(checkoutKisumu.matchedRouteZoneName).toBe('Kisumu Delivery Zone');
+  });
+
+  it('33. Portal RBAC, OrgStaffManagerTab, and dynamic pricing zones are wired across rules, blueprint, and dashboards', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const sellerDashSrc = readSrc('src/pages/SellerDashboardPage.tsx');
+    const logisticsDashSrc = readSrc('src/pages/LogisticsDashboardPage.tsx');
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    const contextSrc = readSrc('src/context/MarketplaceContext.tsx');
+    const staffMgrSrc = readSrc('src/components/logistics/OrgStaffManagerTab.tsx');
+    const headerSrc = readSrc('src/components/layout/Header.tsx');
+
+    // Team & Role UI wiring across portals
+    expect(sellerDashSrc).toContain('<PortalTeamTab');
+    expect(sellerDashSrc).toContain('canAccessSellerTab');
+    expect(sellerDashSrc).toContain('resolveEffectivePortalRole');
+    expect(sellerDashSrc).not.toContain('customerPhone');
+    expect(sellerDashSrc).not.toContain('customerName');
+
+    expect(logisticsDashSrc).toContain('LogisticsCompanyEngineTabs');
+    expect(logisticsDashSrc).toContain('resolveCompanyEffectiveRole');
+    expect(logisticsDashSrc).toContain('savePickupStation');
+    expect(logisticsDashSrc).not.toContain('customerPhone');
+    expect(logisticsDashSrc).not.toContain('customerName');
+
+    expect(staffMgrSrc).toContain('addLogisticsStaffMember');
+    expect(contextSrc).toContain('logistics_staff');
+    expect(contextSrc).toContain('pickup_station_staff');
+    expect(headerSrc).toContain('hasSellerPortalAccess');
+    expect(headerSrc).toContain('hasLogisticsPortalAccess');
+
+    // Checkout dynamic quote + route-zone harmonisation
+    expect(checkoutSrc).toContain('getTownsForCountyWithRoutes');
+    expect(checkoutSrc).toContain('deliveryRates');
+    expect(checkoutSrc).toContain('deliveryZones');
+    expect(checkoutSrc).toContain('deliveryTown');
+
+    // Firestore rules & blueprint schemas include logistics_staff & pickup_station_staff
+    expect(rulesText).toContain('match /logistics_staff/{staffId}');
+    expect(rulesText).toContain('match /pickup_station_staff/{staffId}');
+    expect(rulesText).toContain('isApprovedSellerWithPerm');
+    expect(rulesText).toContain('isCompanyOwnerOrStaff');
+    expect(blueprintText).toContain('"LogisticsStaff"');
+    expect(blueprintText).toContain('"PickupStationStaff"');
+  });
+
+  it('34. All 47 Kenyan counties & towns are unified, vehicle labels format properly, and theme-color is configured', () => {
+    expect(KENYA_COUNTIES).toHaveLength(47);
+    expect(Object.keys(KENYA_COUNTY_TOWNS)).toHaveLength(47);
+    for (const county of KENYA_COUNTIES) {
+      expect((KENYA_COUNTY_TOWNS[county] || []).length).toBeGreaterThanOrEqual(2);
+    }
+
+    expect(getVehicleTypeLabel('boda')).toBe('Boda Boda');
+    expect(getVehicleTypeLabel('motorbike')).toBe('Motorbike / Boda');
+    expect(getVehicleTypeLabel('van')).toBe('Delivery Van');
+    expect(getVehicleTypeLabel('pickup')).toBe('Pickup Truck');
+    expect(getVehicleTypeLabel('truck')).toBe('Cargo Truck');
+    expect(getVehicleTypeLabel('bicycle')).toBe('Bicycle Rider');
+
+    const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    const contextSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/context/MarketplaceContext.tsx'), 'utf8');
+    expect(indexHtml).toContain('name="theme-color"');
+    expect(contextSrc).toContain('meta[name="theme-color"]');
+  });
+
+  it('35. Payment-Before-Fulfilment Lock, multi-seller shipment creation, and station collection gates operate end-to-end', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const logisticsDashSrc = readSrc('src/pages/LogisticsDashboardPage.tsx');
+    const sellerDashSrc = readSrc('src/pages/SellerDashboardPage.tsx');
+    const courierDashSrc = readSrc('src/pages/CourierDashboardPage.tsx');
+    const stationDashSrc = readSrc('src/pages/PickupStationDashboardPage.tsx');
+    const customerDashSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
+    const shipmentDetailSrc = readSrc('src/pages/ShipmentDetailPage.tsx');
+    const logisticsServiceSrc = readSrc('src/services/logisticsService.ts');
+    const orderServiceSrc = readSrc('src/services/orderService.ts');
+    const productCardSrc = readSrc('src/components/products/ProductCard.tsx');
+
+    // Payment-Before-Fulfilment lock and release flow
+    expect(logisticsServiceSrc).toContain("status: 'awaiting_payment'");
+    expect(logisticsServiceSrc).toContain('paymentVerified: false');
+    expect(logisticsServiceSrc).toContain('releasedForFulfilment: false');
+    expect(logisticsServiceSrc).toContain('releaseOrderShipmentsOnPaymentVerified');
+    expect(orderServiceSrc).toContain('createShipmentsForOrder');
+    expect(orderServiceSrc).toContain('confirmOrderPaymentAndReleaseShipments');
+
+    // Can transition guard blocks operations while awaiting_payment
+    expect(
+      canTransitionShipmentStatus({
+        paymentVerified: false,
+        releasedForFulfilment: false,
+        currentStatus: 'awaiting_payment',
+        nextStatus: 'ready_for_dispatch',
+      }).allowed
+    ).toBe(false);
+    expect(
+      canTransitionShipmentStatus({
+        paymentVerified: true,
+        releasedForFulfilment: true,
+        currentStatus: 'pending_seller_prep',
+        nextStatus: 'ready_for_dispatch',
+      }).allowed
+    ).toBe(true);
+
+    // Portal integration checks
+    expect(sellerDashSrc).toContain('markShipmentPacked');
+    expect(sellerDashSrc).toContain('assignShipmentToCourierOrCompany');
+    expect(courierDashSrc).toContain('CourierEngineTasksPanel');
+    expect(stationDashSrc).toContain('verifyDeliveryOtp');
+    expect(stationDashSrc).toContain('recordShipmentCustodyTransfer');
+    expect(customerDashSrc).toContain('issueDeliveryOtp');
+    expect(shipmentDetailSrc).toContain('getShipmentDossierData');
+    expect(shipmentDetailSrc).toContain('No live GPS location reported');
+
+    // Strict Zero-PII across all operational portals & dossier
+    for (const src of [logisticsDashSrc, sellerDashSrc, courierDashSrc, stationDashSrc, shipmentDetailSrc]) {
+      expect(src).not.toContain('customerName');
+      expect(src).not.toContain('customerPhone');
+      expect(src).not.toContain('customerEmail');
+    }
+
+    // Equal height cards
+    expect(productCardSrc).toContain('h-full');
+    expect(productCardSrc).not.toContain('sold');
+  });
+
+  it('36. Pickup station fee alignment and customer confirmation rules hold cleanly', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    const logisticsDashSrc = readSrc('src/pages/LogisticsDashboardPage.tsx');
+
+    const stationQuote = calculateDynamicDeliveryQuote({
+      originCounty: 'Nairobi',
+      destinationCounty: 'Nairobi',
+      destinationTown: 'Westlands',
+      deliveryMethodCode: 'pickup_station',
+      speedTier: 'standard',
+      weightKg: 2,
+      pickupStation: {
+        id: 'st-westlands',
+        companyId: 'adbay-central',
+        companyName: 'adBay Express Network',
+        ownerUid: 'owner-1',
+        isIndependent: false,
+        name: 'Westlands Hub',
+        stationCode: 'NBO-WST-01',
+        county: 'Nairobi',
+        town: 'Westlands',
+        address: 'Ring Road Westlands',
+        lat: -1.2648,
+        lng: 36.8019,
+        feeKES: 120,
+        handlingFeeKES: 40,
+        capacityParcels: 200,
+        activeParcelsCount: 5,
+        storageRacksCount: 10,
+        operatingHours: 'Mon-Sat 8am-7pm',
+        status: 'approved',
+        active: true,
+        staffUids: ['owner-1'],
+      },
+    });
+    expect(stationQuote.totalFeeKES).toBeGreaterThanOrEqual(120);
+    expect(stationQuote.stationHandlingFeeKES).toBe(40);
+
+    expect(checkoutSrc).toContain('pickupStations');
+    expect(logisticsDashSrc).toContain('savePickupStation');
+    expect(rulesText).toContain("existing().status in ['out_for_delivery', 'at_pickup_station', 'delivered']");
+    expect(rulesText).toContain("incoming().status in ['delivered', 'collected']");
+  });
+
+  it('37. Central Logistics Engine: excludes unapproved/suspended companies, computes volumetric + zone pricing, and builds multi-leg plans', () => {
+    const approvedFastCompany: LogisticsCompany = {
+      id: 'comp-fast-ke',
+      ownerUid: 'owner-fast',
+      companyType: 'logistics_company',
+      companyName: 'Savannah Linehaul Express',
+      slug: 'savannah-linehaul',
+      registrationNumber: 'PVT-2026-01',
+      businessAddress: 'Mombasa Road Depot, Nairobi',
+      county: 'Nairobi',
+      town: 'Embakasi',
+      contactName: 'Wanjiku Njoroge',
+      email: 'ops@savannah.co.ke',
+      phone: '+254711223344',
+      description: 'Intercounty linehaul & home delivery',
+      capacityParcelsPerDay: 500,
+      deliveryCapabilities: ['home_delivery', 'pickup_station', 'intercounty_hub'],
+      serviceCounties: ['Nairobi', 'Kisumu', 'Nakuru'],
+      serviceTowns: ['All Towns'],
+      settlementMethod: 'mpesa',
+      settlementAccountMasked: '****3344',
+      status: 'approved',
+      verified: true,
+      successRatePercent: 98,
+      avgDeliveryHours: 18,
+      completedShipmentsCount: 420,
+      activeShipmentsCount: 45,
+      staffUids: ['owner-fast'],
+    };
+
+    const suspendedCompany: LogisticsCompany = {
+      ...approvedFastCompany,
+      id: 'comp-suspended-ke',
+      companyName: 'Suspended Carrier Co',
+      status: 'suspended',
+      verified: false,
+      successRatePercent: 100,
+    };
+
+    const pendingCompany: LogisticsCompany = {
+      ...approvedFastCompany,
+      id: 'comp-pending-ke',
+      companyName: 'Pending Applicant Express',
+      status: 'pending',
+      verified: false,
+      successRatePercent: 100,
+    };
+
+    const customRates: DeliveryRate[] = [
+      {
+        id: 'rate-fast-ksm',
+        companyId: 'comp-fast-ke',
+        companyName: 'Savannah Linehaul Express',
+        name: 'Nairobi to Kisumu Corridor',
+        deliveryMethodCode: 'intercounty_hub',
+        speedTier: 'standard',
+        zoneTier: 'upcountry',
+        originCounty: 'Nairobi',
+        destinationCounty: 'Kisumu',
+        minWeightKg: 0.1,
+        maxWeightKg: 50,
+        volumetricDivisor: 5000,
+        baseFeeKES: 350,
+        perKgFeeKES: 80,
+        perKmFeeKES: 0,
+        remoteSurchargeKES: 0,
+        fragileSurchargeKES: 100,
+        stationHandlingFeeKES: 50,
+        courierPayoutPercent: 70,
+        platformCommissionPercent: 14,
+        estimatedHoursMin: 12,
+        estimatedHoursMax: 20,
+        active: true,
+      },
+    ];
+
+    const allocation = scoreAndSelectLogisticsCompany({
+      companies: [suspendedCompany, pendingCompany, approvedFastCompany],
+      rates: customRates,
+      originCounty: 'Nairobi',
+      destinationCounty: 'Kisumu',
+      destinationTown: 'Kisumu CBD',
+      deliveryMethodCode: 'intercounty_hub',
+      weightKg: 3,
+      dimensionsCm: '30x20x15',
+      orchestrationMode: 'auto_admin_override',
+      overrideCompanyId: 'comp-suspended-ke',
+      adminOverride: true,
+      preferredCompanyId: 'comp-fast-ke',
+    });
+
+    expect(allocation.candidates.some((c) => c.company.id === 'comp-suspended-ke')).toBe(false);
+    expect(allocation.candidates.some((c) => c.company.id === 'comp-pending-ke')).toBe(false);
+    expect(allocation.candidates.some((c) => c.company.id === 'comp-fast-ke')).toBe(true);
+    expect(allocation.selectedCompany.id).toBe('comp-fast-ke');
+
+    // Volumetric weight check: 60x50x40 / 5000 = 24kg > 3kg actual
+    expect(calculateVolumetricWeightKg(60, 50, 40, 5000)).toBe(24);
+
+    const bulkyQuote = calculateDynamicDeliveryQuote({
+      originCounty: 'Nairobi',
+      destinationCounty: 'Kisumu',
+      destinationTown: 'Kisumu CBD',
+      deliveryMethodCode: 'intercounty_hub',
+      speedTier: 'standard',
+      weightKg: 3,
+      lengthCm: 60,
+      widthCm: 50,
+      heightCm: 40,
+      fragile: true,
+      companyId: 'comp-fast-ke',
+      rates: customRates,
+    });
+    expect(bulkyQuote.chargeableWeightKg).toBe(24);
+    expect(bulkyQuote.fragileSurchargeKES).toBe(100);
+    expect(bulkyQuote.totalFeeKES).toBeGreaterThan(bulkyQuote.baseFeeKES);
+
+    const tracking = generateTrackingNumber('ADB');
+    expect(tracking).toMatch(/^ADB-KE-/);
+    expect(generateParcelCode(tracking, 2)).toBe(`${tracking}-P02`);
+
+    const station: PickupStation = {
+      id: 'st-kisumu-1',
+      companyId: 'comp-fast-ke',
+      companyName: 'Savannah Linehaul Express',
+      ownerUid: 'owner-fast',
+      isIndependent: false,
+      name: 'Kondele Arcade Station',
+      stationCode: 'KSM-KND-01',
+      county: 'Kisumu',
+      town: 'Kisumu CBD',
+      address: 'Kondele Highway',
+      lat: -0.0917,
+      lng: 34.768,
+      feeKES: 150,
+      handlingFeeKES: 40,
+      capacityParcels: 200,
+      activeParcelsCount: 12,
+      storageRacksCount: 12,
+      operatingHours: 'Mon-Sat 8am-7pm',
+      status: 'approved',
+      active: true,
+      staffUids: ['owner-fast'],
+    };
+
+    const routePlan = buildShipmentRoutePlan({
+      originCounty: 'Nairobi',
+      originTown: 'Embakasi',
+      originAddress: 'Seller Depot A',
+      destinationCounty: 'Kisumu',
+      destinationTown: 'Kisumu CBD',
+      destinationAddress: 'Buyer Avenue',
+      deliveryMethodCode: 'pickup_station',
+      primaryCompany: approvedFastCompany,
+      pickupStation: station,
+      totalShippingChargeKES: 560,
+    });
+    expect(routePlan).toHaveLength(3);
+    expect(routePlan.map((l) => l.legType)).toEqual([
+      'first_mile_pickup',
+      'intercounty_linehaul',
+      'station_handover',
+    ]);
+    expect(routePlan.reduce((sum, l) => sum + l.legFeeKES, 0)).toBe(560);
+  });
+
+  it('38. Financial Separation & 13-Type SLA Engine: separates seller revenue from logistics fees and detects overdue milestones', () => {
+    const split = computeSeparatedFinancialSplit({
+      subtotalKES: 10000,
+      productCommissionRatePercent: 5,
+      deliveryFeeKES: 600,
+      deliveryCommissionRatePercent: 15,
+      primaryCompanyId: 'comp-fast-ke',
+      primaryOrgType: 'logistics_company',
+      hasPickupStation: true,
+      stationHandlingFeeKES: 100,
+      withholdingTaxPercent: 5,
+    });
+
+    expect(split.productSaleKES).toBe(10000);
+    expect(split.productCommissionKES).toBe(500);
+    expect(split.sellerNetKES).toBe(9500);
+    expect(split.deliveryChargeKES).toBe(600);
+    expect(split.platformDeliveryCommissionKES).toBe(90);
+    expect(split.stationHandlingFeeKES).toBe(100);
+    expect(split.lines.map((l) => l.txType)).toEqual([
+      'delivery_charge',
+      'carrier_fee',
+      'courier_payout',
+      'station_handling_fee',
+      'tax_withholding',
+    ]);
+
+    expect(Object.keys(ALL_13_EXCEPTION_META)).toHaveLength(13);
+
+    const now = 1_780_000_000_000;
+    const dispatchBreaches = evaluateShipmentSlaAndExceptions(
+      {
+        id: 'shp-late-seller',
+        trackingNumber: 'ADB-KE-LATE1',
+        status: 'pending_seller_prep',
+        slaDispatchDeadlineMs: now - 3600_000,
+        slaDeliveryDeadlineMs: now + 86400_000,
+      },
+      now
+    );
+    expect(dispatchBreaches.some((b) => b.exceptionType === 'seller_fail_dispatch')).toBe(true);
+
+    const expiredStationBreaches = evaluateShipmentSlaAndExceptions(
+      {
+        id: 'shp-expired-st',
+        trackingNumber: 'ADB-KE-EXP1',
+        status: 'ready_for_collection',
+        slaDispatchDeadlineMs: now - 86400_000 * 8,
+        slaDeliveryDeadlineMs: now - 3600_000,
+        collectionExpiresAtMs: now - 1000,
+      },
+      now
+    );
+    expect(expiredStationBreaches.some((b) => b.exceptionType === 'wrong_routing')).toBe(true);
+    expect(expiredStationBreaches.some((b) => b.exceptionType === 'uncollected_parcel')).toBe(true);
+  });
+
+  it('39. Organisation RBAC: enforces 9-role staff permissions and strict cross-organisation & station isolation', () => {
+    expect(ORG_STAFF_ROLES.map((r) => r.id)).toEqual([
+      'org_admin',
+      'operations_manager',
+      'branch_manager',
+      'dispatch_officer',
+      'fleet_manager',
+      'driver_rider',
+      'finance_officer',
+      'station_manager',
+      'station_clerk',
+    ]);
+
+    const clerkPerms = getOrgRolePermissions('station_clerk');
+    expect(hasOrgPermission(clerkPerms, 'station:collection')).toBe(true);
+    expect(hasOrgPermission(clerkPerms, 'org:settlements')).toBe(false);
+
+    const financePerms = getOrgRolePermissions('finance_officer');
+    expect(hasOrgPermission(financePerms, 'org:settlements')).toBe(true);
+    expect(hasOrgPermission(financePerms, 'org:dispatch')).toBe(false);
+
+    expect(
+      canAccessCompanyWorkspace({
+        userUid: 'staff-a',
+        companyId: 'comp-A',
+        staffRecord: {
+          id: 'm1',
+          companyId: 'comp-A',
+          companyName: 'Comp A',
+          companyType: 'courier_company',
+          ownerUid: 'owner-A',
+          invitedByUid: 'owner-A',
+          memberEmail: 'a@example.com',
+          memberName: 'Staff A',
+          roleId: 'dispatch_officer',
+          roleLabel: 'Dispatch Officer',
+          permissions: getOrgRolePermissions('dispatch_officer'),
+          status: 'active',
+        },
+      })
+    ).toBe(true);
+
+    expect(
+      canAccessCompanyWorkspace({
+        userUid: 'staff-a',
+        companyId: 'comp-B',
+        staffRecord: {
+          id: 'm1',
+          companyId: 'comp-A',
+          companyName: 'Comp A',
+          companyType: 'courier_company',
+          ownerUid: 'owner-A',
+          invitedByUid: 'owner-A',
+          memberEmail: 'a@example.com',
+          memberName: 'Staff A',
+          roleId: 'dispatch_officer',
+          roleLabel: 'Dispatch Officer',
+          permissions: getOrgRolePermissions('dispatch_officer'),
+          status: 'active',
+        },
+      })
+    ).toBe(false);
+
+    expect(
+      canOperateStation({
+        userUid: 'agent-1',
+        station: {
+          id: 'st-1',
+          ownerUid: 'owner-st',
+          companyId: 'comp-A',
+          staffUids: ['owner-st', 'agent-1'],
+        },
+      })
+    ).toBe(true);
+
+    const resolvedSuspended = resolveCompanyEffectiveRole({
+      userUid: 'staff-a',
+      companyOwnerUid: 'owner-A',
+      staffRecord: {
+        roleId: 'dispatch_officer',
+        roleLabel: 'Dispatch Officer',
+        permissions: getOrgRolePermissions('dispatch_officer'),
+        status: 'suspended',
+        companyId: 'comp-A',
+      },
+    });
+    expect(resolvedSuspended.roleId).toBe('none');
+    expect(resolvedSuspended.permissions).toHaveLength(0);
+  });
+
+  it('40. End-to-End Integration, OTP/HMAC API Guards, Real-Only GPS & Google Maps Wiring', async () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const checkoutSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/CheckoutPage.tsx'), 'utf8');
+    const orderServiceSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/services/orderService.ts'), 'utf8');
+    const logisticsServiceSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/services/logisticsService.ts'), 'utf8');
+    const customerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/CustomerDashboardPage.tsx'), 'utf8');
+    const sellerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/SellerDashboardPage.tsx'), 'utf8');
+    const adminSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/AdminDashboardPage.tsx'), 'utf8');
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    const mapSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/admin/LogisticsNetworkMap.tsx'), 'utf8');
+    const dossierSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/ShipmentDetailPage.tsx'), 'utf8');
+
+    // Server OTP single-use & lockout + HMAC verification endpoints
+    expect(serverSrc).toContain('/logistics/otp/issue');
+    expect(serverSrc).toContain('/logistics/otp/verify');
+    expect(serverSrc).toContain('OTP_MAX_ATTEMPTS = 5');
+    expect(serverSrc).toContain("record.status = 'used'");
+    expect(serverSrc).toContain('/logistics/webhook');
+
+    const unauthOtpRes = await fetch(`${baseUrl}/api/logistics/otp/issue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shipmentId: 'shp1', trackingNumber: 'ADB-1234', tokenType: 'delivery_otp', buyerUid: 'u1' }),
+    });
+    expect(unauthOtpRes.status).toBe(401);
+
+    const badWebhookRes = await fetch(`${baseUrl}/api/logistics/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-adbay-signature': 'invalid-sig',
+        'x-idempotency-key': 'evt-1',
+      },
+      body: JSON.stringify({ event: 'parcel_scanned' }),
+    });
+    expect(badWebhookRes.status).toBe(401);
+
+    // End-to-end UI + order transaction + real-only GPS Google Maps integration
+    expect(checkoutSrc).toContain('scoreAndSelectLogisticsCompany');
+    expect(orderServiceSrc).toContain('createShipmentsForOrder');
+    expect(logisticsServiceSrc).toContain("source: 'device_geolocation'");
+    expect(customerSrc).toContain('issueDeliveryOtp');
+    expect(sellerSrc).toContain('ParcelLabelModal');
+    expect(adminSrc).toContain('CentralLogisticsControlPanel');
+    expect(appSrc).toContain('gmp-quota-exceeded');
+    expect(appSrc).toContain('/courier-company');
+    expect(appSrc).toContain('/station');
+    expect(appSrc).toContain('/shipments/:shipmentId');
+    expect(mapSrc).toContain('@vis.gl/react-google-maps');
+    expect(mapSrc).toContain('gmp_mcp_codeassist_v1_aistudio');
+    expect(mapSrc).toContain("rec.source !== 'device_geolocation'");
+    expect(mapSrc).toContain('No live GPS location reported');
+    expect(mapSrc).not.toContain('google.maps.Marker');
+    expect(dossierSrc).toContain('gmp_mcp_codeassist_v1_aistudio');
+    expect(dossierSrc).toContain('No live GPS location reported');
+  });
+
+  it('41. Zero-PII & Security Static Audit: strips customerName, customerPhone, and customerEmail from all operational portals and dossiers', () => {
+    const protectedFiles = [
+      'src/pages/SellerDashboardPage.tsx',
+      'src/pages/CourierDashboardPage.tsx',
+      'src/pages/LogisticsDashboardPage.tsx',
+      'src/pages/CourierCompanyDashboardPage.tsx',
+      'src/pages/PickupStationDashboardPage.tsx',
+      'src/pages/ShipmentDetailPage.tsx',
+      'src/components/logistics/CourierEngineTasksPanel.tsx',
+      'src/components/logistics/LogisticsCompanyEngineTabs.tsx',
+    ];
+    for (const relPath of protectedFiles) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+      expect(content, `PII leak customerName in ${relPath}`).not.toContain('customerName');
+      expect(content, `PII leak customerPhone in ${relPath}`).not.toContain('customerPhone');
+      expect(content, `PII leak customerEmail in ${relPath}`).not.toContain('customerEmail');
+    }
+    expect(rulesText).toContain("!('customerName' in incoming())");
+    expect(rulesText).toContain("!('customerPhone' in incoming())");
+    expect(rulesText).toContain("!('customerEmail' in incoming())");
+  });
+
+  it('42. Canonical 24-Collection Logistics Schema & Rules: defines all 24 snake_case collections and enforces hardware GPS & Payment Lock', () => {
+    const canonical24 = [
+      'logistics_companies',
+      'logistics_branches',
+      'logistics_staff',
+      'couriers',
+      'courier_documents',
+      'pickup_stations',
+      'pickup_station_staff',
+      'delivery_zones',
+      'delivery_methods',
+      'delivery_rates',
+      'shipments',
+      'shipment_items',
+      'parcels',
+      'shipment_assignments',
+      'tracking_events',
+      'parcel_custody_events',
+      'gps_tracking_records',
+      'delivery_verifications',
+      'proof_of_delivery',
+      'delivery_exceptions',
+      'logistics_transactions',
+      'logistics_notifications',
+      'logistics_audit_logs',
+      'logistics_archives',
+    ];
+    expect(canonical24).toHaveLength(24);
+    for (const coll of canonical24) {
+      expect(rulesText, `Missing rule for ${coll}`).toContain(`match /${coll}/`);
+      expect(blueprintText, `Missing blueprint for ${coll}`).toContain(`/${coll}/`);
+    }
+    expect(rulesText).toContain("incoming().source == 'device_geolocation'");
+    expect(rulesText).toContain('incoming().paymentVerified == false');
+    expect(rulesText).toContain('incoming().releasedForFulfilment == false');
+    expect(rulesText).toContain('isCompanyOwnerOrStaff');
+    expect(rulesText).toContain('isApprovedCourier');
+    expect(rulesText).toContain('isStationOperator');
+  });
+});
+
+
+

@@ -1,0 +1,8 @@
+{
+  "name": "Remix adBay – Buy \u0026 Sell Online | Kenya Multivendor Marketplace",
+  "description": "Shop electronics, phones, fashion, home \u0026 kitchen, beauty, and groceries from verified Kenyan sellers on adBay. Pay safely with M-Pesa or card with nationwide delivery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
