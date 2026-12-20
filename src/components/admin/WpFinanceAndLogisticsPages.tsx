@@ -10,7 +10,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { useConfirmAction } from '../../context/ConfirmActionContext';
-import { KENYA_COUNTIES } from '../../data/kenyaLocations';
+import { KENYA_COUNTIES, KENYA_COUNTY_TOWNS } from '../../data/kenyaLocations';
 import {
   computeWeeklySettlementStatement,
   DEFAULT_SETTLEMENT_DAY,
@@ -43,6 +43,7 @@ import type {
   Shipment,
 } from '../../types/logistics';
 import { formatKES, formatTimestamp, matchesOrderSearch } from '../../utils/format';
+import { PresetPickupAddressPicker } from '../common/PresetPickupAddressPicker';
 import { maskPhone } from '../../utils/privacy';
 import { LogisticsNetworkMap } from './LogisticsNetworkMap';
 import type { AdminAuditFn } from './UsersManagementTab';
@@ -1362,12 +1363,13 @@ export function WpPickupPointsPage({
   const [name, setName] = useState('');
   const [stationCode, setStationCode] = useState('');
   const [county, setCounty] = useState('Nairobi');
-  const [town, setTown] = useState('CBD');
+  const [town, setTown] = useState(KENYA_COUNTY_TOWNS['Nairobi']?.[0] || 'CBD');
+  const [shippingPriceKES, setShippingPriceKES] = useState('0');
   const [address, setAddress] = useState('');
   const [operatingHours, setOperatingHours] = useState('Mon–Sat 8:00 AM – 6:30 PM');
-  const [feeKES, setFeeKES] = useState('130');
   const [capacityParcels, setCapacityParcels] = useState('250');
   const [companyId, setCompanyId] = useState('');
+  const [presetRefId, setPresetRefId] = useState('');
   const [saving, setSaving] = useState(false);
 
   const filtered = useMemo(() => {
@@ -1384,12 +1386,13 @@ export function WpPickupPointsPage({
     setName('');
     setStationCode(`STN-${Date.now().toString(36).toUpperCase().slice(-5)}`);
     setCounty('Nairobi');
-    setTown('CBD');
+    setTown(KENYA_COUNTY_TOWNS['Nairobi']?.[0] || 'CBD');
+    setShippingPriceKES('0');
     setAddress('');
     setOperatingHours('Mon–Sat 8:00 AM – 6:30 PM');
-    setFeeKES('130');
     setCapacityParcels('250');
     setCompanyId(companies[0]?.id || '');
+    setPresetRefId('');
     setShowModal(true);
   };
 
@@ -1399,9 +1402,9 @@ export function WpPickupPointsPage({
     setStationCode(st.stationCode);
     setCounty(st.county);
     setTown(st.town);
+    setShippingPriceKES(String(Math.max(0, Number(st.feeKES) || 0)));
     setAddress(st.address);
     setOperatingHours(st.operatingHours);
-    setFeeKES(String(st.feeKES));
     setCapacityParcels(String(st.capacityParcels));
     setCompanyId(st.companyId || '');
     setShowModal(true);
@@ -1411,7 +1414,6 @@ export function WpPickupPointsPage({
     e.preventDefault();
     if (!canManage && !canCreate) return;
     const pickedCmp = companies.find((c) => c.id === companyId);
-    const fee = Math.max(50, Number(feeKES) || 130);
     const confirmed = await confirmAction({
       title: editingId ? 'Save Pickup Station Changes' : 'Create Pickup Station',
       message: `${editingId ? 'Save changes to' : 'Create'} pickup station "${name.trim()}" in ${county}?`,
@@ -1435,8 +1437,8 @@ export function WpPickupPointsPage({
           lat: 0,
           lng: 0,
           operatingHours: operatingHours.trim(),
-          feeKES: fee,
-          handlingFeeKES: Math.round(fee * 0.25),
+          feeKES: Math.max(0, Math.round(Number(shippingPriceKES) || 0)),
+          handlingFeeKES: 0,
           capacityParcels: Math.max(20, Number(capacityParcels) || 200),
           activeParcelsCount: 0,
           storageRacksCount: 10,
@@ -1482,7 +1484,7 @@ export function WpPickupPointsPage({
     <div className="space-y-4">
       <WpPageHeader
         title="Pickup Points"
-        description="Manage adBay-owned and partner-operated parcel pickup stations, capacities, and collection fees."
+        description="Manage adBay-owned and partner-operated parcel pickup stations and capacities. No collection fees at pickup (price + shipping prepaid)."
         primaryActionLabel={canCreate || canManage ? '+ Add Pickup Station' : undefined}
         onPrimaryAction={openCreate}
       />
@@ -1533,10 +1535,19 @@ export function WpPickupPointsPage({
           },
           {
             key: 'fee',
-            label: 'Collection Fee',
+            label: 'Prepaid Price / Collection',
             align: 'right',
-            sortValue: (st) => st.feeKES,
-            render: (st) => <span>{formatKES(st.feeKES)}</span>,
+            sortValue: (st) => st.feeKES || 0,
+            render: (st) => (
+              <div className="text-right">
+                <div className="font-semibold text-[#1D2327] dark:text-white">
+                  {st.feeKES > 0 ? formatKES(st.feeKES) : 'Default rate'}
+                </div>
+                <div className="text-[11px] font-medium text-[#15803D] dark:text-[#1DB954]">
+                  KES 0 (Prepaid)
+                </div>
+              </div>
+            ),
           },
           {
             key: 'status',
@@ -1570,28 +1581,88 @@ export function WpPickupPointsPage({
 
       <WpDetailModal open={showModal} title={editingId ? `Edit Station: ${name}` : 'Add Pickup Station'} onClose={() => setShowModal(false)}>
         <form onSubmit={handleSave} className="space-y-3">
+          {!editingId && pickupStations.some((s) => s.active !== false && s.status === 'approved') && (
+            <PresetPickupAddressPicker
+              stations={pickupStations}
+              selectedStationId={presetRefId}
+              onSelectStation={(st) => {
+                setPresetRefId(st?.id || '');
+                if (st) {
+                  setCounty(st.county);
+                  setTown(st.town);
+                  setName(st.name);
+                  setShippingPriceKES(String(Math.max(0, Number(st.feeKES) || 0)));
+                  setAddress(st.address);
+                  if (st.operatingHours) setOperatingHours(st.operatingHours);
+                }
+              }}
+              title="Copy from Preset Pickup Address (Optional)"
+              subtitle="Pre-fill County, Town, Station Name, Price, and Address from an existing approved station."
+              showNoneOption
+              noneLabel="-- Enter new station details manually --"
+              inputClassName={wpInput}
+            />
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className={wpLabel}>Station Name</label>
-              <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className={wpInput} />
-            </div>
-            <div>
-              <label className={wpLabel}>Station Code</label>
-              <input type="text" required value={stationCode} onChange={(e) => setStationCode(e.target.value)} className={`${wpInput} font-mono uppercase`} />
-            </div>
-            <div>
-              <label className={wpLabel}>County</label>
-              <select value={county} onChange={(e) => setCounty(e.target.value)} className={wpInput}>
+              <label className={wpLabel}>1. County</label>
+              <select
+                value={county}
+                onChange={(e) => {
+                  const nextCounty = e.target.value;
+                  setCounty(nextCounty);
+                  setTown(KENYA_COUNTY_TOWNS[nextCounty]?.[0] || nextCounty);
+                }}
+                className={wpInput}
+              >
                 {KENYA_COUNTIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
             <div>
-              <label className={wpLabel}>Town / Estate</label>
-              <input type="text" required value={town} onChange={(e) => setTown(e.target.value)} className={wpInput} />
+              <label className={wpLabel}>2. Town</label>
+              <select
+                required
+                value={town}
+                onChange={(e) => setTown(e.target.value)}
+                className={wpInput}
+              >
+                {!(KENYA_COUNTY_TOWNS[county] || []).includes(town) && town.trim() && (
+                  <option value={town}>{town}</option>
+                )}
+                {(KENYA_COUNTY_TOWNS[county] || [county]).map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
             </div>
             <div>
-              <label className={wpLabel}>Collection Fee (KES)</label>
-              <input type="number" required min={50} value={feeKES} onChange={(e) => setFeeKES(e.target.value)} className={wpInput} />
+              <label className={wpLabel}>3. Pickup Station</label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Westlands Sarit Collection Point"
+                className={wpInput}
+              />
+            </div>
+            <div>
+              <label className={wpLabel}>4. Price (Prepaid Shipping KES)</label>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={shippingPriceKES}
+                onChange={(e) => setShippingPriceKES(e.target.value)}
+                placeholder="0 = default zone rate"
+                className={`${wpInput} tabular-nums`}
+              />
+              <p className="mt-1 text-[11px] text-[#15803D] dark:text-[#1DB954]">
+                Paid online at checkout · KES 0 collection fee at pickup (Price + shipping prepaid).
+              </p>
+            </div>
+            <div>
+              <label className={wpLabel}>Station Code</label>
+              <input type="text" required value={stationCode} onChange={(e) => setStationCode(e.target.value)} className={`${wpInput} font-mono uppercase`} />
             </div>
             <div>
               <label className={wpLabel}>Parcel Capacity</label>

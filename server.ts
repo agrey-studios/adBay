@@ -351,10 +351,6 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
     }
     try {
       const decoded = await getAuth().verifyIdToken(token);
-      if (!decoded.email_verified) {
-        res.status(403).json({ ok: false, message: 'Email verification required.' });
-        return;
-      }
       if (!isProtectedSuperAdminEmail(decoded.email)) {
         const userDoc = await fetchFirestoreDocWithToken('users', decoded.uid, token);
         if (userDoc && userDoc.status === 'suspended') {
@@ -370,7 +366,7 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
       req.bearerToken = token;
       next();
     } catch {
-      res.status(401).json({ ok: false, message: 'Invalid or expired Firebase ID token.' });
+      res.status(401).json({ ok: false, message: 'Invalid or expired session. Please sign in again.' });
     }
   };
 
@@ -379,6 +375,10 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
     async (req: AuthedRequest, res: Response, next: NextFunction) => {
       if (!req.authUser || !req.bearerToken) {
         res.status(401).json({ ok: false, message: 'Authentication required.' });
+        return;
+      }
+      if (!req.authUser.email_verified) {
+        res.status(403).json({ ok: false, message: 'Verified email required for admin actions.' });
         return;
       }
       if (isProtectedSuperAdminEmail(req.authUser.email)) {
@@ -763,7 +763,9 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
       const effectiveCode: DeliveryMethodCode =
         deliveryMethodCode === 'pickup_station' || deliveryMethod === 'pickup'
           ? 'pickup_station'
-          : 'home_delivery';
+          : deliveryMethodCode === 'office_delivery'
+            ? 'office_delivery'
+            : 'home_delivery';
       const effectiveSpeed: DeliverySpeedTier = 'standard';
 
       const breakdown = computeMultivendorBreakdown({
@@ -817,9 +819,10 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
         assignedCompanyName: allocation.selectedCompany.companyName,
       });
     } catch (err) {
+      console.error('Checkout validation error:', err);
       res.status(400).json({
         ok: false,
-        message: err instanceof Error ? err.message : 'Checkout validation failed.',
+        message: 'Could not validate checkout details. Please review your cart and try again.',
       });
     }
   });
@@ -877,7 +880,7 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
           ok: false,
           code: 'GATEWAY_NOT_CONFIGURED',
           message:
-            'Safaricom Daraja STK Push credentials are not configured on the server. Add MPESA_CONSUMER_KEY, MPESA_CONSUMER_SECRET, MPESA_PASSKEY, and MPESA_SHORTCODE in Secrets, or complete payment via M-Pesa Paybill reference.',
+            'M-Pesa STK Push is temporarily unavailable. Please complete payment using M-Pesa Paybill or Card.',
         });
         return;
       }
@@ -950,9 +953,10 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
         customerMessage: stkData.CustomerMessage || 'Check your phone to enter your M-Pesa PIN.',
       });
     } catch (err) {
+      console.error('M-Pesa STK Push initiation error:', err);
       res.status(500).json({
         ok: false,
-        message: err instanceof Error ? err.message : 'Failed to initiate M-Pesa STK Push.',
+        message: 'Unable to send the M-Pesa prompt right now. Please try again or use Paybill.',
       });
     }
   });
@@ -1043,7 +1047,7 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
         res.json({ ok: true, transaction: localRecord });
         return;
       }
-      res.status(503).json({ ok: false, code: 'GATEWAY_NOT_CONFIGURED', message: 'Daraja credentials not configured.' });
+      res.status(503).json({ ok: false, code: 'GATEWAY_NOT_CONFIGURED', message: 'M-Pesa verification is temporarily unavailable.' });
       return;
     }
 
@@ -1072,7 +1076,8 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
       }
       res.json({ ok: qRes.ok, result: qData, transaction: localRecord });
     } catch (err) {
-      res.status(500).json({ ok: false, message: err instanceof Error ? err.message : 'Daraja query failed.' });
+      console.error('M-Pesa status query error:', err);
+      res.status(500).json({ ok: false, message: 'Unable to verify M-Pesa payment status right now.' });
     }
   });
 
@@ -1179,7 +1184,8 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
         reference: json.data.reference || reference,
       });
     } catch (err) {
-      res.status(500).json({ ok: false, message: err instanceof Error ? err.message : 'Card gateway error.' });
+      console.error('Card gateway initialization error:', err);
+      res.status(500).json({ ok: false, message: 'Card payment is temporarily unavailable. Please try again.' });
     }
   });
 
@@ -1208,7 +1214,8 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
         data: json.data,
       });
     } catch (err) {
-      res.status(500).json({ ok: false, message: err instanceof Error ? err.message : 'Verification failed.' });
+      console.error('Card payment verification error:', err);
+      res.status(500).json({ ok: false, message: 'Unable to verify card payment right now.' });
     }
   });
 
@@ -1277,7 +1284,8 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
       const smsJson = await smsRes.json();
       res.json({ ok: smsRes.ok, configured: true, result: smsJson });
     } catch (err) {
-      res.status(500).json({ ok: false, configured: true, message: err instanceof Error ? err.message : 'SMS error' });
+      console.error('SMS notification error:', err);
+      res.status(500).json({ ok: false, configured: true, message: 'Unable to send SMS right now.' });
     }
   });
 
@@ -1315,7 +1323,8 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
       });
       res.json({ ok: mailRes.ok, configured: true });
     } catch (err) {
-      res.status(500).json({ ok: false, configured: true, message: err instanceof Error ? err.message : 'Email error' });
+      console.error('Email notification error:', err);
+      res.status(500).json({ ok: false, configured: true, message: 'Unable to send email right now.' });
     }
   });
 
@@ -1409,9 +1418,10 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
         mimeType,
       });
     } catch (err) {
+      console.error('Media upload error:', err);
       res.status(500).json({
         ok: false,
-        message: err instanceof Error ? err.message : 'Media upload failed',
+        message: 'Unable to upload file right now. Please try again.',
       });
     }
   });

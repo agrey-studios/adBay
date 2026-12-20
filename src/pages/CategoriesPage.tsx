@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Grid } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { SeoHead } from '../components/common/SeoHead';
+import { CategoryIcon } from '../components/common/CategoryIcon';
 
 const TILE_GRADIENTS = [
   'from-emerald-700 to-emerald-950',
@@ -70,11 +71,19 @@ export function CategoriesPage() {
                 to={`/category/${cat.slug}`}
                 className={`bg-gradient-to-br ${gradient} p-3.5 sm:p-4 flex items-center justify-between gap-3 hover:opacity-95 transition-opacity`}
               >
-                <div>
-                  <h2 className="text-[16px] font-extrabold text-white">{cat.name}</h2>
-                  <p className="text-[11.5px] text-white/80 mt-0.5 tabular-nums">
-                    {count} active listing(s)
-                  </p>
+                <div className="flex items-center gap-3 min-w-0">
+                  <CategoryIcon
+                    category={cat}
+                    className={`w-10 h-10 ${cat.imageUrl ? 'ring-2 ring-white/30' : 'bg-white/15 text-white'}`}
+                    iconClassName="w-5 h-5"
+                    rounded="md"
+                  />
+                  <div className="min-w-0">
+                    <h2 className="text-[16px] font-extrabold text-white truncate">{cat.name}</h2>
+                    <p className="text-[11.5px] text-white/80 mt-0.5 tabular-nums">
+                      {count} active listing(s)
+                    </p>
+                  </div>
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-black/40 text-white text-[11px] font-bold whitespace-nowrap">
                   Browse →

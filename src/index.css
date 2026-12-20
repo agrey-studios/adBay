@@ -118,3 +118,56 @@ html.dark .dark-scrollbar::-webkit-scrollbar-thumb {
 html.dark .dark-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.28);
 }
+
+.category-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.28) transparent;
+}
+
+.category-scrollbar::-webkit-scrollbar {
+  height: 4px;
+}
+
+.category-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.category-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.28);
+  border-radius: 9999px;
+}
+
+.category-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+html.dark .category-scrollbar {
+  scrollbar-color: rgba(157, 252, 3, 0.45) transparent;
+}
+
+html.dark .category-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(157, 252, 3, 0.45);
+}
+
+.category-scrollbar-dark {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(157, 252, 3, 0.4) transparent;
+}
+
+.category-scrollbar-dark::-webkit-scrollbar {
+  height: 3px;
+}
+
+.category-scrollbar-dark::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.category-scrollbar-dark::-webkit-scrollbar-thumb {
+  background: rgba(157, 252, 3, 0.4);
+  border-radius: 9999px;
+}
+
+.category-scrollbar-dark::-webkit-scrollbar-thumb:hover {
+  background: rgba(157, 252, 3, 0.7);
+}
+

@@ -1,11 +1,18 @@
 export type UserRole =
   | 'super_admin'
   | 'admin'
-  | 'seller'
-  | 'customer'
+  | 'finance_manager'
+  | 'marketplace_manager'
+  | 'order_manager'
+  | 'logistics_manager'
+  | 'customer_support'
+  | 'content_manager'
+  | 'compliance_manager'
   | 'support_staff'
+  | 'seller'
   | 'courier'
   | 'logistics'
+  | 'customer'
   | (string & {});
 
 export type PortalType = 'seller' | 'logistics';
@@ -13,6 +20,9 @@ export type PortalType = 'seller' | 'logistics';
 export type SellerPortalRole =
   | 'owner'
   | 'store_manager'
+  | 'product_manager'
+  | 'order_manager'
+  | 'finance_viewer'
   | 'inventory_catalog'
   | 'order_fulfillment'
   | 'finance_payouts'

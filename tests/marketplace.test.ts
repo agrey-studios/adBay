@@ -62,12 +62,16 @@ import {
   maskPhone as maskPhonePrivacy,
 } from '../src/utils/privacy.ts';
 import {
+  ADMIN_TIER_ROLE_IDS,
   BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
+  canActorAssignRole,
   canActorModifyTarget,
   DEFAULT_ROLE_DEFINITIONS,
   hasModulePermission,
   isSuperAdminUser,
+  resolveAvailableRoleOptions,
   resolveEffectivePermissions,
+  SYSTEM_PROTECTED_ROLE_IDS,
 } from '../src/lib/rbac.ts';
 import {
   convertWeightToKg,
@@ -87,10 +91,12 @@ import {
   calculateDynamicDeliveryQuote,
   calculateVolumetricWeightKg,
   canTransitionShipmentStatus,
+  computeMasterOrderStatusFromShipments,
   computeSeparatedFinancialSplit,
   evaluateShipmentSlaAndExceptions,
   generateParcelCode,
   generateTrackingNumber,
+  getAllowedNextShipmentStatuses,
   scoreAndSelectLogisticsCompany,
 } from '../src/lib/logisticsEngine.ts';
 import {
@@ -1171,15 +1177,16 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     const centralControlSrc = readSrc('src/components/admin/CentralLogisticsControlPanel.tsx');
     const pricingPanelSrc = readSrc('src/components/admin/AdminPricingZonesPanel.tsx');
 
-    // Both LeftSidebar and RightShoppingPanel & their toggles are omitted on /admin routes
+    // LeftSidebar is omitted on /admin routes and RightShoppingPanel & its toggle are removed everywhere
     expect(appSrc).toContain("location.pathname === '/admin'");
     expect(appSrc).toContain('!isAdminRoute &&');
     expect(appSrc).toContain('<LeftSidebar');
-    expect(appSrc).toContain('<RightShoppingPanel');
+    expect(appSrc).not.toContain('<RightShoppingPanel');
     expect(appSrc).toContain('showLeftSidebarToggle={!isAdminRoute}');
-    expect(appSrc).toContain('showRightPanelToggle={!isAdminRoute}');
+    expect(appSrc).not.toContain('showRightPanelToggle');
     expect(headerSrc).toContain('showLeftSidebarToggle &&');
-    expect(headerSrc).toContain('showRightPanelToggle &&');
+    expect(headerSrc).not.toContain('showRightPanelToggle');
+    expect(headerSrc).not.toContain('PanelRight');
 
     // Admin integrates Central Logistics Control & Pricing CRUD panels
     expect(adminSrc).toContain("hasPermission('logistics', 'manage')");
@@ -1207,7 +1214,9 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     // Route & navigation entry points
     expect(appSrc).toContain('/logistics/:companyId');
     expect(appSrc).toContain('/shipments/:shipmentId');
-    expect(headerSrc).toContain('Logistics Dashboard');
+    const rbacSrc = readSrc('src/lib/rbac.ts');
+    expect(headerSrc).toContain('<RoleSwitcher');
+    expect(rbacSrc).toContain('Logistics Dashboard');
     expect(centralControlSrc).toContain('Override Dispatch');
 
     // Context ownerUid resolution on logistics_companies
@@ -1783,12 +1792,13 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(expiredStationBreaches.some((b) => b.exceptionType === 'uncollected_parcel')).toBe(true);
   });
 
-  it('39. Organisation RBAC: enforces 9-role staff permissions and strict cross-organisation & station isolation', () => {
+  it('39. Organisation RBAC: enforces 10-role staff permissions and strict cross-organisation & station isolation', () => {
     expect(ORG_STAFF_ROLES.map((r) => r.id)).toEqual([
       'org_admin',
       'operations_manager',
       'branch_manager',
       'dispatch_officer',
+      'warehouse_officer',
       'fleet_manager',
       'driver_rider',
       'finance_officer',
@@ -1991,7 +2001,639 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(rulesText).toContain('isApprovedCourier');
     expect(rulesText).toContain('isStationOperator');
   });
+
+  it('43. Checkout Permission Repair Regression: enforces least-privilege ownership rules, live auth token refresh, 0% store override parity, duplicate-product aggregation, atomic shipments, and clean Header wordmark', () => {
+    const orderServiceSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/services/orderService.ts'),
+      'utf8'
+    );
+    const logisticsServiceSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/services/logisticsService.ts'),
+      'utf8'
+    );
+    const checkoutPageSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/CheckoutPage.tsx'),
+      'utf8'
+    );
+    const marketplaceCtxSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/context/MarketplaceContext.tsx'),
+      'utf8'
+    );
+    const headerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/layout/Header.tsx'),
+      'utf8'
+    );
+
+    // 1. Rules: 0% admin store commission override supported, default fallback stays >= 1
+    expect(rulesText).toContain('get(/databases/$(database)/documents/stores/$(data.sellerId)).data.commissionRate >= 0');
+    expect(rulesText).toContain('data.commissionRate >= 1 && data.commissionRate <= 50');
+
+    // 2. Rules: strict product decrement & null salesCount guard
+    expect(rulesText).toContain('existing().stock is number');
+    expect(rulesText).toContain('incoming().stock < existing().stock');
+    expect(rulesText).toContain('!(existing().salesCount is number)');
+
+    // 3. Rules: ownership & anti-spoofing bindings via existsAfter/getAfter across checkout collections
+    expect(rulesText).toContain('incoming().newStock == incoming().previousStock + incoming().changeQty');
+    expect(rulesText).toContain('getAfter(/databases/$(database)/documents/orders/$(incoming().referenceId)).data.customerId == request.auth.uid');
+    expect(rulesText).toContain('getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.customerId == request.auth.uid');
+    expect(rulesText).toContain("(!('gatewayVerified' in incoming()) || incoming().gatewayVerified == false)");
+    expect(rulesText).toContain('incoming().amountKES == getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.totalKES');
+    expect(rulesText).toContain("incoming().type == 'payment'");
+    expect(rulesText).toContain('incoming().netAmountKES == getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.totalKES');
+    expect(rulesText).toContain('getAfter(/databases/$(database)/documents/orders/$(incoming().parentOrderId)).data.customerId == request.auth.uid');
+    expect(rulesText).toContain('getAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId)).data.customerId == request.auth.uid');
+    expect(rulesText).toContain("(!('eligibleForSettlement' in incoming()) || incoming().eligibleForSettlement == false)");
+
+    // 4. orderService.ts: live auth check, authoritative store commission read, aggregated product qty, atomic shipment helper
+    expect(orderServiceSrc).toContain('auth.currentUser');
+    expect(orderServiceSrc).not.toContain('claims.email_verified');
+    expect(orderServiceSrc).toContain("tx.get(doc(db, 'stores', sellerId))");
+    expect(orderServiceSrc).toContain('st.commissionRate >= 0');
+    expect(orderServiceSrc).toContain('orderedQtyByProductId');
+    expect(orderServiceSrc).toContain('writeShipmentsIntoTransaction');
+    expect(orderServiceSrc).toContain('createShipmentsForOrder');
+
+    // 5. logisticsService.ts: exports synchronous transaction writer and supports optional tx
+    expect(logisticsServiceSrc).toContain('export function writeShipmentsIntoTransaction');
+    expect(logisticsServiceSrc).toContain('options?: { tx?: Transaction }');
+
+    // 6. CheckoutPage.tsx & MarketplaceContext.tsx: double-click guard, token refresh, UID check on clearCart, safe post-commit clear
+    expect(checkoutPageSrc).toContain('placingRef');
+    expect(checkoutPageSrc).toContain('auth.currentUser');
+    expect(checkoutPageSrc).toContain('Cart clear failed after order creation');
+    expect(marketplaceCtxSrc).toContain('auth.currentUser && auth.currentUser.uid === user.uid');
+
+    // 7. Header.tsx: ShoppingBag logo icon removed
+    expect(headerSrc).not.toContain('ShoppingBag');
+  });
+
+  it('44. Page-Specific Sidebars: hides desktop left sidebar on homepage and maps distinct sidebars per route', () => {
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    const sidebarSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/layout/LeftSidebar.tsx'),
+      'utf8'
+    );
+
+    expect(appSrc).toContain('getSidebarVariantForPath');
+    expect(appSrc).toContain('variant={sidebarVariant}');
+    expect(sidebarSrc).toContain("if (pathname === '/' || pathname === '') return 'none';");
+    expect(sidebarSrc).toContain("return 'catalog';");
+    expect(sidebarSrc).toContain("return 'categories';");
+    expect(sidebarSrc).toContain("return 'brands';");
+    expect(sidebarSrc).toContain("return 'product';");
+    expect(sidebarSrc).toContain("return 'checkout';");
+    expect(sidebarSrc).toContain("return 'account';");
+    expect(sidebarSrc).toContain("return 'info';");
+    expect(sidebarSrc).toContain("activeVariant !== 'none'");
+  });
+
+  it('45. Complete RBAC Architecture, Multi-Role Switcher, Hardened Rules, Functions Claims Sync & Confirm-Always-ON', () => {
+    // 1. All 9 platform admin roles + legacy support_staff alias exist and are protected
+    const expectedAdminRoles = [
+      'super_admin',
+      'admin',
+      'finance_manager',
+      'marketplace_manager',
+      'order_manager',
+      'logistics_manager',
+      'customer_support',
+      'content_manager',
+      'compliance_manager',
+      'support_staff',
+    ];
+    for (const roleId of expectedAdminRoles) {
+      expect(ADMIN_TIER_ROLE_IDS).toContain(roleId);
+      expect(SYSTEM_PROTECTED_ROLE_IDS).toContain(roleId);
+      expect(DEFAULT_ROLE_DEFINITIONS.some((r) => r.id === roleId)).toBe(true);
+    }
+
+    // 2. Department boundary enforcement
+    const mkUser = (role: string, status: 'active' | 'suspended' = 'active') => ({
+      uid: `u-${role}`,
+      email: `${role}@adbay.co.ke`,
+      displayName: role,
+      role,
+      roles: [role],
+      status,
+    });
+    const financePerms = resolveEffectivePermissions(mkUser('finance_manager'), null, DEFAULT_ROLE_DEFINITIONS);
+    expect(hasModulePermission(financePerms, false, 'payouts', 'approve')).toBe(true);
+    expect(hasModulePermission(financePerms, false, 'settings', 'configure')).toBe(false);
+    expect(hasModulePermission(financePerms, false, 'cms', 'edit')).toBe(false);
+
+    const contentPerms = resolveEffectivePermissions(mkUser('content_manager'), null, DEFAULT_ROLE_DEFINITIONS);
+    expect(hasModulePermission(contentPerms, false, 'cms', 'edit')).toBe(true);
+    expect(hasModulePermission(contentPerms, false, 'seo', 'configure')).toBe(true);
+    expect(hasModulePermission(contentPerms, false, 'payouts', 'approve')).toBe(false);
+
+    const logisticsMgrPerms = resolveEffectivePermissions(mkUser('logistics_manager'), null, DEFAULT_ROLE_DEFINITIONS);
+    expect(hasModulePermission(logisticsMgrPerms, false, 'logistics', 'approve')).toBe(true);
+    expect(hasModulePermission(logisticsMgrPerms, false, 'pickups', 'configure')).toBe(true);
+    expect(hasModulePermission(logisticsMgrPerms, false, 'payouts', 'approve')).toBe(false);
+
+    const compliancePerms = resolveEffectivePermissions(mkUser('compliance_manager'), null, DEFAULT_ROLE_DEFINITIONS);
+    expect(hasModulePermission(compliancePerms, false, 'sellers', 'approve')).toBe(true);
+    expect(hasModulePermission(compliancePerms, false, 'audit', 'view')).toBe(true);
+    expect(hasModulePermission(compliancePerms, false, 'payments', 'manage')).toBe(false);
+
+    // 3. Suspended accounts immediately lose all effective permissions and dashboard roles
+    expect(resolveEffectivePermissions(mkUser('finance_manager', 'suspended'), null, DEFAULT_ROLE_DEFINITIONS)).toEqual([]);
+    expect(
+      resolveAvailableRoleOptions({
+        isAuthenticated: true,
+        isSuspended: true,
+        isAdmin: true,
+        isSuperAdmin: false,
+        hasSellerAccess: true,
+        hasLogisticsAccess: true,
+        hasCourierAccess: true,
+        hasStationAccess: true,
+      })
+    ).toEqual([]);
+
+    // 4. Anti-escalation guards
+    expect(canActorAssignRole(false, 'super_admin')).toBe(false);
+    expect(canActorAssignRole(false, 'admin')).toBe(false);
+    expect(canActorAssignRole(true, 'super_admin')).toBe(true);
+
+    expect(
+      canActorModifyTarget({
+        actorUid: 'adm-1',
+        actorIsSuperAdmin: false,
+        targetUser: { uid: 'adm-1', email: 'adm@adbay.co.ke', role: 'order_manager', roles: ['order_manager'] },
+        nextRoles: ['admin'],
+      }).allowed
+    ).toBe(false);
+
+    expect(
+      canActorModifyTarget({
+        actorUid: 'adm-1',
+        actorIsSuperAdmin: false,
+        targetUser: { uid: 'u-2', email: 'u2@adbay.co.ke', role: 'customer', roles: ['customer'] },
+        nextCustomPermissions: ['*:*'],
+      }).allowed
+    ).toBe(false);
+
+    // 5. Seller roles (finance_viewer cannot request payouts)
+    const vendorOwner = SELLER_PORTAL_ROLES.find((r) => r.id === 'owner');
+    const financeViewer = SELLER_PORTAL_ROLES.find((r) => r.id === 'finance_viewer');
+    const productMgr = SELLER_PORTAL_ROLES.find((r) => r.id === 'product_manager');
+    const sellerOrderMgr = SELLER_PORTAL_ROLES.find((r) => r.id === 'order_manager');
+    expect(vendorOwner?.label).toBe('Vendor Owner');
+    expect(productMgr?.permissions).toContain('seller:products');
+    expect(sellerOrderMgr?.permissions).toContain('seller:orders');
+    expect(financeViewer?.permissions).toContain('seller:earnings');
+    expect(financeViewer?.permissions).not.toContain('seller:payouts');
+
+    // 6. Logistics roles including warehouse_officer
+    const orgAdmin = ORG_STAFF_ROLES.find((r) => r.id === 'org_admin');
+    const opsMgr = ORG_STAFF_ROLES.find((r) => r.id === 'operations_manager');
+    const dispatcher = ORG_STAFF_ROLES.find((r) => r.id === 'dispatch_officer');
+    const courierRider = ORG_STAFF_ROLES.find((r) => r.id === 'driver_rider');
+    const warehouseOfficer = ORG_STAFF_ROLES.find((r) => r.id === 'warehouse_officer');
+    expect(orgAdmin?.label).toBe('Logistics Partner Admin');
+    expect(opsMgr?.label).toBe('Dispatch Manager');
+    expect(dispatcher?.label).toBe('Dispatcher');
+    expect(courierRider?.label).toBe('Courier / Rider');
+    expect(warehouseOfficer?.label).toBe('Warehouse Officer');
+    expect(warehouseOfficer?.permissions).toContain('station:receiving');
+    expect(warehouseOfficer?.permissions).toContain('station:inventory');
+    expect(warehouseOfficer?.permissions).not.toContain('org:settlements');
+
+    // 7. Multi-role active dashboard switcher
+    const options = resolveAvailableRoleOptions({
+      isAuthenticated: true,
+      isSuspended: false,
+      isAdmin: true,
+      isSuperAdmin: false,
+      userRoleLabel: 'Order Manager',
+      hasSellerAccess: true,
+      hasLogisticsAccess: true,
+      hasCourierAccess: false,
+      hasStationAccess: true,
+    });
+    expect(options.map((o) => o.id)).toEqual(['customer', 'seller', 'logistics', 'station', 'admin']);
+
+    // 8. Confirm Actions locked permanently ON
+    const confirmCtxSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/context/ConfirmActionContext.tsx'),
+      'utf8'
+    );
+    expect(confirmCtxSrc).toContain('confirmEnabled: true');
+    expect(confirmCtxSrc).not.toContain('localStorage.setItem');
+
+    // 9. Hardened firestore.rules assertions
+    expect(rulesText).toContain('function hasNoElevatedRoleInList(data)');
+    expect(rulesText).toContain('function hasNoWildcardCustomPerm(data)');
+    expect(rulesText).toContain('hasNoElevatedRoleInList(incoming())');
+    expect(rulesText).toContain('hasNoWildcardCustomPerm(incoming())');
+    expect(rulesText).toContain("'finance_manager', 'marketplace_manager'");
+    expect(rulesText).toContain("'compliance_manager', 'support_staff'");
+    expect(rulesText).toContain("hasAnyPerm(['audit:view', 'roles:view'])");
+    expect(rulesText).toContain("hasAnyPerm(['users:view', 'roles:view'])");
+    // Suspended user revocation in portal/logistics/station helpers
+    const portalHelperBlock = rulesText.slice(
+      rulesText.indexOf('function portalAccessExists'),
+      rulesText.indexOf('function hasPortalPerm')
+    );
+    expect(portalHelperBlock).toContain('isActiveUser()');
+    const logisticsStaffBlock = rulesText.slice(
+      rulesText.indexOf('function isActiveLogisticsStaff'),
+      rulesText.indexOf('function isCompanyOwnerOrStaff')
+    );
+    expect(logisticsStaffBlock.match(/isActiveUser\(\)/g)?.length).toBeGreaterThanOrEqual(2);
+    const stationHelperBlock = rulesText.slice(
+      rulesText.indexOf('function isStationOperator'),
+      rulesText.indexOf('function isAssignedStationAgent')
+    );
+    expect(stationHelperBlock).toContain('isActiveUser()');
+
+    // 10. Cloud Functions sync all admin-tier roles & custom claims
+    expect(functionsText).toContain('const ADMIN_TIER_ROLES = [');
+    expect(functionsText).toContain("'compliance_manager'");
+    expect(functionsText).toContain('async function syncAuthCustomClaims');
+    expect(functionsText).toContain('setCustomUserClaims');
+    expect(functionsText).toContain('Only a Super Admin can assign the Administrator role.');
+  });
+
+  it('46. Pickup stations charge KES 0 collection fee because price + shipping are already prepaid online', () => {
+    // 1. Every default pickup station has zero collection/handling fee
+    expect(DEFAULT_PICKUP_STATIONS.length).toBeGreaterThan(0);
+    for (const st of DEFAULT_PICKUP_STATIONS) {
+      expect(st.feeKES).toBe(0);
+      expect(st.handlingFeeKES).toBe(0);
+    }
+
+    // 2. Setting station feeKES = 0 does NOT zero out prepaid shipping at checkout
+    const products = new Map<string, CanonicalProductRef>([
+      ['p-pickup', buildProduct({ id: 'p-pickup', sellerId: 'seller-p', priceKES: 3000, stock: 5 })],
+    ]);
+    const zeroFeeStation: PickupStation = {
+      ...DEFAULT_PICKUP_STATIONS[0],
+      feeKES: 0,
+      handlingFeeKES: 0,
+    };
+    const breakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'p-pickup', quantity: 1 }],
+      productsById: products,
+      deliveryMethod: 'pickup',
+      pickupStation: zeroFeeStation,
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(breakdown.deliveryFeeKES).toBe(DEFAULT_MARKETPLACE_SETTINGS.pickupBaseFeeKES);
+    expect(breakdown.totalKES).toBe(3000 + DEFAULT_MARKETPLACE_SETTINGS.pickupBaseFeeKES!);
+
+    // 3. Checkout and portal UIs clearly reflect KES 0 collection fee at pickup
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    const partnerSrc = readSrc('src/pages/PartnerRegisterPage.tsx');
+    const stationDashSrc = readSrc('src/pages/PickupStationDashboardPage.tsx');
+    const logisticsSvcSrc = readSrc('src/services/logisticsService.ts');
+    const adminPickupsSrc = readSrc('src/components/admin/WpFinanceAndLogisticsPages.tsx');
+
+    expect(checkoutSrc).toContain('KES 0 at pickup');
+    expect(checkoutSrc).toContain('Station Collection Fee');
+    expect(checkoutSrc).toContain('KES 0 (Prepaid)');
+    expect(partnerSrc).toContain('stationFeeKES:');
+    expect(partnerSrc).toContain('KES 0 (Price + shipping prepaid online)');
+    expect(stationDashSrc).toContain('No collection fee (prepaid)');
+    expect(logisticsSvcSrc).toContain('handlingFeeKES: 0');
+    expect(adminPickupsSrc).toContain('KES 0 (Prepaid)');
+
+    // 4. All 4 pickup station setup forms follow County > Town > Pickup Station > Price
+    const logisticsDashSrc = readSrc('src/pages/LogisticsDashboardPage.tsx');
+    for (const [label, src] of [
+      ['Admin Pickup Points', adminPickupsSrc],
+      ['Logistics Dashboard', logisticsDashSrc],
+      ['Pickup Station Dashboard', stationDashSrc],
+      ['Partner Registration', partnerSrc],
+    ] as const) {
+      const iCounty = src.indexOf('1. County');
+      const iTown = src.indexOf('2. Town');
+      const iStation = src.indexOf('3. Pickup Station');
+      const iPrice = src.indexOf('4. Price (Prepaid Shipping KES)');
+      expect(iCounty, `${label} missing 1. County`).toBeGreaterThan(-1);
+      expect(iTown, `${label} 2. Town order`).toBeGreaterThan(iCounty);
+      expect(iStation, `${label} 3. Pickup Station order`).toBeGreaterThan(iTown);
+      expect(iPrice, `${label} 4. Price order`).toBeGreaterThan(iStation);
+    }
+
+    // 5. Explicit prepaid shipping price on a station is charged at checkout while handlingFeeKES stays 0
+    const pricedStation: PickupStation = {
+      ...DEFAULT_PICKUP_STATIONS[0],
+      feeKES: 180,
+      handlingFeeKES: 0,
+    };
+    const pricedBreakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'p-pickup', quantity: 1 }],
+      productsById: products,
+      deliveryMethod: 'pickup',
+      pickupStation: pricedStation,
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(pricedBreakdown.deliveryFeeKES).toBe(180);
+    expect(pricedBreakdown.totalKES).toBe(3180);
+  });
+
+  it('47. enforces strict delivery status engine, preset pickup addresses, per-dashboard logos, and admin delivery command centre', () => {
+    // 1. Strict transition matrix
+    expect(
+      canTransitionShipmentStatus({
+        paymentVerified: true,
+        releasedForFulfilment: true,
+        currentStatus: 'pending_seller_prep',
+        nextStatus: 'delivered',
+      }).allowed
+    ).toBe(false);
+    expect(
+      canTransitionShipmentStatus({
+        paymentVerified: true,
+        releasedForFulfilment: true,
+        currentStatus: 'picked_up',
+        nextStatus: 'collected',
+      }).allowed
+    ).toBe(false);
+    expect(
+      canTransitionShipmentStatus({
+        paymentVerified: true,
+        releasedForFulfilment: true,
+        currentStatus: 'ready_for_dispatch',
+        nextStatus: 'picked_up',
+        hasAssignedCourier: false,
+      }).allowed
+    ).toBe(false);
+    expect(
+      canTransitionShipmentStatus({
+        paymentVerified: true,
+        releasedForFulfilment: true,
+        currentStatus: 'ready_for_collection',
+        nextStatus: 'collected',
+      }).allowed
+    ).toBe(true);
+    expect(
+      canTransitionShipmentStatus({
+        paymentVerified: true,
+        releasedForFulfilment: true,
+        currentStatus: 'pending_seller_prep',
+        nextStatus: 'delivered',
+        isAdmin: true,
+      }).allowed
+    ).toBe(true);
+    expect(
+      getAllowedNextShipmentStatuses('at_destination_hub', 'pickup_station')
+    ).not.toContain('out_for_delivery');
+    expect(
+      getAllowedNextShipmentStatuses('at_destination_hub', 'home_delivery')
+    ).not.toContain('ready_for_collection');
+
+    // 2. Multivendor order completion aggregator
+    expect(
+      computeMasterOrderStatusFromShipments([
+        { status: 'delivered' },
+        { status: 'in_transit' },
+      ])
+    ).toBe('Shipped');
+    expect(
+      computeMasterOrderStatusFromShipments([
+        { status: 'delivered' },
+        { status: 'pending_seller_prep' },
+      ])
+    ).toBe('Partially Shipped');
+    expect(
+      computeMasterOrderStatusFromShipments([
+        { status: 'delivered' },
+        { status: 'collected' },
+      ])
+    ).toBe('Completed');
+
+    // 3. Preset pickup address pickers across checkout, customer addresses, and station setup forms
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    const customerSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
+    const sellerSrc = readSrc('src/pages/SellerDashboardPage.tsx');
+    const logisticsSrc = readSrc('src/pages/LogisticsDashboardPage.tsx');
+    const courierCoSrc = readSrc('src/pages/CourierCompanyDashboardPage.tsx');
+    const courierSrc = readSrc('src/pages/CourierDashboardPage.tsx');
+    const stationSrc = readSrc('src/pages/PickupStationDashboardPage.tsx');
+    const adminSrc = readSrc('src/pages/AdminDashboardPage.tsx');
+    const ctrlPanelSrc = readSrc('src/components/admin/CentralLogisticsControlPanel.tsx');
+
+    expect(checkoutSrc).toContain('Selected Preset Pickup Address');
+    expect(checkoutSrc).toContain('Change Preset Station');
+    expect(customerSrc).toContain('PresetPickupAddressPicker');
+    expect(customerSrc).toContain('Preset Pickup Station');
+
+    // 4. Independent per-dashboard logos / profile pics wired across all dashboards
+    expect(sellerSrc).toContain('dashboardKey="seller"');
+    expect(logisticsSrc).toContain('dashboardKey="logistics"');
+    expect(courierCoSrc).toContain('dashboardKey="courier_company"');
+    expect(courierSrc).toContain('dashboardKey="courier"');
+    expect(stationSrc).toContain('dashboardKey="station"');
+    expect(adminSrc).toContain('Change Admin Logo / Photo');
+
+    // 5. Admin Delivery Command Centre capabilities
+    expect(adminSrc).toContain("collection(db, 'tracking_events')");
+    expect(ctrlPanelSrc).toContain('Live Delivery Activity Feed');
+    expect(ctrlPanelSrc).toContain('Delivery Alert Centre');
+    expect(ctrlPanelSrc).toContain('Controlled Status Override (Audited)');
+    expect(ctrlPanelSrc).toContain('Reassign Station');
+  });
+
+  it('48. supports switching between Home Delivery, Office Delivery, and Pick-Up Station during checkout', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    const serverSrc = readSrc('server.ts');
+    const orderServiceSrc = readSrc('src/services/orderService.ts');
+    const formatSrc = readSrc('src/utils/format.ts');
+    const customerSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
+
+    // 1. Checkout exposes all 3 modes with live fee previews & contextual fields
+    expect(checkoutSrc).toContain("'home_delivery' | 'office_delivery' | 'pickup_station'");
+    expect(checkoutSrc).toContain('value="home_delivery"');
+    expect(checkoutSrc).toContain('value="office_delivery"');
+    expect(checkoutSrc).toContain('value="pickup_station"');
+    expect(checkoutSrc).toContain('officeDeliveryFeePreview');
+    expect(checkoutSrc).toContain('Office Hours / Reception Instructions (Optional)');
+    expect(checkoutSrc).toContain('Office Delivery Address');
+    expect(checkoutSrc).toContain('Home Delivery Address');
+    expect(checkoutSrc).toContain('Selected Preset Pickup Address');
+    expect(checkoutSrc).toContain('Delivery Mode');
+    expect(checkoutSrc).toContain('Switch Option');
+
+    // 2. Server preserves office_delivery during checkout validation
+    expect(serverSrc).toContain(": deliveryMethodCode === 'office_delivery'");
+    expect(serverSrc).toContain("? 'office_delivery'");
+
+    // 3. Saved address labels persist Home / Office mode & OTP banner matches office_delivery
+    expect(orderServiceSrc).toContain('params.saveNewAddress.label');
+    expect(formatSrc).toContain("const isOfficeDelivery = !isPickupStation && deliveryMethodCode === 'office_delivery';");
+    expect(formatSrc).toContain("? 'Office Delivery'");
+    expect(customerSrc).toContain("activeShip.deliveryMethodCode === 'office_delivery'");
+
+    // 4. Math & status transitions treat office_delivery cleanly as doorstep delivery
+    const products = new Map<string, CanonicalProductRef>([
+      ['p-mode', buildProduct({ id: 'p-mode', sellerId: 'seller-m', priceKES: 2500, stock: 5 })],
+    ]);
+    const homeBreakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'p-mode', quantity: 1 }],
+      productsById: products,
+      deliveryMethod: 'standard',
+      deliveryMethodCode: 'home_delivery',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    const officeBreakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'p-mode', quantity: 1 }],
+      productsById: products,
+      deliveryMethod: 'standard',
+      deliveryMethodCode: 'office_delivery',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    const pickupBreakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'p-mode', quantity: 1 }],
+      productsById: products,
+      deliveryMethod: 'pickup',
+      deliveryMethodCode: 'pickup_station',
+      pickupStation: { ...DEFAULT_PICKUP_STATIONS[0], feeKES: 0, handlingFeeKES: 0 },
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(homeBreakdown.totalKES).toBe(2500 + DEFAULT_MARKETPLACE_SETTINGS.standardDeliveryFeeKES);
+    expect(officeBreakdown.totalKES).toBe(2500 + DEFAULT_MARKETPLACE_SETTINGS.standardDeliveryFeeKES);
+    expect(pickupBreakdown.totalKES).toBe(2500 + DEFAULT_MARKETPLACE_SETTINGS.pickupBaseFeeKES!);
+
+    const officeNext = getAllowedNextShipmentStatuses('at_destination_hub', 'office_delivery');
+    expect(officeNext).toContain('out_for_delivery');
+    expect(officeNext).not.toContain('ready_for_collection');
+  });
+
+  it('49. prevents unintended exposure of internal copy, hardcoded fees, provider/env secrets, and raw errors', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    const footerSrc = readSrc('src/components/layout/Footer.tsx');
+    expect(footerSrc).not.toContain('Escrow-style Seller Settlement');
+    expect(footerSrc).not.toContain('7% Standard Fee');
+
+    const errorBoundarySrc = readSrc('src/components/common/ErrorBoundary.tsx');
+    expect(errorBoundarySrc).not.toContain('parsed.operationType');
+    expect(errorBoundarySrc).not.toContain('parsed.path');
+    expect(errorBoundarySrc).not.toContain('JSON.parse(this.state.message)');
+
+    const authSrc = readSrc('src/pages/AuthPage.tsx');
+    expect(authSrc).not.toContain('Firebase Console');
+    expect(authSrc).not.toContain('Authentication -> Sign-in method');
+
+    const cartSrc = readSrc('src/pages/CartPage.tsx');
+    expect(cartSrc).not.toContain('set per product or by system admins');
+
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    expect(checkoutSrc).not.toContain('Daraja');
+    expect(checkoutSrc).not.toContain('Finance Verify');
+    expect(checkoutSrc).not.toContain('email verification claim');
+
+    const seedSrc = readSrc('src/data/seedCatalog.ts');
+    expect(seedSrc).not.toContain('7% marketplace commission');
+    expect(seedSrc).not.toContain('minus the 7%');
+
+    const sellSrc = readSrc('src/pages/SellOnboardingPage.tsx');
+    expect(sellSrc).not.toContain('KSh 700');
+    expect(sellSrc).not.toContain('KSh 9,300');
+
+    const partnerSrc = readSrc('src/pages/PartnerRegisterPage.tsx');
+    expect(partnerSrc).not.toContain('portal permissions have been provisioned');
+
+    const shipmentDetailSrc = readSrc('src/pages/ShipmentDetailPage.tsx');
+    expect(shipmentDetailSrc).not.toContain('Zero-PII Dossier');
+    expect(shipmentDetailSrc).not.toContain('Zero-PII');
+    expect(shipmentDetailSrc).not.toContain('Payment-Before-Fulfilment Lock');
+
+    const customerSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
+    expect(customerSrc).not.toContain('Payment-Before-Fulfilment Lock');
+
+    const serverSrc = readSrc('server.ts');
+    expect(serverSrc).not.toContain('Add MPESA_CONSUMER_KEY, MPESA_CONSUMER_SECRET');
+    expect(serverSrc).not.toContain('Invalid or expired Firebase ID token.');
+    expect(serverSrc).not.toContain("message: 'Daraja credentials not configured.'");
+  });
+
+  it('50. enforces outlined Add to Cart matching section heading bg, Become Partner multistep modal, admin-only partner registration, and unverified buyer checkout', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    // 1. Outlined Add to Cart matching section heading colour
+    const productCardSrc = readSrc('src/components/products/ProductCard.tsx');
+    expect(productCardSrc).toContain('ADD_TO_CART_OUTLINE_MAP');
+    expect(productCardSrc).toContain('getAddToCartOutlineClass');
+    expect(productCardSrc).toContain('#C2410C');
+    expect(productCardSrc).toContain('#3730A3');
+    expect(productCardSrc).toContain('#15803D');
+    expect(productCardSrc).toContain('#6D28D9');
+    expect(productCardSrc).toContain('#334155');
+    expect(productCardSrc).toContain('#1F2937');
+
+    const shelfSrc = readSrc('src/components/products/ProductShelf.tsx');
+    expect(shelfSrc).toContain('accentColor={resolvedAccentColor}');
+
+    const homeSrc = readSrc('src/pages/HomePage.tsx');
+    expect(homeSrc).toContain('accentColor="#1F2937"');
+    expect(homeSrc).toContain('Become Partner');
+
+    // 2. Multistep Become Partner modal replaces separate Become courier/partner links
+    const modalSrc = readSrc('src/components/common/BecomePartnerModal.tsx');
+    expect(modalSrc).toContain('Seller');
+    expect(modalSrc).toContain('Courier');
+    expect(modalSrc).toContain('Logistics Partner');
+    expect(modalSrc).toContain('submitPartnerApplication');
+
+    const headerSrc = readSrc('src/components/layout/Header.tsx');
+    expect(headerSrc).toContain('Become Partner');
+    expect(headerSrc).not.toContain('Become a Courier');
+    expect(headerSrc).not.toContain('Partner Registration');
+    expect(headerSrc).not.toContain('Sell on adBay');
+
+    const sidebarSrc = readSrc('src/components/layout/LeftSidebar.tsx');
+    expect(sidebarSrc).toContain('Become Partner');
+    expect(sidebarSrc).not.toContain('Sell on adBay');
+    expect(sidebarSrc).not.toContain('Logistics Partner');
+
+    const customerSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
+    expect(customerSrc).toContain('Become Partner');
+    expect(customerSrc).not.toContain('Become a Courier');
+    expect(customerSrc).not.toContain('Partner Registration');
+    expect(customerSrc).not.toContain('Sell on adBay');
+
+    // 3. Admin-only partner registration & partner_applications queue
+    const rulesSrc = readSrc('firestore.rules');
+    expect(rulesSrc).toContain('match /partner_applications/{appId}');
+    expect(rulesSrc).toContain('isSignedInActiveUser()');
+    const sellersCreate = rulesSrc.split('match /sellers/{sellerId}')[1].split('allow update:')[0];
+    expect(sellersCreate).toContain("hasAnyPerm(['stores:create', 'sellers:approve'])");
+    expect(sellersCreate).not.toContain("incoming().status == 'pending'");
+
+    const companiesCreate = rulesSrc.split('match /logistics_companies/{companyId}')[1].split('allow update:')[0];
+    expect(companiesCreate).not.toContain("incoming().status == 'pending'");
+
+    const couriersCreate = rulesSrc.split('match /couriers/{courierId}')[1].split('allow update:')[0];
+    expect(couriersCreate).not.toContain("incoming().status == 'pending'");
+
+    const stationsCreate = rulesSrc.split('match /pickup_stations/{stationId}')[1].split('allow update:')[0];
+    expect(stationsCreate).not.toContain("incoming().status == 'pending'");
+
+    const adminSrc = readSrc('src/pages/AdminDashboardPage.tsx');
+    expect(adminSrc).toContain('partner_applications');
+    expect(adminSrc).toContain('approveAndRegisterPartnerApplication');
+
+    // 4. Buyers do not need verified emails in order to buy
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    expect(checkoutSrc).not.toContain('!user.emailVerified');
+    expect(checkoutSrc).not.toContain('claims.email_verified');
+
+    const orderServiceSrc = readSrc('src/services/orderService.ts');
+    expect(orderServiceSrc).not.toContain('claims.email_verified');
+    expect(orderServiceSrc).not.toContain('Confirm your email is verified');
+
+    const serverSrc = readSrc('server.ts');
+    const requireAuthBlock = serverSrc.split('const requireAuth =')[1].split('const requirePermission =')[0];
+    expect(requireAuthBlock).not.toContain('email_verified');
+    const requirePermBlock = serverSrc.split('const requirePermission =')[1].split("router.get('/health'")[0];
+    expect(requirePermBlock).toContain('email_verified');
+  });
 });
-
-
-

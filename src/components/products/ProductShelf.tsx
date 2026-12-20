@@ -9,6 +9,8 @@ interface ProductShelfProps {
   seeAllLink?: string;
   products: Product[];
   compact?: boolean;
+  headerColorClass?: string;
+  accentColor?: string;
 }
 
 export function ProductShelf({
@@ -16,8 +18,12 @@ export function ProductShelf({
   seeAllLink,
   products,
   compact = false,
+  headerColorClass = 'bg-[#171717] text-white',
+  accentColor,
 }: ProductShelfProps) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const resolvedAccentColor =
+    accentColor || headerColorClass.match(/bg-\[(#[0-9a-fA-F]{6})\]/)?.[1] || '#171717';
 
   if (products.length === 0) return null;
 
@@ -33,8 +39,8 @@ export function ProductShelf({
 
   return (
     <section className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[15px] sm:text-[18px] font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
+      <div className={`rounded-[8px] px-3 sm:px-3.5 py-2 flex items-center justify-between gap-2 ${headerColorClass}`}>
+        <h2 className="text-[14px] sm:text-[16px] font-extrabold text-white tracking-tight truncate">
           {title}
         </h2>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -43,23 +49,23 @@ export function ProductShelf({
               type="button"
               onClick={() => scrollShelf('left')}
               aria-label={`Scroll ${title} left`}
-              className="w-7 h-7 rounded-full bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-white flex items-center justify-center transition-colors"
+              className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => scrollShelf('right')}
               aria-label={`Scroll ${title} right`}
-              className="w-7 h-7 rounded-full bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-white flex items-center justify-center transition-colors"
+              className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
           {seeAllLink && (
             <Link
               to={seeAllLink}
-              className="text-[12px] font-bold text-slate-600 hover:text-slate-900 dark:text-[#B3B3B3] dark:hover:text-white hover:underline whitespace-nowrap shrink-0 ml-1"
+              className="text-[11.5px] font-bold text-[#9DFC03] hover:text-white hover:underline whitespace-nowrap shrink-0 ml-1"
             >
               Show all
             </Link>
@@ -76,7 +82,7 @@ export function ProductShelf({
             key={product.id}
             className="snap-start shrink-0 w-[162px] sm:w-[196px] lg:w-[205px] flex flex-col"
           >
-            <ProductCard product={product} compact={compact} />
+            <ProductCard product={product} compact={compact} accentColor={resolvedAccentColor} />
           </div>
         ))}
       </div>

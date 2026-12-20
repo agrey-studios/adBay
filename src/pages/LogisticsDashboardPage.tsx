@@ -50,6 +50,7 @@ import { WpPortalShell } from '../components/layout/WpPortalShell';
 import { WpPageHeader } from '../components/admin/WpDataTable';
 import { LogisticsCompanyEngineTabs } from '../components/logistics/LogisticsCompanyEngineTabs';
 import { QrBarcodeScannerModal } from '../components/logistics/QrBarcodeScannerModal';
+import { PresetPickupAddressPicker } from '../components/common/PresetPickupAddressPicker';
 import { formatKES } from '../utils/format';
 
 type LogisticsTabId =
@@ -131,7 +132,7 @@ export function LogisticsDashboardPage() {
   const [stCounty, setStCounty] = useState('Nairobi');
   const [stTown, setStTown] = useState('CBD / City Centre');
   const [stAddress, setStAddress] = useState('');
-  const [stFeeKES, setStFeeKES] = useState('140');
+  const [stFeeKES, setStFeeKES] = useState('0');
   const [stCapacity, setStCapacity] = useState('250');
   const [stHours, setStHours] = useState('Mon–Sat 8:00 AM – 6:30 PM');
   const [savingStation, setSavingStation] = useState(false);
@@ -479,7 +480,7 @@ export function LogisticsDashboardPage() {
     if (!ok) return;
     setSavingStation(true);
     try {
-      const feeKES = Math.max(50, Math.round(Number(stFeeKES) || 140));
+      const feeKES = Math.max(0, Math.round(Number(stFeeKES) || 0));
       await savePickupStation(
         {
           companyId: activeCompany.id,
@@ -496,7 +497,7 @@ export function LogisticsDashboardPage() {
           lng: 0,
           operatingHours: stHours.trim(),
           feeKES,
-          handlingFeeKES: Math.round(feeKES * 0.25),
+          handlingFeeKES: 0,
           capacityParcels: Math.max(20, Number(stCapacity) || 250),
           activeParcelsCount: 0,
           storageRacksCount: 10,
@@ -525,7 +526,7 @@ export function LogisticsDashboardPage() {
 
   return (
     <WpPortalShell
-      portalTitle="adBay Logistics"
+      portalTitle="Logistics Dashboard"
       portalBadgeText="LG"
       navItems={visibleNav.map((n) => ({
         id: n.id,
@@ -539,6 +540,21 @@ export function LogisticsDashboardPage() {
       userDisplayName={userProfile?.displayName || activeCompany.contactName || 'Dispatcher'}
       userEmail={user.email || ''}
       roleLabel={effectiveRole.roleLabel}
+      dashboardKey="logistics"
+      dashboardEntityId={activeCompany.id}
+      userAvatarUrl={activeCompany.logoUrl}
+      onAvatarUpdated={async (url) => {
+        try {
+          await updateLogisticsCompanyProfile({
+            companyId: activeCompany.id,
+            actorUid: user.uid,
+            isAdmin,
+            updates: { logoUrl: url },
+          });
+        } catch {
+          showToast('Logo saved locally; company profile sync requires org admin.', 'info');
+        }
+      }}
       onLogout={async () => {
         await logout();
         navigate('/');
@@ -550,7 +566,7 @@ export function LogisticsDashboardPage() {
               aria-label="Switch logistics company"
               value={activeCompany.id}
               onChange={(e) => setSelectedCompanyId(e.target.value)}
-              className="h-8 px-2 border border-[#C3C4C7] dark:border-white/15 rounded-[4px] bg-[#F6F7F7] dark:bg-[#26292C] text-[12px] text-[#1D2327] dark:text-white"
+              className="h-9 px-2.5 border border-[#171717]/70 dark:border-white/25 rounded-[8px] bg-[#F3F5F2] dark:bg-[#222222] text-[12px] font-medium text-[#171717] dark:text-white"
             >
               {manageableCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -562,7 +578,7 @@ export function LogisticsDashboardPage() {
           <button
             type="button"
             onClick={() => setScannerOpen(true)}
-            className="h-8 px-3 rounded-[4px] bg-[#1DB954] hover:bg-[#19a64b] text-[#051B0C] font-bold text-[12px] inline-flex items-center gap-1.5"
+            className="h-9 px-3 rounded-[8px] bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] font-bold text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <QrCode className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Scan Parcel</span>
@@ -632,59 +648,108 @@ export function LogisticsDashboardPage() {
                   <p className="text-[12px] text-slate-500 dark:text-[#B3B3B3]">
                     Stations added by logistics companies require adBay admin verification before appearing at checkout.
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <input
-                      type="text"
-                      required
-                      value={stName}
-                      onChange={(e) => setStName(e.target.value)}
-                      placeholder="Station Name (e.g. Nyeri Town Agent)"
-                      className={inputClass}
-                    />
-                    <select
-                      aria-label="Station County"
-                      value={stCounty}
-                      onChange={(e) => {
-                        const c = e.target.value;
-                        setStCounty(c);
-                        setStTown(KENYA_COUNTY_TOWNS[c]?.[0] || c);
+                  {pickupStations.some((s) => s.active !== false && s.status === 'approved') && (
+                    <PresetPickupAddressPicker
+                      stations={pickupStations}
+                      selectedStationId=""
+                      onSelectStation={(st) => {
+                        if (st) {
+                          setStCounty(st.county);
+                          setStTown(st.town);
+                          setStName(st.name);
+                          setStFeeKES(String(Math.max(0, Number(st.feeKES) || 0)));
+                          setStAddress(st.address);
+                          if (st.operatingHours) setStHours(st.operatingHours);
+                        }
                       }}
-                      className={inputClass}
-                    >
-                      {KENYA_COUNTIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      required
-                      list="logistics-station-towns"
-                      value={stTown}
-                      onChange={(e) => setStTown(e.target.value)}
-                      placeholder="Town / Estate"
-                      className={inputClass}
+                      title="Pre-fill from Preset Pickup Address (Optional)"
+                      subtitle="Quickly populate County, Town, Station Name, Price, and Address from an existing approved pickup address."
+                      showNoneOption
+                      noneLabel="-- Choose a preset pickup address to pre-fill --"
+                      inputClassName={inputClass}
                     />
-                    <datalist id="logistics-station-towns">
-                      {(KENYA_COUNTY_TOWNS[stCounty] || []).map((t) => (
-                        <option key={t} value={t} />
-                      ))}
-                    </datalist>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                        1. County
+                      </label>
+                      <select
+                        aria-label="Station County"
+                        value={stCounty}
+                        onChange={(e) => {
+                          const c = e.target.value;
+                          setStCounty(c);
+                          setStTown(KENYA_COUNTY_TOWNS[c]?.[0] || c);
+                        }}
+                        className={inputClass}
+                      >
+                        {KENYA_COUNTIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                        2. Town
+                      </label>
+                      <select
+                        aria-label="Station Town"
+                        required
+                        value={stTown}
+                        onChange={(e) => setStTown(e.target.value)}
+                        className={inputClass}
+                      >
+                        {!(KENYA_COUNTY_TOWNS[stCounty] || []).includes(stTown) && stTown.trim() && (
+                          <option value={stTown}>{stTown}</option>
+                        )}
+                        {(KENYA_COUNTY_TOWNS[stCounty] || [stCounty]).map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                        3. Pickup Station
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={stName}
+                        onChange={(e) => setStName(e.target.value)}
+                        placeholder="e.g. Nyeri Town Agent"
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                        4. Price (Prepaid Shipping KES)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={stFeeKES}
+                        onChange={(e) => setStFeeKES(e.target.value)}
+                        placeholder="0 = default rate"
+                        className={`${inputClass} tabular-nums`}
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#15803D] dark:text-[#1DB954]">
+                    Prepaid online at checkout · KES 0 collection fee at pickup station.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <input
                       type="text"
                       required
                       value={stAddress}
                       onChange={(e) => setStAddress(e.target.value)}
                       placeholder="Building / Street / Shop #"
-                      className={`sm:col-span-2 ${inputClass}`}
-                    />
-                    <input
-                      type="number"
-                      min={50}
-                      value={stFeeKES}
-                      onChange={(e) => setStFeeKES(e.target.value)}
-                      placeholder="Station Fee (KES)"
                       className={inputClass}
                     />
                     <input
@@ -700,7 +765,7 @@ export function LogisticsDashboardPage() {
                       value={stHours}
                       onChange={(e) => setStHours(e.target.value)}
                       placeholder="Operating Hours"
-                      className={`sm:col-span-2 ${inputClass}`}
+                      className={inputClass}
                     />
                   </div>
                   <button
@@ -739,8 +804,9 @@ export function LogisticsDashboardPage() {
                             {st.town}, {st.county} · {st.address}
                           </p>
                           <p className="text-[11.5px] text-slate-500 dark:text-[#8E8E8E]">
-                            Code: <span className="font-mono">{st.stationCode}</span> · Fee {formatKES(st.feeKES)} ·{' '}
-                            {st.activeParcelsCount}/{st.capacityParcels} parcels
+                            Code: <span className="font-mono">{st.stationCode}</span> ·{' '}
+                            {st.feeKES > 0 ? `Prepaid KES ${st.feeKES.toLocaleString()} · ` : ''}
+                            No collection fee (prepaid) · {st.activeParcelsCount}/{st.capacityParcels} parcels
                           </p>
                         </div>
                         <Link

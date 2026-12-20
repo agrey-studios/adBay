@@ -41,7 +41,7 @@ export const ORG_PERMISSION_LABELS: Record<OrgPermission, string> = {
 export const ORG_STAFF_ROLES: OrgRoleDefinition[] = [
   {
     id: 'org_admin',
-    label: 'Organisation Administrator',
+    label: 'Logistics Partner Admin',
     description: 'Master partner admin with full access across shipments, dispatch, hubs, staff, fleet, rates, and settlements.',
     permissions: [
       'org:overview',
@@ -68,7 +68,7 @@ export const ORG_STAFF_ROLES: OrgRoleDefinition[] = [
   },
   {
     id: 'operations_manager',
-    label: 'Operations Manager',
+    label: 'Dispatch Manager',
     description: 'Controls daily dispatch, shipment routing, hubs, branches, vehicles, drivers, and live SLA monitoring.',
     permissions: [
       'org:overview',
@@ -107,7 +107,7 @@ export const ORG_STAFF_ROLES: OrgRoleDefinition[] = [
   },
   {
     id: 'dispatch_officer',
-    label: 'Dispatch Officer',
+    label: 'Dispatcher',
     description: 'Allocates shipments to drivers/couriers, monitors handoffs, resolves routing exceptions, and tracks GPS.',
     permissions: [
       'org:overview',
@@ -117,6 +117,19 @@ export const ORG_STAFF_ROLES: OrgRoleDefinition[] = [
       'org:drivers',
       'org:vehicles',
       'org:gps',
+    ],
+  },
+  {
+    id: 'warehouse_officer',
+    label: 'Warehouse Officer',
+    description: 'Manages sorting hubs, incoming parcel intake, storage racks/bins, hub transfers, and warehouse inventory.',
+    permissions: [
+      'org:overview',
+      'org:shipments',
+      'org:hubs',
+      'station:receiving',
+      'station:inventory',
+      'driver:scan',
     ],
   },
   {
@@ -134,7 +147,7 @@ export const ORG_STAFF_ROLES: OrgRoleDefinition[] = [
   },
   {
     id: 'driver_rider',
-    label: 'Driver / Rider',
+    label: 'Courier / Rider',
     description: 'Accepts assigned legs, scans barcodes/QR codes on pickup and delivery, uploads proof, and logs GPS pings.',
     permissions: [
       'org:overview',

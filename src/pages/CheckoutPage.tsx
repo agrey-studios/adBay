@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  Building2,
   Check,
   CheckCircle2,
   ChevronRight,
   CreditCard,
+  Home,
   Lock,
   MapPin,
   ShieldCheck,
@@ -15,7 +17,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useConfirmAction } from '../context/ConfirmActionContext';
 import {
@@ -74,6 +76,7 @@ export function CheckoutPage() {
     showToast,
   } = useMarketplace();
   const { confirmAction } = useConfirmAction();
+  const placingRef = useRef(false);
 
   const [step, setStep] = useState(1);
   const [customerName, setCustomerName] = useState(userProfile?.displayName || user?.displayName || '');
@@ -98,8 +101,10 @@ export function CheckoutPage() {
   const [street, setStreet] = useState('');
   const [saveNewAddress, setSaveNewAddress] = useState(true);
 
-  const [deliveryMethodCode, setDeliveryMethodCode] = useState<'home_delivery' | 'pickup_station'>('home_delivery');
-  const [showAllCountyPickups, setShowAllCountyPickups] = useState(false);
+  const [deliveryMethodCode, setDeliveryMethodCode] = useState<
+    'home_delivery' | 'office_delivery' | 'pickup_station'
+  >('home_delivery');
+  const [officeDeliveryNote, setOfficeDeliveryNote] = useState('');
   const [selectedStationId, setSelectedStationId] = useState<string>(initialPref?.pickupPointId || '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     userProfile?.preferredPayment && userProfile.preferredPayment !== 'cod'
@@ -129,6 +134,7 @@ export function CheckoutPage() {
     paymentStatus: string;
     sellerCount: number;
     deliveryMethod: 'standard' | 'express' | 'pickup';
+    deliveryMethodCode?: 'home_delivery' | 'office_delivery' | 'pickup_station';
     pickupPointName?: string;
     logisticsCompanyName?: string;
     gatewayMessage?: string;
@@ -193,23 +199,18 @@ export function CheckoutPage() {
   );
 
   const visiblePickupStations = useMemo(() => {
-    if (showAllCountyPickups || !town.trim()) {
-      return countyPickupStations.length > 0 ? countyPickupStations : approvedPickupStations;
-    }
+    if (!town.trim()) return [];
     return townPickupStations;
-  }, [showAllCountyPickups, town, countyPickupStations, townPickupStations, approvedPickupStations]);
+  }, [town, townPickupStations]);
 
   useEffect(() => {
-    if (approvedPickupStations.length === 0) return;
-    const pool =
-      visiblePickupStations.length > 0
-        ? visiblePickupStations
-        : countyPickupStations.length > 0
-          ? countyPickupStations
-          : approvedPickupStations;
-    if (pool.some((p) => p.id === selectedStationId)) return;
-    setSelectedStationId(pool[0]?.id || '');
-  }, [approvedPickupStations, visiblePickupStations, countyPickupStations, selectedStationId]);
+    if (visiblePickupStations.length === 0) {
+      if (selectedStationId) setSelectedStationId('');
+      return;
+    }
+    if (visiblePickupStations.some((p) => p.id === selectedStationId)) return;
+    setSelectedStationId(visiblePickupStations[0].id);
+  }, [visiblePickupStations, selectedStationId]);
 
   const selectedPickupStation = useMemo(
     () =>
@@ -367,9 +368,38 @@ export function CheckoutPage() {
     }
   }, [enrichedItems, productsByIdForMath, mathRates, settings, deliveryZones, deliveryRates, county, town]);
 
+  const officeDeliveryFeePreview = useMemo(() => {
+    if (enrichedItems.length === 0) return settings.standardDeliveryFeeKES;
+    try {
+      return computeMultivendorBreakdown({
+        items: enrichedItems.map(({ cartItem, product }) => ({
+          productId: product.id,
+          quantity: cartItem.quantity,
+          selectedVariation: cartItem.selectedVariation,
+        })),
+        productsById: productsByIdForMath,
+        categoryRates: mathRates.categoryRates,
+        sellerRates: mathRates.sellerRates,
+        coupon: null,
+        deliveryMethod: 'standard',
+        deliveryMethodCode: 'office_delivery',
+        speedTier: 'standard',
+        settings,
+        pickupStation: null,
+        deliveryZones,
+        deliveryRates,
+        useDynamicPricing: false,
+        deliveryCounty: county,
+        deliveryTown: town,
+      }).deliveryFeeKES;
+    } catch {
+      return settings.standardDeliveryFeeKES;
+    }
+  }, [enrichedItems, productsByIdForMath, mathRates, settings, deliveryZones, deliveryRates, county, town]);
+
   const pickupDeliveryFeePreview = useMemo(() => {
     const previewStation = selectedPickupStation || visiblePickupStations[0] || approvedPickupStations[0] || null;
-    if (enrichedItems.length === 0) return previewStation?.feeKES ?? settings.pickupBaseFeeKES ?? 120;
+    if (enrichedItems.length === 0) return (previewStation?.feeKES && previewStation.feeKES > 0 ? previewStation.feeKES : undefined) ?? settings.pickupBaseFeeKES ?? 120;
     try {
       return computeMultivendorBreakdown({
         items: enrichedItems.map(({ cartItem, product }) => ({
@@ -393,7 +423,7 @@ export function CheckoutPage() {
         deliveryTown: previewStation?.town || town,
       }).deliveryFeeKES;
     } catch {
-      return previewStation?.feeKES ?? settings.pickupBaseFeeKES ?? 120;
+      return (previewStation?.feeKES && previewStation.feeKES > 0 ? previewStation.feeKES : undefined) ?? settings.pickupBaseFeeKES ?? 120;
     }
   }, [enrichedItems, productsByIdForMath, mathRates, settings, selectedPickupStation, visiblePickupStations, approvedPickupStations, deliveryZones, deliveryRates, county, town]);
 
@@ -451,11 +481,23 @@ export function CheckoutPage() {
   const totalKES = breakdown.totalKES;
 
   const resolvedAddressText = useMemo(() => {
-    if (deliveryMethodCode === 'pickup_station' && selectedPickupStation && !street.trim()) {
+    if (deliveryMethodCode === 'pickup_station' && selectedPickupStation) {
       return `${selectedPickupStation.name}, ${selectedPickupStation.town}, ${selectedPickupStation.county}`;
     }
-    return `${street.trim()}, ${town.trim()}, ${county}`;
-  }, [deliveryMethodCode, selectedPickupStation, street, town, county]);
+    const baseStreet = street.trim();
+    const noteSuffix =
+      deliveryMethodCode === 'office_delivery' && officeDeliveryNote.trim()
+        ? ` (${officeDeliveryNote.trim()})`
+        : '';
+    return `${baseStreet}${noteSuffix}, ${town.trim()}, ${county}`;
+  }, [deliveryMethodCode, selectedPickupStation, street, officeDeliveryNote, town, county]);
+
+  const deliveryMethodLabel =
+    deliveryMethodCode === 'pickup_station'
+      ? 'Pick-Up Station'
+      : deliveryMethodCode === 'office_delivery'
+        ? 'Office Delivery'
+        : 'Home Delivery';
 
   const handleApplyCoupon = async () => {
     const code = couponInput.trim().toUpperCase();
@@ -536,6 +578,7 @@ export function CheckoutPage() {
           {(() => {
             const placedMode = getOrderModeSummary({
               deliveryMethod: placedOrder.deliveryMethod,
+              deliveryMethodCode: placedOrder.deliveryMethodCode,
               pickupPointName: placedOrder.pickupPointName,
               logisticsCompanyName: placedOrder.logisticsCompanyName,
             });
@@ -604,7 +647,7 @@ export function CheckoutPage() {
                     const txStatus = data?.transaction?.status;
                     if (txStatus === 'confirmed') {
                       setPlacedOrder((prev) =>
-                        prev ? { ...prev, paymentStatus: 'paid', gatewayMessage: 'M-Pesa payment confirmed via Daraja query.' } : prev
+                        prev ? { ...prev, paymentStatus: 'paid', gatewayMessage: 'M-Pesa payment confirmed.' } : prev
                       );
                       showToast('M-Pesa payment confirmed');
                     } else if (txStatus === 'failed') {
@@ -658,7 +701,12 @@ export function CheckoutPage() {
       return false;
     }
     if (deliveryMethodCode !== 'pickup_station' && !street.trim()) {
-      showToast('Enter your street, apartment, or nearest landmark for delivery.', 'error');
+      showToast(
+        deliveryMethodCode === 'office_delivery'
+          ? 'Enter your company name, building, floor, or suite for office delivery.'
+          : 'Enter your estate, street, apartment, or nearest landmark for home delivery.',
+        'error'
+      );
       return false;
     }
     if (deliveryMethodCode === 'pickup_station' && approvedPickupStations.length > 0 && !selectedPickupStation) {
@@ -713,8 +761,10 @@ export function CheckoutPage() {
   };
 
   const handlePlaceOrder = async () => {
-    if (!user.emailVerified) {
-      showToast('Please verify your email address before placing an order', 'error');
+    if (placingRef.current) return;
+    const currentUser = auth.currentUser;
+    if (!currentUser || currentUser.uid !== user.uid) {
+      showToast('Your sign-in session expired. Please sign in again to place your order.', 'error');
       return;
     }
     if (!customerName.trim() || !customerPhone.trim() || (deliveryMethodCode !== 'pickup_station' && !street.trim())) {
@@ -735,13 +785,14 @@ export function CheckoutPage() {
     });
     if (!ok) return;
 
+    placingRef.current = true;
     setPlacing(true);
     try {
       const effectiveCounty = selectedPickupStation ? selectedPickupStation.county : county;
       const effectiveTown = selectedPickupStation ? selectedPickupStation.town : town;
 
       const validation = await validateCheckoutOnServer({
-        user,
+        user: currentUser,
         items: enrichedItems.map(({ cartItem, product }) => ({
           productId: product.id,
           quantity: cartItem.quantity,
@@ -772,7 +823,7 @@ export function CheckoutPage() {
       const carrierCompany = selectedCompany || smartAllocationPreview.selectedCompany;
 
       const placed = await placeMultivendorOrderTransaction({
-        user,
+        user: currentUser,
         customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
@@ -800,7 +851,15 @@ export function CheckoutPage() {
         liveProductIds,
         saveNewAddress:
           selectedAddressId === 'new' && saveNewAddress && street.trim().length >= 2
-            ? { town, street, isDefault: savedAddresses.length === 0 }
+            ? {
+                label: `${deliveryMethodCode === 'office_delivery' ? 'Office' : 'Home'}: ${town}`.slice(0, 60),
+                town,
+                street:
+                  deliveryMethodCode === 'office_delivery' && officeDeliveryNote.trim()
+                    ? `${street.trim()} (${officeDeliveryNote.trim()})`.slice(0, 200)
+                    : street,
+                isDefault: savedAddresses.length === 0,
+              }
             : null,
         quoteId: validation.quoteId,
         serverBreakdown: validation.breakdown,
@@ -817,10 +876,14 @@ export function CheckoutPage() {
         phone: customerPhone.trim(),
       }).catch(() => {});
 
-      await clearCart();
+      try {
+        await clearCart();
+      } catch (cartErr) {
+        console.error('Cart clear failed after order creation:', cartErr);
+      }
       sessionStorage.removeItem('adbay_active_coupon');
 
-      const idToken = await user.getIdToken();
+      const idToken = await currentUser.getIdToken();
       let gatewayMessage: string | undefined;
       let stkCheckoutId: string | undefined;
 
@@ -885,6 +948,7 @@ export function CheckoutPage() {
         paymentStatus: placed.initialPaymentStatus,
         sellerCount: placed.sellerGroupCount,
         deliveryMethod: legacyDeliveryMethod,
+        deliveryMethodCode,
         pickupPointName: selectedPickupStation?.name,
         logisticsCompanyName: carrierCompany?.companyName || selectedPickupStation?.companyName || undefined,
         gatewayMessage,
@@ -892,12 +956,20 @@ export function CheckoutPage() {
       });
       showToast(`Order ${placed.orderNumber} placed`);
     } catch (err) {
-      if (err instanceof Error && !err.message.startsWith('{')) {
-        showToast(err.message, 'error');
+      console.error('Place order failed:', err);
+      const msg = err instanceof Error ? err.message : '';
+      const isTechnicalError =
+        !msg ||
+        msg.startsWith('{') ||
+        /firebase|firestore|permission[-_ ]denied|missing or insufficient/i.test(msg);
+      if (!isTechnicalError) {
+        showToast(msg, 'error');
       } else {
-        handleFirestoreError(err, OperationType.WRITE, 'orders');
+        showToast('Could not complete your order right now. Please check your details and try again.', 'error');
+        handleFirestoreError(err, OperationType.WRITE, 'checkout/orders-suborders-shipments');
       }
     } finally {
+      placingRef.current = false;
       setPlacing(false);
     }
   };
@@ -906,7 +978,7 @@ export function CheckoutPage() {
     <div className="px-3 sm:px-5 py-4">
       <SeoHead
         title="Checkout | adBay"
-        description="Fast 3-step multi-seller checkout on adBay with Home Delivery or Pick-Up Station, M-Pesa STK Push, Paybill, or Mastercard/Visa cards."
+        description="Fast 3-step multi-seller checkout on adBay with Home Delivery, Office Delivery, or Pick-Up Station, M-Pesa STK Push, Paybill, or Mastercard/Visa cards."
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -1035,18 +1107,27 @@ export function CheckoutPage() {
                 )}
               </section>
 
-              {/* Delivery Option: Home Delivery or Pick-Up Station only */}
+              {/* Delivery Option: Home Delivery, Office Delivery, or Pick-Up Station */}
               <section className="space-y-2.5 pt-3.5 border-t border-slate-200 dark:border-white/10">
-                <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
-                  <span>2. Delivery Option</span>
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
+                    <span>2. Delivery Option</span>
+                  </h2>
+                  <span className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954]">
+                    Active: {deliveryMethodLabel}
+                  </span>
+                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px] items-stretch">
+                <div
+                  role="radiogroup"
+                  aria-label="Delivery option"
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px] items-stretch"
+                >
                   <label
                     className={`h-full p-3 rounded-[6px] border cursor-pointer flex flex-col justify-between gap-1.5 transition-colors ${
                       deliveryMethodCode === 'home_delivery'
-                        ? 'border-[#1DB954] bg-[#1DB954]/10'
+                        ? 'border-[#1DB954] bg-[#9DFC03]/15 dark:bg-[#1DB954]/10 ring-1 ring-[#1DB954]/40'
                         : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] hover:border-slate-300 dark:hover:border-white/25'
                     }`}
                   >
@@ -1054,14 +1135,18 @@ export function CheckoutPage() {
                       <input
                         type="radio"
                         name="deliveryMethodCode"
+                        value="home_delivery"
                         checked={deliveryMethodCode === 'home_delivery'}
                         onChange={() => setDeliveryMethodCode('home_delivery')}
                         className="mt-0.5 accent-[#1DB954]"
                       />
-                      <div>
-                        <p className="font-bold text-slate-900 dark:text-white text-[12.5px]">Home Delivery</p>
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 dark:text-white text-[12.5px] flex items-center gap-1.5">
+                          <Home className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+                          <span>Home Delivery</span>
+                        </p>
                         <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] leading-snug mt-0.5">
-                          Delivered directly to your home or office address. Delivery method is assigned by the seller or adBay.
+                          Delivered directly to your residence, apartment, or gate.
                         </p>
                       </div>
                     </div>
@@ -1072,8 +1157,8 @@ export function CheckoutPage() {
 
                   <label
                     className={`h-full p-3 rounded-[6px] border cursor-pointer flex flex-col justify-between gap-1.5 transition-colors ${
-                      deliveryMethodCode === 'pickup_station'
-                        ? 'border-[#1DB954] bg-[#1DB954]/10'
+                      deliveryMethodCode === 'office_delivery'
+                        ? 'border-[#1DB954] bg-[#9DFC03]/15 dark:bg-[#1DB954]/10 ring-1 ring-[#1DB954]/40'
                         : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] hover:border-slate-300 dark:hover:border-white/25'
                     }`}
                   >
@@ -1081,19 +1166,54 @@ export function CheckoutPage() {
                       <input
                         type="radio"
                         name="deliveryMethodCode"
-                        checked={deliveryMethodCode === 'pickup_station'}
-                        onChange={() => setDeliveryMethodCode('pickup_station')}
+                        value="office_delivery"
+                        checked={deliveryMethodCode === 'office_delivery'}
+                        onChange={() => setDeliveryMethodCode('office_delivery')}
                         className="mt-0.5 accent-[#1DB954]"
                       />
-                      <div>
-                        <p className="font-bold text-slate-900 dark:text-white text-[12.5px]">Pick-Up Station</p>
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 dark:text-white text-[12.5px] flex items-center gap-1.5">
+                          <Building2 className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+                          <span>Office Delivery</span>
+                        </p>
                         <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] leading-snug mt-0.5">
-                          Collect your parcel at a convenient collection point near you.
+                          Delivered to your workplace, floor, or reception desk during business hours.
                         </p>
                       </div>
                     </div>
                     <div className="pl-5 text-[12px] font-bold text-[#15803D] dark:text-[#1DB954] tabular-nums">
-                      {formatKES(pickupDeliveryFeePreview)}
+                      {formatKES(officeDeliveryFeePreview)}
+                    </div>
+                  </label>
+
+                  <label
+                    className={`h-full p-3 rounded-[6px] border cursor-pointer flex flex-col justify-between gap-1.5 transition-colors ${
+                      deliveryMethodCode === 'pickup_station'
+                        ? 'border-[#1DB954] bg-[#9DFC03]/15 dark:bg-[#1DB954]/10 ring-1 ring-[#1DB954]/40'
+                        : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] hover:border-slate-300 dark:hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <input
+                        type="radio"
+                        name="deliveryMethodCode"
+                        value="pickup_station"
+                        checked={deliveryMethodCode === 'pickup_station'}
+                        onChange={() => setDeliveryMethodCode('pickup_station')}
+                        className="mt-0.5 accent-[#1DB954]"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 dark:text-white text-[12.5px] flex items-center gap-1.5">
+                          <Store className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+                          <span>Pick-Up Station</span>
+                        </p>
+                        <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] leading-snug mt-0.5">
+                          Collect your prepaid parcel near you. No collection fee at the pickup station.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="pl-5 text-[12px] font-bold text-[#15803D] dark:text-[#1DB954] tabular-nums">
+                      {formatKES(pickupDeliveryFeePreview)} shipping · KES 0 at pickup
                     </div>
                   </label>
                 </div>
@@ -1103,58 +1223,73 @@ export function CheckoutPage() {
                   <div className="bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-3 text-[12.5px]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-bold text-slate-900 dark:text-white">
-                        Select Pick Up Station ({visiblePickupStations.length} in {showAllCountyPickups ? county : town || county})
+                        Select County, Town &amp; Picking Station
                       </p>
-                      {countyPickupStations.length > townPickupStations.length && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllCountyPickups((v) => !v)}
-                          className="text-[11.5px] font-semibold text-[#15803D] dark:text-[#1DB954] hover:underline"
-                        >
-                          {showAllCountyPickups
-                            ? `Filter to ${town || county}`
-                            : `View all ${county} stations (${countyPickupStations.length})`}
-                        </button>
-                      )}
+                      <span className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954]">
+                        {visiblePickupStations.length}{' '}
+                        {visiblePickupStations.length === 1 ? 'station' : 'stations'} in {town || county}
+                      </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <div>
-                        <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-                          Delivery County
+                        <label
+                          htmlFor="pickup-county-select"
+                          className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1"
+                        >
+                          1. County
                         </label>
                         <select
+                          id="pickup-county-select"
                           value={county}
                           onChange={(e) => {
                             const nextCounty = e.target.value;
                             const nextTowns = getTownsForCountyWithRoutes(nextCounty, approvedPickupStations);
+                            const nextTownsWithStations = getTownsWithStations(approvedPickupStations, nextCounty);
+                            const nextTown = nextTownsWithStations[0] || nextTowns[0] || '';
+                            const nextStations = nextTown
+                              ? filterPickupStationsByTown(approvedPickupStations, nextCounty, nextTown)
+                              : [];
                             setCounty(nextCounty);
-                            setTown(nextTowns[0] || '');
-                            setShowAllCountyPickups(false);
+                            setTown(nextTown);
+                            setSelectedStationId(nextStations[0]?.id || '');
                           }}
                           className="w-full h-9 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white focus:outline-none focus:border-[#1DB954]"
                         >
-                          {DELIVERY_COUNTIES.filter((c) => c !== 'Nationwide').map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
+                          {DELIVERY_COUNTIES.filter((c) => c !== 'Nationwide').map((c) => {
+                            const count = filterPickupStationsByTown(approvedPickupStations, c).length;
+                            return (
+                              <option key={c} value={c}>
+                                {c}
+                                {count > 0 ? ` (${count})` : ''}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
+
                       <div>
-                        <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-                          Town / Area
+                        <label
+                          htmlFor="pickup-town-select"
+                          className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1"
+                        >
+                          2. Town
                         </label>
                         <select
+                          id="pickup-town-select"
                           value={countyTowns.includes(town) ? town : ''}
                           onChange={(e) => {
-                            setTown(e.target.value);
-                            setShowAllCountyPickups(false);
+                            const nextTown = e.target.value;
+                            const nextStations = nextTown
+                              ? filterPickupStationsByTown(approvedPickupStations, county, nextTown)
+                              : [];
+                            setTown(nextTown);
+                            setSelectedStationId(nextStations[0]?.id || '');
                           }}
                           className="w-full h-9 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white focus:outline-none focus:border-[#1DB954]"
                         >
-                          {!countyTowns.includes(town) && town.trim() && (
-                            <option value="">{town} (Custom)</option>
+                          {!countyTowns.includes(town) && (
+                            <option value="">{town.trim() ? `${town} (Custom)` : 'Select town...'}</option>
                           )}
                           {countyTowns.map((t) => {
                             const count = filterPickupStationsByTown(approvedPickupStations, county, t).length;
@@ -1167,15 +1302,63 @@ export function CheckoutPage() {
                           })}
                         </select>
                       </div>
+
+                      <div>
+                        <label
+                          htmlFor="pickup-station-select"
+                          className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1"
+                        >
+                          3. Picking Station
+                        </label>
+                        <select
+                          id="pickup-station-select"
+                          disabled={visiblePickupStations.length === 0}
+                          value={visiblePickupStations.some((st) => st.id === selectedStationId) ? selectedStationId : ''}
+                          onChange={(e) => setSelectedStationId(e.target.value)}
+                          className="w-full h-9 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white focus:outline-none focus:border-[#1DB954] disabled:opacity-60 disabled:cursor-not-allowed"
+                        >
+                          {visiblePickupStations.length === 0 ? (
+                            <option value="">No stations in {town || county}</option>
+                          ) : (
+                            visiblePickupStations.map((st) => (
+                              <option key={st.id} value={st.id}>
+                                {st.name}
+                                {st.feeKES > 0 ? ` — ${formatKES(st.feeKES)}` : ''}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
                     </div>
 
-                    {visiblePickupStations.length === 0 ? (
+                    {selectedPickupStation && (
+                      <div className="p-2.5 rounded-[6px] bg-white dark:bg-[#181818] border border-[#1DB954]/50 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 dark:text-white">{selectedPickupStation.name}</span>
+                          <span className="font-semibold text-[#15803D] dark:text-[#1DB954] shrink-0 text-[11px]">
+                            KES 0 at pickup
+                          </span>
+                        </div>
+                        <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
+                          {selectedPickupStation.town}, {selectedPickupStation.county}
+                          {selectedPickupStation.areaNote ? ` · ${selectedPickupStation.areaNote}` : ''}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-[#8E8E8E]">
+                          {selectedPickupStation.operatingHours || 'Mon–Sat 8am–6pm'}
+                          {selectedPickupStation.companyName ? ` · ${selectedPickupStation.companyName}` : ''}
+                        </p>
+                      </div>
+                    )}
+
+                    {visiblePickupStations.length === 0 && (
                       <div className="p-3 rounded-[6px] bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 space-y-2">
                         <p className="text-slate-600 dark:text-[#B3B3B3]">
-                          No pickup station listed specifically in <strong>{town || county}</strong>.
+                          No picking station available in <strong>{town || county}</strong>.
                           {countyPickupTowns.length > 0
-                            ? ` Pick a nearby town in ${county}:`
-                            : ' Select Home Delivery or another county station.'}
+                            ? ` Choose a town in ${county} with an available station:`
+                            : countyPickupStations.length === 0
+                              ? ' Choose another county or switch to Home Delivery.'
+                              : ' Choose another town or switch to Home Delivery.'}
                         </p>
                         {countyPickupTowns.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">
@@ -1184,49 +1367,17 @@ export function CheckoutPage() {
                                 key={altTown}
                                 type="button"
                                 onClick={() => {
+                                  const nextStations = filterPickupStationsByTown(approvedPickupStations, county, altTown);
                                   setTown(altTown);
-                                  setShowAllCountyPickups(false);
+                                  setSelectedStationId(nextStations[0]?.id || '');
                                 }}
-                                className="px-2.5 py-1 rounded-[5px] bg-[#1DB954]/10 hover:bg-[#1DB954]/20 text-[#15803D] dark:text-[#1DB954] text-[11.5px] font-semibold"
+                                className="px-2.5 py-1 rounded-[5px] bg-[#1DB954]/10 hover:bg-[#1DB954]/20 text-[#15803D] dark:text-[#1DB954] text-[11.5px] font-semibold cursor-pointer"
                               >
                                 {altTown}
                               </button>
                             ))}
                           </div>
                         )}
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-stretch">
-                        {visiblePickupStations.map((st) => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedStationId(st.id);
-                              if (st.town) setTown(st.town);
-                            }}
-                            className={`h-full flex flex-col justify-between p-2.5 rounded-[6px] border text-left transition-colors ${
-                              selectedStationId === st.id
-                                ? 'border-[#1DB954] bg-[#1DB954]/10'
-                                : 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#181818]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-slate-900 dark:text-white truncate">{st.name}</span>
-                              <span className="font-semibold text-[#15803D] dark:text-[#1DB954] shrink-0 tabular-nums">
-                                {formatKES(st.feeKES)}
-                              </span>
-                            </div>
-                            <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
-                              {st.town}, {st.county}
-                              {st.areaNote ? ` · ${st.areaNote}` : ''}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-[#8E8E8E]">
-                              {st.operatingHours || 'Mon–Sat 8am–6pm'}
-                              {st.companyName ? ` · ${st.companyName}` : ''}
-                            </p>
-                          </button>
-                        ))}
                       </div>
                     )}
                   </div>
@@ -1238,101 +1389,213 @@ export function CheckoutPage() {
                 <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
                   <span>
-                    3. {deliveryMethodCode === 'pickup_station' ? 'Your County / Backup Address (Optional Street)' : 'Delivery Address'}
+                    3.{' '}
+                    {deliveryMethodCode === 'pickup_station'
+                      ? 'Selected Preset Pickup Address'
+                      : deliveryMethodCode === 'office_delivery'
+                        ? 'Office Delivery Address'
+                        : 'Home Delivery Address'}
                   </span>
                 </h2>
 
                 {savedAddresses.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-stretch">
-                    {savedAddresses.map((addr) => (
+                    {savedAddresses.map((addr) => {
+                      const isSavedPickup = /^pickup:/i.test(addr.label || '');
+                      const isSavedOffice = !isSavedPickup && /\b(office|work|business|hq)\b/i.test(addr.label || '');
+                      return (
+                        <button
+                          key={addr.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedAddressId(addr.id);
+                            setCounty(addr.county);
+                            setTown(addr.town);
+                            setStreet(addr.street);
+                            if (isSavedPickup) {
+                              setDeliveryMethodCode('pickup_station');
+                              const match = approvedPickupStations.find(
+                                (st) =>
+                                  st.county === addr.county &&
+                                  st.town === addr.town &&
+                                  (addr.street.includes(st.stationCode) ||
+                                    addr.label.toLowerCase().includes(st.name.toLowerCase()))
+                              );
+                              if (match) {
+                                setSelectedStationId(match.id);
+                              }
+                            } else if (isSavedOffice) {
+                              setDeliveryMethodCode('office_delivery');
+                            } else if (deliveryMethodCode === 'pickup_station') {
+                              setDeliveryMethodCode('home_delivery');
+                            }
+                          }}
+                          className={`h-full flex flex-col justify-between p-2.5 text-left rounded-[6px] border text-[12.5px] ${
+                            selectedAddressId === addr.id
+                              ? 'border-[#1DB954] bg-[#1DB954]/10'
+                              : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] hover:border-slate-300 dark:hover:border-white/25'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{addr.label}</p>
+                            {isSavedPickup ? (
+                              <span className="shrink-0 text-[10.5px] font-semibold text-[#15803D] dark:text-[#1DB954]">
+                                Preset Station
+                              </span>
+                            ) : isSavedOffice ? (
+                              <span className="shrink-0 text-[10.5px] font-semibold text-[#15803D] dark:text-[#1DB954]">
+                                Office
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-slate-600 dark:text-[#B3B3B3] truncate">
+                            {addr.street}, {addr.town} · {addr.county}
+                          </p>
+                        </button>
+                      );
+                    })}
+                    {deliveryMethodCode !== 'pickup_station' && (
                       <button
-                        key={addr.id}
                         type="button"
                         onClick={() => {
-                          setSelectedAddressId(addr.id);
-                          setCounty(addr.county);
-                          setTown(addr.town);
-                          setStreet(addr.street);
+                          setSelectedAddressId('new');
+                          setStreet('');
                         }}
-                        className={`h-full flex flex-col justify-between p-2.5 text-left rounded-[6px] border text-[12.5px] ${
-                          selectedAddressId === addr.id
+                        className={`h-full flex items-center p-2.5 text-left rounded-[6px] border text-[12.5px] ${
+                          selectedAddressId === 'new'
                             ? 'border-[#1DB954] bg-[#1DB954]/10'
-                            : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] hover:border-slate-300 dark:hover:border-white/25'
+                            : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424]'
                         }`}
                       >
-                        <p className="font-semibold text-slate-900 dark:text-white">{addr.label}</p>
-                        <p className="text-slate-600 dark:text-[#B3B3B3] truncate">
-                          {addr.street}, {addr.town} · {addr.county}
-                        </p>
+                        <p className="font-semibold text-[#15803D] dark:text-[#1DB954]">+ Enter Different Address</p>
                       </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedAddressId('new');
-                        setStreet('');
-                      }}
-                      className={`h-full flex items-center p-2.5 text-left rounded-[6px] border text-[12.5px] ${
-                        selectedAddressId === 'new'
-                          ? 'border-[#1DB954] bg-[#1DB954]/10'
-                          : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424]'
-                      }`}
-                    >
-                      <p className="font-semibold text-[#15803D] dark:text-[#1DB954]">+ Enter Different Address</p>
-                    </button>
+                    )}
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
-                  <div>
-                    <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">County / Region</label>
-                    <select
-                      value={county}
-                      onChange={(e) => {
-                        const nextCounty = e.target.value;
-                        const nextTowns = getTownsForCountyWithRoutes(nextCounty, approvedPickupStations);
-                        setCounty(nextCounty);
-                        setTown(nextTowns[0] || '');
-                        setShowAllCountyPickups(false);
-                      }}
-                      className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                    >
-                      {DELIVERY_COUNTIES.filter((c) => c !== 'Nationwide').map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+                {deliveryMethodCode === 'pickup_station' ? (
+                  <div className="p-3 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 text-[12px] flex flex-wrap items-center justify-between gap-3">
+                    {selectedPickupStation ? (
+                      <>
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="font-bold text-slate-900 dark:text-white">
+                            {selectedPickupStation.name} ({selectedPickupStation.stationCode})
+                          </p>
+                          <p className="text-slate-600 dark:text-[#B3B3B3]">
+                            {selectedPickupStation.address}, {selectedPickupStation.town}, {selectedPickupStation.county}
+                          </p>
+                          <p className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954]">
+                            Preset Pickup Address · KES 0 at pickup (Prepaid)
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById('pickup-county-select');
+                            el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            el?.focus();
+                          }}
+                          className="px-3 py-1.5 rounded-[6px] border border-slate-300 dark:border-white/15 bg-white dark:bg-[#181818] text-slate-800 dark:text-white text-[11.5px] font-semibold hover:border-[#1DB954]"
+                        >
+                          Change Preset Station
+                        </button>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                        <p className="text-slate-600 dark:text-[#B3B3B3]">
+                          Select a preset pickup station from County → Town → Picking Station above.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById('pickup-county-select');
+                            el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            el?.focus();
+                          }}
+                          className="px-3 py-1.5 rounded-[6px] bg-[#1DB954] text-black text-[11.5px] font-bold"
+                        >
+                          Choose Station
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Town / Estate</label>
-                    <input
-                      type="text"
-                      list="checkout-town-options"
-                      value={town}
-                      onChange={(e) => setTown(e.target.value)}
-                      placeholder="Select or type town / estate"
-                      className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                    />
-                    <datalist id="checkout-town-options">
-                      {countyTowns.map((t) => (
-                        <option key={t} value={t} />
-                      ))}
-                    </datalist>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
+                    <div>
+                      <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">County / Region</label>
+                      <select
+                        value={county}
+                        onChange={(e) => {
+                          const nextCounty = e.target.value;
+                          const nextTowns = getTownsForCountyWithRoutes(nextCounty, approvedPickupStations);
+                          const nextTown = nextTowns[0] || '';
+                          const nextStations = nextTown
+                            ? filterPickupStationsByTown(approvedPickupStations, nextCounty, nextTown)
+                            : [];
+                          setCounty(nextCounty);
+                          setTown(nextTown);
+                          setSelectedStationId(nextStations[0]?.id || '');
+                        }}
+                        className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
+                      >
+                        {DELIVERY_COUNTIES.filter((c) => c !== 'Nationwide').map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Town / Estate</label>
+                      <input
+                        type="text"
+                        list="checkout-town-options"
+                        value={town}
+                        onChange={(e) => setTown(e.target.value)}
+                        placeholder="Select or type town / estate"
+                        className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
+                      />
+                      <datalist id="checkout-town-options">
+                        {countyTowns.map((t) => (
+                          <option key={t} value={t} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                        {deliveryMethodCode === 'office_delivery'
+                          ? 'Company / Building / Floor *'
+                          : 'Street / Building / Apartment *'}
+                      </label>
+                      <input
+                        type="text"
+                        value={street}
+                        onChange={(e) => setStreet(e.target.value)}
+                        placeholder={
+                          deliveryMethodCode === 'office_delivery'
+                            ? 'Company name, building, floor, or suite'
+                            : 'Estate, apartment, house no., or landmark'
+                        }
+                        className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
+                      />
+                    </div>
+                    {deliveryMethodCode === 'office_delivery' && (
+                      <div className="sm:col-span-3">
+                        <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                          Office Hours / Reception Instructions (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={officeDeliveryNote}
+                          onChange={(e) => setOfficeDeliveryNote(e.target.value)}
+                          placeholder="e.g. Mon–Fri 8am–5pm, leave at ground floor reception"
+                          className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
+                        />
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-                      Street / Building {deliveryMethodCode === 'pickup_station' ? '(Optional)' : '*'}
-                    </label>
-                    <input
-                      type="text"
-                      value={street}
-                      onChange={(e) => setStreet(e.target.value)}
-                      placeholder={deliveryMethodCode === 'pickup_station' ? 'Using pickup station' : 'Road, building, or landmark'}
-                      className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                    />
-                  </div>
-                </div>
+                )}
 
                 {selectedAddressId === 'new' && deliveryMethodCode !== 'pickup_station' && (
                   <label className="flex items-center gap-2 text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
@@ -1389,7 +1652,7 @@ export function CheckoutPage() {
                       <span className="font-semibold text-slate-900 dark:text-white">M-Pesa Express (STK Push)</span>
                     </div>
                     <span className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3]">
-                      {gatewayConfig?.mpesaStkConfigured ? `Daraja ${gatewayConfig.mpesaEnv}` : 'Instant / Finance Verify'}
+                      {gatewayConfig?.mpesaStkConfigured ? 'Instant STK Prompt' : 'M-Pesa Prompt'}
                     </span>
                   </label>
                   {paymentMethod === 'mpesa_stk' && (
@@ -1527,21 +1790,51 @@ export function CheckoutPage() {
                 </div>
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-900 dark:text-white">Delivery &amp; Payment</span>
+                    <span className="font-semibold text-slate-900 dark:text-white">Delivery Option &amp; Payment</span>
                     <button
                       type="button"
-                      onClick={() => setStep(2)}
+                      onClick={() => setStep(1)}
                       className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954] hover:underline"
                     >
-                      Change
+                      Switch Option
                     </button>
                   </div>
                   <p className="text-slate-700 dark:text-[#D4D4D4] font-medium">
                     Option:{' '}
-                    <span className="font-bold text-slate-900 dark:text-white">
-                      {deliveryMethodCode === 'pickup_station' ? 'Pick-Up Station' : 'Home Delivery'}
-                    </span>
+                    <span className="font-bold text-slate-900 dark:text-white">{deliveryMethodLabel}</span>
                   </p>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {(
+                      [
+                        { code: 'home_delivery', label: 'Home' },
+                        { code: 'office_delivery', label: 'Office' },
+                        { code: 'pickup_station', label: 'Pick-Up Station' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        onClick={() => {
+                          setDeliveryMethodCode(opt.code);
+                          const hasValidStation = approvedPickupStations.some(
+                            (st) => st.id === selectedStationId
+                          );
+                          if (opt.code === 'pickup_station' && !hasValidStation) {
+                            setStep(1);
+                          } else if (opt.code !== 'pickup_station' && !street.trim()) {
+                            setStep(1);
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded-[5px] text-[10.5px] font-semibold border transition-colors ${
+                          deliveryMethodCode === opt.code
+                            ? 'border-[#1DB954] bg-[#9DFC03]/20 text-[#15803D] dark:text-[#1DB954]'
+                            : 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#181818] text-slate-600 dark:text-[#B3B3B3] hover:border-[#1DB954]/50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                   {breakdown.matchedRouteZoneName && (
                     <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3]">
                       Zone: <strong className="text-slate-900 dark:text-white">{breakdown.matchedRouteZoneName}</strong>
@@ -1682,6 +1975,21 @@ export function CheckoutPage() {
               <span className="text-slate-600 dark:text-[#B3B3B3]">Items Subtotal</span>
               <span className="font-semibold text-slate-900 dark:text-white tabular-nums">{formatKES(subtotalKES)}</span>
             </div>
+            <div className="flex justify-between items-center">
+              <span className="text-slate-600 dark:text-[#B3B3B3]">Delivery Mode</span>
+              <span className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                <span>{deliveryMethodLabel}</span>
+                {step !== 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="text-[10.5px] font-semibold text-[#15803D] dark:text-[#1DB954] hover:underline"
+                  >
+                    Switch
+                  </button>
+                )}
+              </span>
+            </div>
             <div className="flex justify-between">
               <span className="text-slate-600 dark:text-[#B3B3B3]">
                 Delivery ({sellerGroups.length} {sellerGroups.length === 1 ? 'shipment' : 'shipments'})
@@ -1690,6 +1998,12 @@ export function CheckoutPage() {
                 {formatKES(deliveryFeeKES)}
               </span>
             </div>
+            {deliveryMethodCode === 'pickup_station' && (
+              <div className="flex justify-between text-[#15803D] dark:text-[#1DB954]">
+                <span>Station Collection Fee</span>
+                <span className="font-semibold tabular-nums">KES 0 (Prepaid)</span>
+              </div>
+            )}
             {discountKES > 0 && (
               <div className="flex justify-between text-[#15803D] dark:text-[#1DB954]">
                 <span>Coupon Discount</span>
@@ -1704,7 +2018,7 @@ export function CheckoutPage() {
 
           <div className="pt-2 border-t border-slate-200 dark:border-white/10 flex items-center gap-2 text-[11px] text-slate-500 dark:text-[#B3B3B3]">
             <ShieldCheck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-            <span>Per-seller parcel tracking &amp; OTP verification included. Prepaid orders only.</span>
+            <span>Price + shipping prepaid online. No collection fee at pickup stations.</span>
           </div>
         </aside>
       </div>

@@ -466,7 +466,7 @@ export function ShipmentDetailPage() {
     <div className="px-4 sm:px-6 py-5 max-w-6xl mx-auto space-y-5">
       <SeoHead
         title={`Shipment ${shipment.trackingNumber} | adBay Central Logistics`}
-        description={`Real-time Zero-PII logistics dossier, parcel custody ledger, and device GPS tracking for ${shipment.trackingNumber}.`}
+        description={`Live shipment tracking, delivery timeline, and parcel status for ${shipment.trackingNumber}.`}
       />
 
       {/* Top Header */}
@@ -484,7 +484,7 @@ export function ShipmentDetailPage() {
               <span className="text-slate-300 dark:text-white/20">/</span>
               <span className="font-mono text-slate-500 dark:text-[#B3B3B3]">Order {shipment.orderNumber}</span>
               <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-[#242424] text-[10.5px] font-bold uppercase text-slate-700 dark:text-[#D4D4D4]">
-                Zero-PII Dossier
+                Protected View
               </span>
             </div>
             <h1 className="text-[20px] sm:text-[22px] font-black font-mono tracking-tight text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
@@ -525,7 +525,7 @@ export function ShipmentDetailPage() {
           <div className="p-3 rounded-[6px] bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-[12.5px] text-amber-900 dark:text-amber-200 flex items-center gap-2">
             <Lock className="w-4 h-4 shrink-0" />
             <span>
-              <strong>Payment-Before-Fulfilment Lock Active:</strong> Fulfilment, handover scans, and OTP verification remain locked until prepaid checkout payment is verified.
+              <strong>Awaiting Payment Confirmation:</strong> Fulfilment, handover scans, and delivery verification remain locked until checkout payment is verified.
             </span>
           </div>
         )}
@@ -876,142 +876,146 @@ export function ShipmentDetailPage() {
         </div>
       </div>
 
-      {/* Shipment Items & Parcels */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-        <div className="h-full bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 space-y-3 shadow-xs dark:shadow-none">
-          <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <ClipboardList className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
-            <span>Shipment Items ({items.length})</span>
-          </h2>
-          {items.length === 0 ? (
-            <p className="text-[12.5px] text-slate-500 dark:text-[#B3B3B3]">No itemized manifest rows available.</p>
-          ) : (
-            <div className="space-y-2 text-[12.5px]">
-              {items.map((it) => (
-                <div key={it.id} className="p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 flex items-center justify-between gap-2">
-                  <div>
-                    <p className="font-bold text-slate-900 dark:text-white">
-                      {it.quantity}× {it.name}
-                    </p>
-                    <p className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3]">
-                      SKU: <span className="font-mono">{it.sku}</span> · {it.weightKg} kg
-                      {it.fragile ? ' · FRAGILE' : ''}
-                    </p>
-                  </div>
-                  {it.handlingTags && it.handlingTags.length > 0 && (
-                    <span className="text-[10.5px] font-bold uppercase px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300">
-                      {it.handlingTags.join(', ')}
-                    </span>
-                  )}
+      {/* Tracking Timeline (always visible for quick progress checks) */}
+      <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 space-y-3 shadow-xs dark:shadow-none">
+        <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <Truck className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
+          <span>Tracking Timeline ({trackingEvents.length})</span>
+        </h2>
+        {trackingEvents.length === 0 ? (
+          <p className="text-[12.5px] text-slate-500 dark:text-[#B3B3B3]">No tracking milestones logged yet.</p>
+        ) : (
+          <div className="space-y-2 max-h-72 overflow-y-auto text-[12px]">
+            {trackingEvents.map((ev) => (
+              <div key={ev.id} className="p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 space-y-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold uppercase text-slate-900 dark:text-white text-[11px]">
+                    {ev.eventType.replace(/_/g, ' ')}
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-[#8E8E8E]">{formatTimestamp(ev.createdAt)}</span>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="h-full bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 space-y-3 shadow-xs dark:shadow-none">
-          <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Package className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
-            <span>Parcels &amp; Barcode Manifest ({parcels.length})</span>
-          </h2>
-          {parcels.length === 0 ? (
-            <p className="text-[12.5px] text-slate-500 dark:text-[#B3B3B3]">No parcel records linked yet.</p>
-          ) : (
-            <div className="space-y-2 text-[12.5px]">
-              {parcels.map((p) => (
-                <div key={p.id} className="p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-mono font-bold text-slate-900 dark:text-white">{p.parcelCode}</p>
-                    <p className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3]">
-                      {p.weightKg} kg · {p.lengthCm}×{p.widthCm}×{p.heightCm} cm
-                      {p.storageBinCode ? ` · Bin ${p.storageBinCode}` : ''}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setLabelTarget({ shipment, parcel: p })}
-                    className="px-2.5 py-1 rounded bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 text-[11.5px] font-semibold inline-flex items-center gap-1"
-                  >
-                    <QrCode className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
-                    <span>Print Parcel Label</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                <p className="text-slate-700 dark:text-[#D4D4D4]">{ev.description}</p>
+                <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">
+                  <MapPin className="w-3 h-3 inline mr-1" />
+                  {ev.locationLabel} ({ev.county}) · {ev.actorName} ({ev.actorRole})
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Tracking Events & Custody Chain */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-        <div className="h-full bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 space-y-3 shadow-xs dark:shadow-none">
-          <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Truck className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
-            <span>Tracking Timeline ({trackingEvents.length})</span>
-          </h2>
-          {trackingEvents.length === 0 ? (
-            <p className="text-[12.5px] text-slate-500 dark:text-[#B3B3B3]">No tracking milestones logged yet.</p>
-          ) : (
-            <div className="space-y-2 max-h-72 overflow-y-auto text-[12px]">
-              {trackingEvents.map((ev) => (
-                <div key={ev.id} className="p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 space-y-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold uppercase text-slate-900 dark:text-white text-[11px]">
-                      {ev.eventType.replace(/_/g, ' ')}
-                    </span>
-                    <span className="text-[11px] text-slate-500 dark:text-[#8E8E8E]">{formatTimestamp(ev.createdAt)}</span>
-                  </div>
-                  <p className="text-slate-700 dark:text-[#D4D4D4]">{ev.description}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">
-                    <MapPin className="w-3 h-3 inline mr-1" />
-                    {ev.locationLabel} ({ev.county}) · {ev.actorName} ({ev.actorRole})
-                  </p>
+      {/* Collapsible Technical Delivery Details (expanded by default for operators, collapsed for buyers) */}
+      <details open={isOperator} className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 shadow-xs dark:shadow-none">
+        <summary className="cursor-pointer text-[14.5px] font-bold text-slate-900 dark:text-white select-none">
+          Delivery Details (Items, Parcels, Chain of Custody &amp; Exceptions)
+        </summary>
+        <div className="mt-4 space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            <div className="h-full bg-slate-50/70 dark:bg-[#202020] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 space-y-3">
+              <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <ClipboardList className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
+                <span>Shipment Items ({items.length})</span>
+              </h2>
+              {items.length === 0 ? (
+                <p className="text-[12.5px] text-slate-500 dark:text-[#B3B3B3]">No itemized manifest rows available.</p>
+              ) : (
+                <div className="space-y-2 text-[12.5px]">
+                  {items.map((it) => (
+                    <div key={it.id} className="p-2.5 rounded-[6px] bg-white dark:bg-[#242424] border border-slate-200 dark:border-white/10 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white">
+                          {it.quantity}× {it.name}
+                        </p>
+                        <p className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3]">
+                          SKU: <span className="font-mono">{it.sku}</span> · {it.weightKg} kg
+                          {it.fragile ? ' · FRAGILE' : ''}
+                        </p>
+                      </div>
+                      {it.handlingTags && it.handlingTags.length > 0 && (
+                        <span className="text-[10.5px] font-bold uppercase px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                          {it.handlingTags.join(', ')}
+                        </span>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
-          )}
-        </div>
 
-        <div className="h-full bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 space-y-3 shadow-xs dark:shadow-none">
-          <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
-            <span>Chain of Parcel Custody ({custodyEvents.length})</span>
-          </h2>
-          {custodyEvents.length === 0 ? (
-            <p className="text-[12.5px] text-slate-500 dark:text-[#B3B3B3]">No custody handovers recorded yet.</p>
-          ) : (
-            <div className="space-y-2 max-h-72 overflow-y-auto text-[12px]">
-              {custodyEvents.map((ce) => (
-                <div key={ce.id} className="p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 space-y-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold uppercase text-[#15803D] dark:text-[#1DB954] text-[11px]">
-                      {ce.handoverType.replace(/_/g, ' ')} ({ce.scanMethod.toUpperCase()})
-                    </span>
-                    <span className="text-[11px] text-slate-500 dark:text-[#8E8E8E]">{formatTimestamp(ce.createdAt)}</span>
-                  </div>
-                  <p className="text-slate-800 dark:text-white font-medium">
-                    {ce.fromName} → {ce.toName}
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">
-                    {ce.parcelId} · {ce.locationLabel}
-                  </p>
+            <div className="h-full bg-slate-50/70 dark:bg-[#202020] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 space-y-3">
+              <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Package className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
+                <span>Parcels &amp; Barcode Manifest ({parcels.length})</span>
+              </h2>
+              {parcels.length === 0 ? (
+                <p className="text-[12.5px] text-slate-500 dark:text-[#B3B3B3]">No parcel records linked yet.</p>
+              ) : (
+                <div className="space-y-2 text-[12.5px]">
+                  {parcels.map((p) => (
+                    <div key={p.id} className="p-2.5 rounded-[6px] bg-white dark:bg-[#242424] border border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-mono font-bold text-slate-900 dark:text-white">{p.parcelCode}</p>
+                        <p className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3]">
+                          {p.weightKg} kg · {p.lengthCm}×{p.widthCm}×{p.heightCm} cm
+                          {p.storageBinCode ? ` · Bin ${p.storageBinCode}` : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLabelTarget({ shipment, parcel: p })}
+                        className="px-2.5 py-1 rounded bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 text-[11.5px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <QrCode className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
+                        <span>Print Parcel Label</span>
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
 
-      {/* Exceptions & Reverse Logistics */}
-      <ExceptionCenterPanel
-        exceptions={exceptions}
-        shipments={[shipment]}
-        actorUid={user.uid}
-        actorName={userProfile?.displayName || user.displayName || 'User'}
-        actorRole={actorRole}
-        isAdmin={isAdmin}
-        onNotify={showToast}
-      />
+          <div className="bg-slate-50/70 dark:bg-[#202020] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 space-y-3">
+            <h2 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
+              <span>Chain of Parcel Custody ({custodyEvents.length})</span>
+            </h2>
+            {custodyEvents.length === 0 ? (
+              <p className="text-[12.5px] text-slate-500 dark:text-[#B3B3B3]">No custody handovers recorded yet.</p>
+            ) : (
+              <div className="space-y-2 max-h-72 overflow-y-auto text-[12px]">
+                {custodyEvents.map((ce) => (
+                  <div key={ce.id} className="p-2.5 rounded-[6px] bg-white dark:bg-[#242424] border border-slate-200 dark:border-white/10 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold uppercase text-[#15803D] dark:text-[#1DB954] text-[11px]">
+                        {ce.handoverType.replace(/_/g, ' ')} ({ce.scanMethod.toUpperCase()})
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-[#8E8E8E]">{formatTimestamp(ce.createdAt)}</span>
+                    </div>
+                    <p className="text-slate-800 dark:text-white font-medium">
+                      {ce.fromName} → {ce.toName}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">
+                      {ce.parcelId} · {ce.locationLabel}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <ExceptionCenterPanel
+            exceptions={exceptions}
+            shipments={[shipment]}
+            actorUid={user.uid}
+            actorName={userProfile?.displayName || user.displayName || 'User'}
+            actorRole={actorRole}
+            isAdmin={isAdmin}
+            onNotify={showToast}
+          />
+        </div>
+      </details>
 
       {labelTarget && (
         <ParcelLabelModal

@@ -20,6 +20,7 @@ import {
   Search,
   Send,
   Settings,
+  ShoppingBag,
   Star,
   Store,
   Sun,
@@ -55,6 +56,7 @@ import {
 import { ProductCard } from '../components/products/ProductCard';
 import { OrderMiniProgressBar, OrderStatusTracker } from '../components/orders/OrderStatusTracker';
 import { SeoHead } from '../components/common/SeoHead';
+import { KenyaFlagIcon } from '../components/common/KenyaFlagIcon';
 import { StarRating } from '../components/common/StarRating';
 import {
   DELIVERY_COUNTIES,
@@ -82,6 +84,7 @@ import type {
 } from '../types/logistics';
 import { ParcelLabelModal } from '../components/logistics/ParcelLabelModal';
 import { ExceptionCenterPanel } from '../components/logistics/ExceptionCenterPanel';
+import { PresetPickupAddressPicker } from '../components/common/PresetPickupAddressPicker';
 
 type TabId =
   | 'overview'
@@ -109,6 +112,7 @@ export function CustomerDashboardPage() {
     isAdmin,
     categories,
     products,
+    pickupStations,
     liveProductIds,
     wishlistIds,
     notifications,
@@ -116,6 +120,7 @@ export function CustomerDashboardPage() {
     markNotificationRead,
     markAllNotificationsRead,
     resendVerification,
+    openBecomePartnerModal,
     showToast,
   } = useMarketplace();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -159,6 +164,7 @@ export function CustomerDashboardPage() {
   const [notifSearch, setNotifSearch] = useState('');
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [trackingSearch, setTrackingSearch] = useState('');
   const [trackingStatusFilter, setTrackingStatusFilter] = useState('all');
   const [savedSearch, setSavedSearch] = useState('');
@@ -170,6 +176,8 @@ export function CustomerDashboardPage() {
   const [ticketStatusFilter, setTicketStatusFilter] = useState('all');
 
   // Address form
+  const [addrMode, setAddrMode] = useState<'street' | 'preset_pickup'>('street');
+  const [selectedPresetStationId, setSelectedPresetStationId] = useState('');
   const [addrLabel, setAddrLabel] = useState('Home');
   const [addrPhone, setAddrPhone] = useState('');
   const [addrCounty, setAddrCounty] = useState('Nairobi');
@@ -312,14 +320,15 @@ export function CustomerDashboardPage() {
         <span className="text-[11px] font-semibold text-slate-500 dark:text-[#B3B3B3]">KES · Retail</span>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[12.5px]">
-        {!sellerProfile && !hasSellerPortalAccess && (
-          <Link
-            to="/sell"
-            className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium"
+        {!isAdmin && (
+          <button
+            type="button"
+            onClick={() => openBecomePartnerModal()}
+            className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium cursor-pointer text-left"
           >
             <Store className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-            <span className="truncate">Sell on adBay</span>
-          </Link>
+            <span className="truncate">Become Partner</span>
+          </button>
         )}
         {hasSellerPortalAccess && (
           <Link
@@ -330,34 +339,33 @@ export function CustomerDashboardPage() {
             <span className="truncate">Seller Dashboard</span>
           </Link>
         )}
-        <Link
-          to="/courier"
-          className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium"
-        >
-          <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-          <span className="truncate">{courierProfile ? 'Courier Portal' : 'Become a Courier'}</span>
-        </Link>
-        <Link
-          to="/logistics"
-          className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium"
-        >
-          <Building2 className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-          <span className="truncate">{logisticsProfile || hasLogisticsPortalAccess || isAdmin ? 'Logistics Dashboard' : 'Logistics Partner Portal'}</span>
-        </Link>
-        <Link
-          to="/partner/register"
-          className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium"
-        >
-          <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-          <span className="truncate">Partner Registration</span>
-        </Link>
-        <Link
-          to="/station"
-          className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium"
-        >
-          <MapPin className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-          <span className="truncate">Pickup Station Desk</span>
-        </Link>
+        {Boolean(courierProfile) && (
+          <Link
+            to="/courier"
+            className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium"
+          >
+            <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+            <span className="truncate">Courier Portal</span>
+          </Link>
+        )}
+        {Boolean(logisticsProfile || hasLogisticsPortalAccess || isAdmin) && (
+          <Link
+            to="/logistics"
+            className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium"
+          >
+            <Building2 className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+            <span className="truncate">Logistics Dashboard</span>
+          </Link>
+        )}
+        {isAdmin && (
+          <Link
+            to="/station"
+            className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium"
+          >
+            <MapPin className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+            <span className="truncate">Pickup Station Desk</span>
+          </Link>
+        )}
         <Link
           to="/brands"
           className="px-3 py-2 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-800 dark:text-white font-medium truncate"
@@ -569,6 +577,44 @@ export function CustomerDashboardPage() {
 
   const handleAddAddress = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (addrMode === 'preset_pickup') {
+      const station = pickupStations.find(
+        (st) => st.id === selectedPresetStationId && st.active !== false && st.status === 'approved'
+      );
+      if (!station) {
+        showToast('Select a preset pickup station address first.', 'error');
+        return;
+      }
+      const label = `Pickup: ${station.name}`.slice(0, 60);
+      const streetVal = `${station.name} (${station.stationCode}) — ${station.address}`.slice(0, 200);
+      const townVal = station.town.slice(0, 80);
+      const ok = await confirmAction({
+        title: 'Save Preset Pickup Address',
+        message: `Save "${label}" (${streetVal}, ${townVal}, ${station.county}) to your addresses?`,
+        confirmLabel: 'Save Pickup Address',
+      });
+      if (!ok) return;
+      try {
+        await addDoc(collection(db, 'users', user.uid, 'addresses'), {
+          userId: user.uid,
+          label,
+          recipientName: displayName || user.displayName || 'Customer',
+          phone: addrPhone.trim() || phone || '0712345678',
+          county: station.county,
+          town: townVal,
+          street: streetVal,
+          isDefault: addresses.length === 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setSelectedPresetStationId('');
+        showToast('Preset pickup address saved');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}/addresses`);
+      }
+      return;
+    }
+
     if (!addrTown.trim() || !addrStreet.trim()) return;
     const ok = await confirmAction({
       title: 'Save Delivery Address',
@@ -579,12 +625,12 @@ export function CustomerDashboardPage() {
     try {
       await addDoc(collection(db, 'users', user.uid, 'addresses'), {
         userId: user.uid,
-        label: addrLabel.trim() || 'Home',
+        label: (addrLabel.trim() || 'Home').slice(0, 60),
         recipientName: displayName || user.displayName || 'Customer',
         phone: addrPhone.trim() || phone || '0712345678',
         county: addrCounty,
-        town: addrTown.trim(),
-        street: addrStreet.trim(),
+        town: addrTown.trim().slice(0, 80),
+        street: addrStreet.trim().slice(0, 200),
         isDefault: addresses.length === 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -747,7 +793,7 @@ export function CustomerDashboardPage() {
 
       {!user.emailVerified && (
         <div className="mb-3 p-2.5 bg-amber-50 dark:bg-[#F59E0B]/10 border border-amber-300 dark:border-[#F59E0B]/30 rounded-[6px] flex flex-wrap items-center justify-between gap-2 text-[12px] text-amber-900 dark:text-[#FDE68A]">
-          <span>Please verify your email address ({user.email}) to unlock checkout and messaging.</span>
+          <span>Verify your email address ({user.email}) for added account security. Email verification is optional to shop and check out.</span>
           <button
             type="button"
             onClick={() => resendVerification()}
@@ -758,23 +804,23 @@ export function CustomerDashboardPage() {
         </div>
       )}
 
-      <div className="mb-3 bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs dark:shadow-none">
+      <div className="mb-3 bg-white dark:bg-[#181818] border border-[#D4D9D1] dark:border-white/10 rounded-[10px] p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs dark:shadow-none">
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative shrink-0">
             {photoUrl || user.photoURL ? (
               <img
                 src={photoUrl || user.photoURL || ''}
                 alt={displayName || 'Profile avatar'}
-                className="w-11 h-11 rounded-full object-cover border-2 border-[#1DB954]/50 bg-slate-100 dark:bg-[#242424]"
+                className="w-11 h-11 rounded-full object-cover ring-2 ring-[#9DFC03] bg-[#F3F5F2] dark:bg-[#242424]"
               />
             ) : (
-              <div className="w-11 h-11 rounded-full bg-[#1DB954] text-black text-base font-black flex items-center justify-center">
+              <div className="w-11 h-11 rounded-full bg-[#9DFC03] text-[#171717] text-base font-black flex items-center justify-center">
                 {(displayName || user.email || 'U').slice(0, 1).toUpperCase()}
               </div>
             )}
             <label
               title="Change profile picture"
-              className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-black flex items-center justify-center cursor-pointer shadow-sm hover:scale-105 transition-transform"
+              className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#171717] dark:bg-white text-[#9DFC03] dark:text-[#171717] flex items-center justify-center cursor-pointer shadow-sm hover:scale-105 transition-transform"
             >
               <Camera className="w-3 h-3" />
               <input
@@ -786,26 +832,40 @@ export function CustomerDashboardPage() {
             </label>
           </div>
           <div className="min-w-0">
-            <h1 className="text-[14.5px] sm:text-[15.5px] font-bold text-slate-900 dark:text-white truncate">
+            <div className="flex items-center gap-1.5">
+              <span className="font-display font-black text-[12px] text-[#171717] dark:text-white">adBay</span>
+              <KenyaFlagIcon className="w-3 h-3 shrink-0" />
+              <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#171717] text-[#9DFC03] leading-none">Account</span>
+            </div>
+            <h1 className="text-[14.5px] sm:text-[15.5px] font-bold text-[#171717] dark:text-white truncate mt-0.5">
               {displayName || user.email?.split('@')[0] || 'adBay Member'}
             </h1>
-            <p className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3] truncate">
+            <p className="text-[11.5px] text-[#666666] dark:text-[#A3A3A3] truncate">
               {maskEmail(user.email || undefined)} {phone ? `· ${maskPhone(phone)}` : ''}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setTab('settings')}
-          className="px-3 py-1 rounded-[6px] border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-[11.5px] font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5"
-        >
-          <Settings className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
-          <span>Edit Profile</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/shop"
+            className="px-3 py-1.5 rounded-[8px] bg-[#171717] hover:bg-[#262626] text-white text-[11.5px] font-bold inline-flex items-center gap-1.5 transition-colors"
+          >
+            <ShoppingBag className="w-3.5 h-3.5 text-[#9DFC03]" />
+            <span>Go to Shop</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setTab('settings')}
+            className="px-3 py-1.5 rounded-[8px] border border-[#171717]/60 dark:border-white/20 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-[11.5px] font-semibold text-[#171717] dark:text-white inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03]" />
+            <span>Edit Profile</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
-        <aside className="lg:col-span-3 bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-1.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-0.5 shadow-xs dark:shadow-none">
+        <aside className="lg:col-span-3 bg-[#F3F5F2] dark:bg-[#181818] border border-[#D4D9D1] dark:border-white/10 rounded-[10px] p-1.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-0.5 shadow-xs dark:shadow-none">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             return (
@@ -813,13 +873,13 @@ export function CustomerDashboardPage() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] text-[12px] font-semibold transition-colors ${
+                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[7px] text-[12px] transition-colors cursor-pointer ${
                   activeTab === item.id
-                    ? 'bg-[#1DB954] text-black'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-[#B3B3B3] dark:hover:bg-[#242424] dark:hover:text-white'
+                    ? 'bg-[#171717] text-white font-bold border-l-[3px] border-[#9DFC03]'
+                    : 'border-l-[3px] border-transparent font-medium text-[#171717] hover:bg-white dark:text-[#B3B3B3] dark:hover:bg-[#242424] dark:hover:text-white'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 shrink-0 ${activeTab === item.id ? 'text-black' : item.color}`} />
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${activeTab === item.id ? 'text-[#9DFC03]' : item.color}`} />
                 <span className="truncate">{item.label}</span>
               </button>
             );
@@ -962,53 +1022,84 @@ export function CustomerDashboardPage() {
           )}
 
           {activeTab === 'orders' && (
-            <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-3.5 shadow-xs dark:shadow-none">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-[14px] font-bold text-slate-900 dark:text-white">My Orders &amp; Seller Shipments</h2>
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 space-y-3 shadow-xs dark:shadow-none">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[16px] font-bold text-slate-900 dark:text-white">My Orders</h2>
+                    <p className="text-[12px] text-slate-500 dark:text-[#B3B3B3]">
+                      View your orders, check status, or track delivery progress.
+                    </p>
+                  </div>
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="search"
                       value={orderSearch}
                       onChange={(e) => setOrderSearch(e.target.value)}
-                      placeholder="Order #, product, seller..."
-                      className={`${inputClass} pl-8 w-48`}
+                      placeholder="Order # or product..."
+                      className={`${inputClass} pl-8 w-52`}
                     />
                   </div>
-                  <select value={orderStatusFilter} onChange={(e) => setOrderStatusFilter(e.target.value)} className={inputClass}>
-                    <option value="all">All Status</option>
-                    <option value="Pending">Pending</option>
-                    <option value="Confirmed">Confirmed</option>
-                    <option value="Assigned to Courier">Assigned to Courier</option>
-                    <option value="Picked Up">Picked Up</option>
-                    <option value="In Transit">In Transit</option>
-                    <option value="Out for Delivery">Out for Delivery</option>
-                    <option value="Arrived at Pickup Station">Arrived at Pickup Station</option>
-                    <option value="Delivered">Delivered</option>
-                    <option value="Picked by Buyer">Picked by Buyer</option>
-                    <option value="Cancelled">Cancelled</option>
-                  </select>
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[12px]">
+                  {(
+                    [
+                      ['all', 'All Orders'],
+                      ['pending', 'Pending'],
+                      ['processing', 'Processing'],
+                      ['shipped', 'Shipped'],
+                      ['delivered', 'Delivered'],
+                      ['cancelled', 'Cancelled'],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setOrderStatusFilter(val)}
+                      className={`px-3 py-1.5 rounded-[6px] font-semibold border transition-colors cursor-pointer ${
+                        orderStatusFilter === val
+                          ? 'bg-[#171717] text-[#9DFC03] border-[#171717] dark:bg-[#9DFC03] dark:text-[#171717]'
+                          : 'bg-[#F3F5F2] dark:bg-[#242424] border-slate-200 dark:border-white/10 text-slate-700 dark:text-[#D4D4D4] hover:border-slate-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
+
               {orders.length === 0 ? (
-                <div className="py-8 text-center space-y-2">
-                  <p className="text-[13px] text-slate-500 dark:text-[#B3B3B3]">You have not placed any orders yet.</p>
-                  <Link to="/shop" className="inline-block px-4 py-2 bg-[#1DB954] text-black text-[13px] font-bold rounded-[6px]">
+                <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] py-10 px-4 text-center space-y-2.5">
+                  <p className="text-[14px] font-semibold text-slate-800 dark:text-white">You have not placed any orders yet.</p>
+                  <Link to="/shop" className="inline-block px-5 py-2 bg-[#9DFC03] text-[#171717] text-[13px] font-bold rounded-[6px]">
                     Shop Marketplace
                   </Link>
                 </div>
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   {orders
                     .filter((ord) => {
                       const ordSubs = suborders.filter((s) => s.orderId === ord.id);
+                      const statuses = ordSubs.map((s) => s.status);
+                      if (orderStatusFilter === 'pending' && !statuses.some((st) => st === 'Pending')) return false;
                       if (
-                        orderStatusFilter !== 'all' &&
-                        !ordSubs.some((s) => s.status === orderStatusFilter)
-                      ) {
-                        return false;
-                      }
+                        orderStatusFilter === 'processing' &&
+                        !statuses.some((st) => st === 'Confirmed' || st === 'Ready for Pickup' || st === 'Assigned to Courier')
+                      ) return false;
+                      if (
+                        orderStatusFilter === 'shipped' &&
+                        !statuses.some((st) => st === 'Picked Up' || st === 'In Transit' || st === 'Out for Delivery' || st === 'Arrived at Pickup Station')
+                      ) return false;
+                      if (
+                        orderStatusFilter === 'delivered' &&
+                        !statuses.some((st) => st === 'Delivered' || st === 'Picked by Buyer')
+                      ) return false;
+                      if (
+                        orderStatusFilter === 'cancelled' &&
+                        !statuses.some((st) => st === 'Cancelled' || st === 'Returned' || st === 'Failed Delivery')
+                      ) return false;
+
                       return (
                         matchesOrderSearch(
                           {
@@ -1041,156 +1132,175 @@ export function CustomerDashboardPage() {
                       );
                     })
                     .map((ord) => {
-                    const ordSubs = suborders.filter((s) => s.orderId === ord.id);
-                    const liveOrderStatus = deriveParentOrderStatus(ordSubs.map((s) => s.status));
-                    const parentMode = getOrderModeSummary({
-                      deliveryMethod: ord.deliveryMethod,
-                      pickupPointName: ord.pickupPointName,
-                      pickupPointId: ord.pickupPointId,
-                      logisticsCompanyName: ord.logisticsCompanyName,
-                    });
-                    return (
-                      <div key={ord.id} className="border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] rounded-[8px] overflow-hidden">
-                        <div className="bg-slate-100 dark:bg-black/30 px-4 py-2.5 border-b border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono font-bold text-slate-900 dark:text-white">{ord.orderNumber}</span>
-                            <span className="text-slate-300 dark:text-white/25 mx-1">·</span>
-                            <span className="text-slate-600 dark:text-[#B3B3B3]">{formatTimestamp(ord.createdAt)}</span>
-                            <span className="text-slate-300 dark:text-white/25 mx-1">·</span>
-                            <span className="uppercase text-slate-600 dark:text-[#B3B3B3]">{ord.paymentMethod.replace('_', ' ')}</span>
-                            <span className="text-slate-300 dark:text-white/25 mx-1">·</span>
-                            <span className="capitalize font-semibold text-[#15803D] dark:text-[#1DB954]">
-                              {liveOrderStatus.replace('_', ' ')}
-                            </span>
-                            <span className="px-2 py-0.5 rounded bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-800 dark:text-white">
-                              {parentMode.shippingModeLabel}
-                            </span>
-                            <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-[#1DB954]/10 border border-emerald-200 dark:border-[#1DB954]/30 text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954]">
-                              {parentMode.pickupCollectionLabel}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <span className="text-slate-600 dark:text-[#B3B3B3] capitalize">
-                              Payment: <strong className="text-slate-900 dark:text-white">{ord.paymentStatus.replace('_', ' ')}</strong>
-                            </span>
-                            <span className="font-bold tabular-nums text-[#15803D] dark:text-[#1DB954]">{formatKES(ord.totalKES)}</span>
-                          </div>
-                        </div>
+                      const ordSubs = suborders.filter((s) => s.orderId === ord.id);
+                      const allItems = ordSubs.flatMap((s) => s.items);
+                      const leadItem = allItems[0];
+                      const leadProd = leadItem ? products.find((p) => p.id === leadItem.productId) : undefined;
+                      const thumbUrl = leadItem?.image || leadProd?.images?.[0] || '';
+                      const extraItemsCount = Math.max(0, allItems.length - 1);
+                      const liveOrderStatus = deriveParentOrderStatus(ordSubs.map((s) => s.status));
+                      const displayStatus =
+                        liveOrderStatus === 'delivered'
+                          ? 'Delivered'
+                          : liveOrderStatus === 'cancelled'
+                            ? 'Cancelled'
+                            : liveOrderStatus === 'in_transit'
+                              ? 'Shipped'
+                              : liveOrderStatus === 'processing' || liveOrderStatus === 'confirmed'
+                                ? 'Processing'
+                                : 'Pending';
+                      const statusTone =
+                        displayStatus === 'Delivered'
+                          ? 'bg-emerald-50 text-[#15803D] border-emerald-200 dark:bg-[#1DB954]/15 dark:text-[#1DB954] dark:border-[#1DB954]/30'
+                          : displayStatus === 'Cancelled'
+                            ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30'
+                            : displayStatus === 'Shipped'
+                              ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30'
+                              : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30';
+                      const isExpanded = expandedOrderId === ord.id;
+                      const primarySub = ordSubs[0];
 
-                        <div className="divide-y divide-slate-200 dark:divide-white/10">
-                          {ordSubs.map((sub) => {
-                            const subMode = getOrderModeSummary({
-                              deliveryMethod: sub.deliveryMethod || ord.deliveryMethod,
-                              fulfilmentMethod: sub.fulfilmentMethod,
-                              pickupPointName: sub.pickupPointName || ord.pickupPointName,
-                              pickupPointId: sub.pickupPointId || ord.pickupPointId,
-                              logisticsCompanyName: sub.logisticsCompanyName || ord.logisticsCompanyName,
-                            });
-                            return (
-                            <div key={sub.id} className="p-3.5 space-y-2 text-[13px]">
+                      return (
+                        <div
+                          key={ord.id}
+                          className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-4 shadow-xs dark:shadow-none space-y-3"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
+                            <div className="w-16 h-16 rounded-[8px] bg-[#F3F5F2] dark:bg-[#242424] border border-slate-200 dark:border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
+                              {thumbUrl ? (
+                                <img src={thumbUrl} alt={leadItem?.name || 'Order item'} className="w-full h-full object-cover" />
+                              ) : (
+                                <Package className="w-6 h-6 text-slate-400" />
+                              )}
+                            </div>
+
+                            <div className="flex-1 min-w-0 space-y-1">
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-semibold text-slate-900 dark:text-white">
-                                    Seller: {sub.sellerName} · Tracking:{' '}
-                                    <span className="font-mono text-[12px] text-[#15803D] dark:text-[#1DB954]">{sub.trackingCode}</span>
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-[#E5E5E5]">
-                                    {subMode.shippingModeLabel}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-[#1DB954]/10 border border-emerald-200 dark:border-[#1DB954]/30 text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954]">
-                                    {subMode.pickupCollectionLabel}
-                                  </span>
-                                  <span className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3]">
-                                    ({subMode.carrierLabel})
-                                  </span>
-                                </div>
-                                <span
-                                  className={`font-semibold ${
-                                    sub.status === 'Delivered'
-                                      ? 'text-[#15803D] dark:text-[#1DB954]'
-                                      : sub.status === 'Failed Delivery' || sub.status === 'Cancelled' || sub.status === 'Returned'
-                                        ? 'text-red-600 dark:text-red-400'
-                                        : 'text-amber-600 dark:text-[#F59E0B]'
-                                  }`}
-                                >
-                                  {sub.status}
+                                <p className="font-bold text-[14.5px] text-slate-900 dark:text-white truncate">
+                                  {leadItem ? leadItem.name : `Order ${ord.orderNumber}`}
+                                  {extraItemsCount > 0 ? ` + ${extraItemsCount} more` : ''}
+                                </p>
+                                <span className={`px-2.5 py-0.5 rounded-[5px] border text-[11px] font-bold ${statusTone}`}>
+                                  {displayStatus}
                                 </span>
                               </div>
-                              <OrderMiniProgressBar status={sub.status} hasCourier={Boolean(sub.courierName)} />
-                              {sub.items.map((item, idx) => (
-                                <div key={`${item.productId}-${idx}`} className="flex items-center justify-between gap-3 text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
-                                  <span>
-                                    {item.quantity}× {item.name}
-                                  </span>
-                                  <span className="tabular-nums font-medium text-slate-900 dark:text-white">
-                                    {formatKES(item.priceKES * item.quantity)}
-                                  </span>
-                                </div>
-                              ))}
-                              <div className="flex flex-wrap gap-2 pt-1">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-slate-500 dark:text-[#B3B3B3]">
+                                <span className="font-mono font-semibold text-slate-700 dark:text-[#D4D4D4]">{ord.orderNumber}</span>
+                                <span>{formatTimestamp(ord.createdAt)}</span>
+                                <span className="font-bold text-slate-900 dark:text-white tabular-nums">{formatKES(ord.totalKES)}</span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedOrderId(isExpanded ? null : ord.id)}
+                                className="px-3.5 h-9 rounded-[6px] border border-slate-300 dark:border-white/15 bg-white dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] font-semibold hover:bg-slate-50 dark:hover:bg-[#2E2E2E] cursor-pointer"
+                              >
+                                {isExpanded ? 'Hide Order' : 'View Order'}
+                              </button>
+                              {primarySub && (
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setSelectedTrackingSubId(sub.id);
-                                    setTab('tracking', { sub: sub.id });
+                                    setSelectedTrackingSubId(primarySub.id);
+                                    setTab('tracking', { sub: primarySub.id });
                                   }}
-                                  className="px-3 py-1 border border-slate-300 dark:border-white/15 bg-white dark:bg-[#181818] text-slate-900 dark:text-white rounded-[6px] text-[12px] font-medium hover:bg-slate-100 dark:hover:bg-[#2A2A2A]"
+                                  className="px-3.5 h-9 rounded-[6px] bg-[#171717] text-[#9DFC03] dark:bg-[#9DFC03] dark:text-[#171717] text-[12px] font-bold cursor-pointer"
                                 >
-                                  Track Shipment / Pickup Code
+                                  Track Order
                                 </button>
-                                {sub.status === 'Pending' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCancelPendingSuborder(sub)}
-                                    className="px-3 py-1 border border-slate-300 dark:border-white/15 text-slate-600 hover:text-slate-900 dark:text-[#B3B3B3] dark:hover:text-white rounded-[6px] text-[12px] font-medium"
-                                  >
-                                    Cancel Order
-                                  </button>
-                                )}
-                                {['Ready for Pickup', 'Assigned to Courier', 'Picked Up', 'In Transit', 'Out for Delivery', 'Arrived at Pickup Station', 'Delivered'].includes(sub.status) &&
-                                  !sub.buyerConfirmedPickup && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleConfirmBuyerPickupWithManager(sub)}
-                                      className="px-2.5 py-1 bg-[#1DB954] text-black rounded-[6px] text-[11px] font-bold"
-                                    >
-                                      Confirm Pickup with Station Manager
-                                    </button>
-                                  )}
-                                {sub.buyerConfirmedPickup && (
-                                  <span className="px-2 py-1 rounded-[6px] bg-emerald-50 dark:bg-[#1DB954]/10 border border-emerald-200 dark:border-[#1DB954]/30 text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954]">
-                                    Buyer Confirmed ✓ {sub.stationManagerConfirmedPickup ? '· Manager Confirmed ✓' : '· Awaiting Manager'}
-                                  </span>
-                                )}
-                                {['Picked Up', 'In Transit', 'Out for Delivery'].includes(sub.status) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleConfirmReceipt(sub)}
-                                    className="px-2.5 py-1 border border-[#15803D] dark:border-[#1DB954] text-[#15803D] dark:text-[#1DB954] rounded-[6px] text-[11px] font-bold"
-                                  >
-                                    Confirm Delivery
-                                  </button>
-                                )}
-                                {['In Transit', 'Confirmed', 'Failed Delivery'].includes(sub.status) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setRefundTargetSub(sub);
-                                      setRefundAmountKES(String(sub.subtotalKES));
-                                    }}
-                                    className="px-3 py-1 border border-red-500/40 text-red-600 dark:text-red-400 hover:bg-red-500/10 rounded-[6px] text-[12px] font-medium"
-                                  >
-                                    Request Refund
-                                  </button>
-                                )}
-                              </div>
+                              )}
                             </div>
-                            );
-                          })}
+                          </div>
+
+                          {isExpanded && (
+                            <div className="pt-3 border-t border-slate-100 dark:border-white/10 space-y-3 text-[12.5px]">
+                              {ordSubs.map((sub) => {
+                                const subMode = getOrderModeSummary({
+                                  deliveryMethod: sub.deliveryMethod || ord.deliveryMethod,
+                                  fulfilmentMethod: sub.fulfilmentMethod,
+                                  pickupPointName: sub.pickupPointName || ord.pickupPointName,
+                                  pickupPointId: sub.pickupPointId || ord.pickupPointId,
+                                  logisticsCompanyName: sub.logisticsCompanyName || ord.logisticsCompanyName,
+                                });
+                                return (
+                                  <div key={sub.id} className="p-3 rounded-[8px] bg-[#F3F5F2]/80 dark:bg-[#242424] border border-slate-200 dark:border-white/10 space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-semibold text-slate-900 dark:text-white">
+                                        {sub.sellerName} · <span className="text-slate-500 dark:text-[#B3B3B3] font-normal">{subMode.shippingModeLabel}</span>
+                                      </span>
+                                      <span className="font-semibold text-[#15803D] dark:text-[#1DB954]">{sub.status}</span>
+                                    </div>
+                                    <OrderMiniProgressBar status={sub.status} hasCourier={Boolean(sub.courierName)} />
+                                    <div className="space-y-1">
+                                      {sub.items.map((item, idx) => (
+                                        <div key={`${item.productId}-${idx}`} className="flex items-center justify-between gap-3 text-[12px] text-slate-700 dark:text-[#D4D4D4]">
+                                          <span>{item.quantity}× {item.name}</span>
+                                          <span className="tabular-nums font-medium">{formatKES(item.priceKES * item.quantity)}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                    <div className="flex flex-wrap gap-2 pt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedTrackingSubId(sub.id);
+                                          setTab('tracking', { sub: sub.id });
+                                        }}
+                                        className="px-3 py-1 border border-slate-300 dark:border-white/15 bg-white dark:bg-[#181818] text-slate-900 dark:text-white rounded-[6px] text-[11.5px] font-semibold"
+                                      >
+                                        Track Shipment
+                                      </button>
+                                      {sub.status === 'Pending' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCancelPendingSuborder(sub)}
+                                          className="px-3 py-1 border border-slate-300 dark:border-white/15 text-slate-600 dark:text-[#B3B3B3] rounded-[6px] text-[11.5px] font-medium"
+                                        >
+                                          Cancel Order
+                                        </button>
+                                      )}
+                                      {['Ready for Pickup', 'Assigned to Courier', 'Picked Up', 'In Transit', 'Out for Delivery', 'Arrived at Pickup Station', 'Delivered'].includes(sub.status) &&
+                                        !sub.buyerConfirmedPickup && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleConfirmBuyerPickupWithManager(sub)}
+                                            className="px-2.5 py-1 bg-[#1DB954] text-black rounded-[6px] text-[11px] font-bold"
+                                          >
+                                            Confirm Pickup with Station Manager
+                                          </button>
+                                        )}
+                                      {['Picked Up', 'In Transit', 'Out for Delivery'].includes(sub.status) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleConfirmReceipt(sub)}
+                                          className="px-2.5 py-1 border border-[#15803D] dark:border-[#1DB954] text-[#15803D] dark:text-[#1DB954] rounded-[6px] text-[11px] font-bold"
+                                        >
+                                          Confirm Delivery
+                                        </button>
+                                      )}
+                                      {['In Transit', 'Confirmed', 'Failed Delivery'].includes(sub.status) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setRefundTargetSub(sub);
+                                            setRefundAmountKES(String(sub.subtotalKES));
+                                          }}
+                                          className="px-3 py-1 border border-red-500/40 text-red-600 dark:text-red-400 rounded-[6px] text-[11.5px] font-medium"
+                                        >
+                                          Request Refund
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
                 </div>
               )}
 
@@ -1469,7 +1579,7 @@ export function CustomerDashboardPage() {
                         <div className="p-3 rounded-[6px] bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-[12.5px] text-amber-900 dark:text-amber-200 flex items-center gap-2">
                           <AlertTriangle className="w-4 h-4 shrink-0" />
                           <span>
-                            <strong>Payment-Before-Fulfilment Lock:</strong> This shipment is awaiting payment confirmation before seller release and OTP generation.
+                            <strong>Awaiting Payment Confirmation:</strong> Once payment is confirmed, the seller will release this shipment and your delivery OTP will become available.
                           </span>
                         </div>
                       )}
@@ -1545,7 +1655,13 @@ export function CustomerDashboardPage() {
                         <div className="p-2.5 rounded-[6px] bg-emerald-50 dark:bg-[#1DB954]/10 border border-emerald-200 dark:border-[#1DB954]/30 flex flex-wrap items-center justify-between gap-2 text-[12px]">
                           <div>
                             <p className="font-bold text-[#15803D] dark:text-[#1DB954]">
-                              Present One-Time Verification OTP ({otpInfo.verificationType === 'station_collection_otp' ? 'Station Collection' : 'Home Delivery'})
+                              Present One-Time Verification OTP (
+                              {otpInfo.verificationType === 'station_collection_otp'
+                                ? 'Station Collection'
+                                : activeShip.deliveryMethodCode === 'office_delivery'
+                                  ? 'Office Delivery'
+                                  : 'Home Delivery'}
+                              )
                             </p>
                             <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3]">
                               Expires at {new Date(otpInfo.expiresAtMs).toLocaleTimeString()} · Single-use only (max 5 attempts)
@@ -1557,61 +1673,68 @@ export function CustomerDashboardPage() {
                         </div>
                       )}
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-stretch text-[12px]">
-                        <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
-                          <span className="text-slate-500 dark:text-[#B3B3B3]">Route</span>
-                          <span className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                            {activeShip.originTown}, {activeShip.originCounty} → {activeShip.destinationTown}, {activeShip.destinationCounty}
-                          </span>
-                        </div>
-                        <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
-                          <span className="text-slate-500 dark:text-[#B3B3B3]">Method &amp; Tier</span>
-                          <span className="font-semibold text-slate-900 dark:text-white mt-0.5 uppercase">
-                            {activeShip.deliveryMethodCode.replace(/_/g, ' ')} · {activeShip.speedTier.replace(/_/g, ' ')}
-                          </span>
-                        </div>
-                        <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
-                          <span className="text-slate-500 dark:text-[#B3B3B3]">Current Custody</span>
-                          <span className="font-semibold text-slate-900 dark:text-white mt-0.5 capitalize">
-                            {activeShip.currentCustodyType} · {activeShip.currentLocationLabel}
-                          </span>
-                        </div>
-                        <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
-                          <span className="text-slate-500 dark:text-[#B3B3B3]">Parcels &amp; Weight</span>
-                          <span className="font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
-                            {activeShip.parcelCount} parcel(s) · {activeShip.chargeableWeightKg} kg
-                          </span>
-                        </div>
-                      </div>
-
-                      {shipEvents.length > 0 && (
-                        <div className="pt-2 border-t border-slate-200 dark:border-white/10 space-y-1.5 text-[12px]">
-                          <p className="font-bold text-slate-900 dark:text-white">
-                            Tracking Events ({shipEvents.length})
-                          </p>
-                          <div className="space-y-1 max-h-40 overflow-y-auto">
-                            {shipEvents.slice(0, 10).map((ev) => (
-                              <div key={ev.id} className="flex flex-wrap justify-between gap-2 text-slate-600 dark:text-[#B3B3B3]">
-                                <span>
-                                  <strong className="text-slate-900 dark:text-white">{ev.eventType.replace(/_/g, ' ')}</strong> · {ev.description}
-                                </span>
-                                <span className="text-[11px]">{ev.locationLabel}</span>
-                              </div>
-                            ))}
+                      <details className="pt-2 border-t border-slate-200 dark:border-white/10">
+                        <summary className="cursor-pointer text-[12.5px] font-bold text-slate-800 dark:text-white select-none">
+                          Delivery Details (Route, Custody &amp; Report an Issue)
+                        </summary>
+                        <div className="mt-3 space-y-3">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-stretch text-[12px]">
+                            <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
+                              <span className="text-slate-500 dark:text-[#B3B3B3]">Route</span>
+                              <span className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                                {activeShip.originTown}, {activeShip.originCounty} → {activeShip.destinationTown}, {activeShip.destinationCounty}
+                              </span>
+                            </div>
+                            <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
+                              <span className="text-slate-500 dark:text-[#B3B3B3]">Method &amp; Tier</span>
+                              <span className="font-semibold text-slate-900 dark:text-white mt-0.5 uppercase">
+                                {activeShip.deliveryMethodCode.replace(/_/g, ' ')} · {activeShip.speedTier.replace(/_/g, ' ')}
+                              </span>
+                            </div>
+                            <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
+                              <span className="text-slate-500 dark:text-[#B3B3B3]">Current Custody</span>
+                              <span className="font-semibold text-slate-900 dark:text-white mt-0.5 capitalize">
+                                {activeShip.currentCustodyType} · {activeShip.currentLocationLabel}
+                              </span>
+                            </div>
+                            <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
+                              <span className="text-slate-500 dark:text-[#B3B3B3]">Parcels &amp; Weight</span>
+                              <span className="font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                                {activeShip.parcelCount} parcel(s) · {activeShip.chargeableWeightKg} kg
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </div>
 
-                    <ExceptionCenterPanel
-                      exceptions={deliveryExceptions}
-                      shipments={shipments}
-                      actorUid={user.uid}
-                      actorName={displayName || user.displayName || 'Customer'}
-                      actorRole="customer"
-                      isAdmin={isAdmin}
-                      onNotify={showToast}
-                    />
+                          {shipEvents.length > 0 && (
+                            <div className="pt-2 border-t border-slate-200 dark:border-white/10 space-y-1.5 text-[12px]">
+                              <p className="font-bold text-slate-900 dark:text-white">
+                                Tracking Events ({shipEvents.length})
+                              </p>
+                              <div className="space-y-1 max-h-40 overflow-y-auto">
+                                {shipEvents.slice(0, 10).map((ev) => (
+                                  <div key={ev.id} className="flex flex-wrap justify-between gap-2 text-slate-600 dark:text-[#B3B3B3]">
+                                    <span>
+                                      <strong className="text-slate-900 dark:text-white">{ev.eventType.replace(/_/g, ' ')}</strong> · {ev.description}
+                                    </span>
+                                    <span className="text-[11px]">{ev.locationLabel}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <ExceptionCenterPanel
+                            exceptions={deliveryExceptions}
+                            shipments={shipments}
+                            actorUid={user.uid}
+                            actorName={displayName || user.displayName || 'Customer'}
+                            actorRole="customer"
+                            isAdmin={isAdmin}
+                            onNotify={showToast}
+                          />
+                        </div>
+                      </details>
+                    </div>
                   </div>
                 );
               })()}
@@ -1793,82 +1916,151 @@ export function CustomerDashboardPage() {
                     const q = addrSearch.trim().toLowerCase();
                     return !q || `${a.label} ${a.county} ${a.town} ${a.street}`.toLowerCase().includes(q);
                   })
-                  .map((a) => (
-                  <div key={a.id} className="h-full p-3 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[6px] flex justify-between gap-2 text-[13px]">
-                    <div>
-                      <p className="font-semibold text-slate-900 dark:text-white">{a.label}</p>
-                      <p className="text-slate-600 dark:text-[#B3B3B3]">{a.street}, {a.town}</p>
-                      <p className="text-slate-600 dark:text-[#B3B3B3]">{a.county} · {maskPhone(a.phone)}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAddress(a.id)}
-                      className="text-slate-500 hover:text-red-600 dark:text-[#B3B3B3] dark:hover:text-red-400 self-start"
-                      aria-label="Delete address"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
+                  .map((a) => {
+                    const isPickupAddr = /^pickup:/i.test(a.label || '');
+                    return (
+                      <div key={a.id} className="h-full p-3 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[6px] flex justify-between gap-2 text-[13px]">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{a.label}</p>
+                            {isPickupAddr && (
+                              <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-[#1DB954]/15 text-[#15803D] dark:text-[#1DB954]">
+                                Preset Station
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-slate-600 dark:text-[#B3B3B3] break-words">{a.street}, {a.town}</p>
+                          <p className="text-slate-600 dark:text-[#B3B3B3]">{a.county} · {maskPhone(a.phone)}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAddress(a.id)}
+                          className="text-slate-500 hover:text-red-600 dark:text-[#B3B3B3] dark:hover:text-red-400 self-start shrink-0"
+                          aria-label="Delete address"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
               </div>
 
-              <form onSubmit={handleAddAddress} className="border-t border-slate-200 dark:border-white/10 pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
-                <input
-                  type="text"
-                  required
-                  value={addrLabel}
-                  onChange={(e) => setAddrLabel(e.target.value)}
-                  placeholder="Label (e.g. Home, Office)"
-                  className={inputClass}
-                />
-                <input
-                  type="tel"
-                  required
-                  value={addrPhone}
-                  onChange={(e) => setAddrPhone(e.target.value)}
-                  placeholder="Phone (e.g. 0712345678)"
-                  className={inputClass}
-                />
-                <select
-                  value={addrCounty}
-                  onChange={(e) => {
-                    const nextCounty = e.target.value;
-                    setAddrCounty(nextCounty);
-                    setAddrTown((KENYA_COUNTY_TOWNS[nextCounty] || [])[0] || '');
-                  }}
-                  className={inputClass}
-                >
-                  {DELIVERY_COUNTIES.filter((c) => c !== 'Nationwide').map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-                <>
-                  <input
-                    type="text"
-                    required
-                    list="customer-addr-towns"
-                    value={addrTown}
-                    onChange={(e) => setAddrTown(e.target.value)}
-                    placeholder="Town / Estate"
-                    className={inputClass}
-                  />
-                  <datalist id="customer-addr-towns">
-                    {(KENYA_COUNTY_TOWNS[addrCounty] || []).map((t) => (
-                      <option key={t} value={t} />
-                    ))}
-                  </datalist>
-                </>
-                <input
-                  type="text"
-                  required
-                  value={addrStreet}
-                  onChange={(e) => setAddrStreet(e.target.value)}
-                  placeholder="Street / Building / Landmark"
-                  className={`sm:col-span-2 ${inputClass}`}
-                />
-                <button type="submit" className="sm:col-span-2 py-2 bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold rounded-[6px]">
-                  Add Delivery Address
-                </button>
+              <form onSubmit={handleAddAddress} className="border-t border-slate-200 dark:border-white/10 pt-4 space-y-3 text-[13px]">
+                <div className="inline-flex rounded-[6px] border border-slate-200 dark:border-white/10 p-0.5 bg-slate-50 dark:bg-[#242424]">
+                  <button
+                    type="button"
+                    onClick={() => setAddrMode('street')}
+                    className={`px-3 py-1.5 rounded-[5px] text-[12px] font-semibold transition-colors ${
+                      addrMode === 'street'
+                        ? 'bg-white dark:bg-[#181818] text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500 dark:text-[#B3B3B3]'
+                    }`}
+                  >
+                    Home / Office Address
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAddrMode('preset_pickup')}
+                    className={`px-3 py-1.5 rounded-[5px] text-[12px] font-semibold transition-colors ${
+                      addrMode === 'preset_pickup'
+                        ? 'bg-white dark:bg-[#181818] text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-500 dark:text-[#B3B3B3]'
+                    }`}
+                  >
+                    Preset Pickup Station
+                  </button>
+                </div>
+
+                {addrMode === 'preset_pickup' ? (
+                  <div className="space-y-3">
+                    <PresetPickupAddressPicker
+                      stations={pickupStations}
+                      selectedStationId={selectedPresetStationId}
+                      onSelectStation={(st) => setSelectedPresetStationId(st?.id || '')}
+                      title="Choose Preset Pickup Address"
+                      subtitle="Select from already preset approved pickup stations — no manual address typing required."
+                      showNoneOption
+                      noneLabel="-- Select a preset pickup station --"
+                      inputClassName={inputClass}
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input
+                        type="tel"
+                        required
+                        value={addrPhone}
+                        onChange={(e) => setAddrPhone(e.target.value)}
+                        placeholder="Recipient phone (e.g. 0712345678)"
+                        className={inputClass}
+                      />
+                      <button
+                        type="submit"
+                        disabled={!selectedPresetStationId}
+                        className="py-2 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 text-black font-bold rounded-[6px]"
+                      >
+                        Save Preset Pickup Address
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      required
+                      value={addrLabel}
+                      onChange={(e) => setAddrLabel(e.target.value)}
+                      placeholder="Label (e.g. Home, Office)"
+                      className={inputClass}
+                    />
+                    <input
+                      type="tel"
+                      required
+                      value={addrPhone}
+                      onChange={(e) => setAddrPhone(e.target.value)}
+                      placeholder="Phone (e.g. 0712345678)"
+                      className={inputClass}
+                    />
+                    <select
+                      value={addrCounty}
+                      onChange={(e) => {
+                        const nextCounty = e.target.value;
+                        setAddrCounty(nextCounty);
+                        setAddrTown((KENYA_COUNTY_TOWNS[nextCounty] || [])[0] || '');
+                      }}
+                      className={inputClass}
+                    >
+                      {DELIVERY_COUNTIES.filter((c) => c !== 'Nationwide').map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                    <>
+                      <input
+                        type="text"
+                        required
+                        list="customer-addr-towns"
+                        value={addrTown}
+                        onChange={(e) => setAddrTown(e.target.value)}
+                        placeholder="Town / Estate"
+                        className={inputClass}
+                      />
+                      <datalist id="customer-addr-towns">
+                        {(KENYA_COUNTY_TOWNS[addrCounty] || []).map((t) => (
+                          <option key={t} value={t} />
+                        ))}
+                      </datalist>
+                    </>
+                    <input
+                      type="text"
+                      required
+                      value={addrStreet}
+                      onChange={(e) => setAddrStreet(e.target.value)}
+                      placeholder="Street / Building / Landmark"
+                      className={`sm:col-span-2 ${inputClass}`}
+                    />
+                    <button type="submit" className="sm:col-span-2 py-2 bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold rounded-[6px]">
+                      Add Delivery Address
+                    </button>
+                  </div>
+                )}
               </form>
             </div>
           )}
@@ -1891,7 +2083,10 @@ export function CustomerDashboardPage() {
                     </div>
                   )}
                   <div className="flex-1 min-w-[200px] space-y-2">
-                    <p className="font-semibold text-slate-900 dark:text-white">Profile Picture</p>
+                    <p className="font-semibold text-slate-900 dark:text-white">Customer Account Profile Photo</p>
+                    <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">
+                      Each dashboard (Seller, Logistics, Courier, Station, Admin) supports its own separate logo or profile photo from its header menu.
+                    </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold text-[12px] cursor-pointer">
                         <Upload className="w-3.5 h-3.5" />

@@ -1445,7 +1445,7 @@ export function SellerDashboardPage() {
 
   return (
     <WpPortalShell
-      portalTitle="adBay Seller"
+      portalTitle="Seller Dashboard"
       portalBadgeText="SL"
       navItems={visibleNavItems.map((n) => ({
         id: n.id,
@@ -1460,6 +1460,22 @@ export function SellerDashboardPage() {
       userDisplayName={userProfile?.displayName || activeSeller.fullName || activeSeller.storeName}
       userEmail={user.email || ''}
       roleLabel={effectiveRole.roleLabel}
+      dashboardKey="seller"
+      dashboardEntityId={sellerStore?.id || activeSeller.id}
+      userAvatarUrl={storeLogoUrl || sellerStore?.logoUrl}
+      onAvatarUpdated={async (url) => {
+        setStoreLogoUrl(url);
+        if (sellerStore?.id) {
+          try {
+            await updateDoc(doc(db, 'stores', sellerStore.id), {
+              logoUrl: url,
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            showToast('Store logo saved for this browser.', 'info');
+          }
+        }
+      }}
       onLogout={async () => {
         await logout();
         navigate('/');
@@ -1479,7 +1495,7 @@ export function SellerDashboardPage() {
                   return next;
                 });
               }}
-              className="h-8 px-2 border border-[#C3C4C7] dark:border-white/15 rounded-[4px] bg-[#F6F7F7] dark:bg-[#26292C] text-[#1D2327] dark:text-white text-[12px]"
+              className="h-9 px-2.5 border border-[#171717]/70 dark:border-white/25 rounded-[8px] bg-[#F3F5F2] dark:bg-[#222222] text-[#171717] dark:text-white text-[12px] font-medium"
             >
               {manageableSellers.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -1495,7 +1511,7 @@ export function SellerDashboardPage() {
                 setEditingProduct(null);
                 setTab('add_product');
               }}
-              className="h-8 px-3 bg-[#1DB954] hover:bg-[#19a64b] text-[#051B0C] text-[12px] font-bold rounded-[4px] inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="h-9 px-3 bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] text-[12px] font-bold rounded-[8px] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
             >
               <PlusCircle className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Add Product</span>
@@ -2354,7 +2370,7 @@ export function SellerDashboardPage() {
                         <span>Central Logistics Parcels, Labels &amp; Handover ({shipments.length})</span>
                       </h3>
                       <p className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3]">
-                        Prepare parcel weights/dimensions, generate QR + Code-128 waybills, and scan courier handovers.
+                        Prepare parcel weights/dimensions, generate QR &amp; barcode waybills, and scan courier handovers.
                       </p>
                     </div>
                     <button
@@ -3083,7 +3099,7 @@ export function SellerDashboardPage() {
                   </div>
                 </div>
                 <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
-                  Formula: Eligible product sales − adBay commission (7% default on new orders; historical rates preserved on prior orders) − refunds/adjustments = Net seller earnings. Disputed orders are withheld until resolved.
+                  Formula: Eligible product sales − adBay commission ({effectiveCommissionRate}% default on new orders; historical rates preserved on prior orders) − refunds/adjustments = Net seller earnings. Disputed orders are withheld until resolved.
                 </p>
               </div>
 

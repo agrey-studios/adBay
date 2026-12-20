@@ -10,7 +10,7 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import {
   CanonicalProductRef,
   CheckoutItemInput,
@@ -65,6 +65,7 @@ import {
   recordShipmentCustodyTransfer,
   releaseOrderShipmentsOnPaymentVerified,
   updateShipmentLifecycleStatus,
+  writeShipmentsIntoTransaction,
 } from './logisticsService';
 import { generateTrackingNumber, scoreAndSelectLogisticsCompany } from '../lib/logisticsEngine';
 import {
@@ -189,6 +190,7 @@ export async function placeMultivendorOrderTransaction(params: {
   settings: MarketplaceSettings;
   liveProductIds: Set<string>;
   saveNewAddress?: {
+    label?: string;
     town: string;
     street: string;
     isDefault: boolean;
@@ -212,6 +214,11 @@ export async function placeMultivendorOrderTransaction(params: {
   validateSupportedPaymentMethod(params.paymentMethod);
 
   const { user, items, categories, stores = [], settings, liveProductIds } = params;
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.uid !== user.uid) {
+    throw new Error('Your session expired or does not match the signed-in account. Please sign in again before placing your order.');
+  }
+
   const orderNumber = `ADB-${Date.now().toString().slice(-6)}`;
   const orderRef = doc(collection(db, 'orders'));
   const payRef = doc(collection(db, 'payments'));
@@ -231,7 +238,7 @@ export async function placeMultivendorOrderTransaction(params: {
   }
   const sellerRates: Record<string, number> = {};
   for (const st of stores) {
-    if (typeof st.commissionRate === 'number' && st.commissionRate > 0) {
+    if (typeof st.commissionRate === 'number' && st.commissionRate >= 0 && st.commissionRate <= 50) {
       if (st.id) sellerRates[st.id] = st.commissionRate;
       if (st.ownerId) sellerRates[st.ownerId] = st.commissionRate;
     }
@@ -344,8 +351,8 @@ export async function placeMultivendorOrderTransaction(params: {
     });
   }
 
-  const computed = await runTransaction(db, async (tx) => {
-    const createdSubs: Array<{
+  const buildShipmentInputs = (
+    subs: Array<{
       suborderId: string;
       trackingNumber: string;
       assignedCompanyId: string;
@@ -354,280 +361,31 @@ export async function placeMultivendorOrderTransaction(params: {
       originCounty: string;
       originTown: string;
       originAddress: string;
-    }> = [];
-    const liveSnaps = new Map<string, { stock: number; salesCount: number; priceKES: number }>();
-
-    for (const entry of items) {
-      if (liveProductIds.has(entry.product.id)) {
-        const prodRef = doc(db, 'products', entry.product.id);
-        const snap = await tx.get(prodRef);
-        if (!snap.exists()) {
-          throw new Error(`Product "${entry.product.name}" is no longer available.`);
-        }
-        const data = snap.data() as Product;
-        if (data.status !== 'active') {
-          throw new Error(`Product "${data.name}" is not active.`);
-        }
-        if (data.stock < entry.quantity) {
-          throw new Error(`Insufficient stock for "${data.name}" (available: ${data.stock}).`);
-        }
-        liveSnaps.set(entry.product.id, {
-          stock: data.stock,
-          salesCount: data.salesCount ?? 0,
-          priceKES: data.priceKES,
-        });
-        const current = localProductsMap.get(entry.product.id);
-        if (current) {
-          current.priceKES = data.priceKES;
-          current.stock = data.stock;
-          current.expressDeliveryEnabled = data.expressDeliveryEnabled;
-          current.expressDeliveryFeeKES = data.expressDeliveryFeeKES;
-          current.handlingTags = data.handlingTags;
-        }
-      }
-    }
-
-    const breakdown =
-      params.serverBreakdown && liveSnaps.size === 0
-        ? params.serverBreakdown
-        : computeMultivendorBreakdown({
-            items: items.map((i) => ({
-              productId: i.product.id,
-              quantity: i.quantity,
-              selectedVariation: i.selectedVariation,
-            })),
-            productsById: localProductsMap,
-            categoryRates: catRates,
-            sellerRates,
-            coupon: params.coupon,
-            deliveryMethod: resolvedLegacyMethod,
-            deliveryMethodCode: resolvedMethodCode,
-            speedTier: resolvedSpeedTier,
-            settings,
-            logisticsProvider: params.logisticsProvider,
-            pickupPoint: params.pickupPoint,
-            pickupStation: params.pickupStation,
-            deliveryZones: params.deliveryZones,
-            deliveryRates: params.deliveryRates,
-            useDynamicPricing: false,
-            deliveryCounty: params.deliveryCounty,
-            deliveryTown: params.deliveryTown,
-          });
-
-    tx.set(orderRef, {
-      orderNumber,
-      customerId: user.uid,
-      customerName: params.customerName.trim().slice(0, 120),
-      customerEmail: params.customerEmail.trim(),
-      customerPhone: params.customerPhone.trim().slice(0, 20),
-      deliveryAddressText: params.deliveryAddressText.trim().slice(0, 300),
-      deliveryCounty: params.deliveryCounty,
-      ...(params.deliveryTown ? { deliveryTown: params.deliveryTown.trim().slice(0, 80) } : {}),
-      ...(breakdown.matchedRouteZoneName ? { matchedRouteZoneName: breakdown.matchedRouteZoneName } : {}),
-      deliveryMethod: resolvedLegacyMethod,
-      ...(stationId ? { pickupPointId: stationId, pickupPointName: stationName } : {}),
-      ...(resolvedLogisticsId
-        ? {
-            logisticsCompanyId: resolvedLogisticsId,
-            ...(resolvedLogisticsName ? { logisticsCompanyName: resolvedLogisticsName } : {}),
-          }
-        : {}),
-      couponCode: params.coupon?.code || '',
-      subtotalKES: breakdown.subtotalKES,
-      discountKES: breakdown.discountKES,
-      deliveryFeeKES: breakdown.deliveryFeeKES,
-      totalKES: breakdown.totalKES,
-      paymentId: payRef.id,
-      paymentMethod: params.paymentMethod,
-      paymentStatus: initialPaymentStatus,
-      paymentRef: params.paymentMethod === 'mpesa_paybill' ? (params.paybillRef || '').trim().toUpperCase() : '',
-      quoteId: params.quoteId || '',
-      status: 'pending',
-      isDemoTransaction: hasDemoOnly,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    for (const entry of items) {
-      const liveInfo = liveSnaps.get(entry.product.id);
-      if (liveInfo) {
-        const nextStock = liveInfo.stock - entry.quantity;
-        tx.update(doc(db, 'products', entry.product.id), {
-          stock: nextStock,
-          salesCount: liveInfo.salesCount + entry.quantity,
-          updatedAt: serverTimestamp(),
-        });
-        tx.set(doc(collection(db, 'inventory')), {
-          productId: entry.product.id,
-          productName: entry.product.name.slice(0, 180),
-          sellerId: entry.product.sellerId,
-          changeQty: -entry.quantity,
-          previousStock: liveInfo.stock,
-          newStock: nextStock,
-          reason: 'sale',
-          referenceId: orderRef.id,
-          actorId: user.uid,
-          createdAt: serverTimestamp(),
-        });
-      }
-    }
-
-    for (const group of breakdown.sellerGroups) {
-      const subRef = doc(collection(db, 'suborders'));
-      const commRef = doc(db, 'commissions', subRef.id);
-      const preAlloc = preAllocationBySeller.get(group.sellerId);
-      const trackingCode =
-        preAlloc?.trackingNumber || `ADB-${orderNumber.slice(-5)}-${group.sellerId.slice(0, 4).toUpperCase()}`;
-      const subLogisticsId = resolvedLogisticsId || preAlloc?.companyId || '';
-      const subLogisticsName = resolvedLogisticsName || preAlloc?.companyName || '';
-      const matchedStore = stores.find((st) => st.id === group.sellerId || st.ownerId === group.sellerId);
-      const combinedStaffUids = Array.from(
-        new Set([
-          ...(Array.isArray(matchedStore?.staffUids) ? matchedStore.staffUids : []),
-          ...(Array.isArray(params.logisticsStaffUids) ? params.logisticsStaffUids : []),
-          ...(Array.isArray(params.pickupStation?.staffUids) ? params.pickupStation.staffUids : []),
-          ...(Array.isArray(params.pickupPoint?.staffUids) ? params.pickupPoint.staffUids : []),
-        ])
-      )
-        .filter((uid): uid is string => typeof uid === 'string' && uid.trim().length > 0)
-        .slice(0, 25);
-
-      tx.set(subRef, {
-        orderId: orderRef.id,
-        orderNumber,
-        sellerId: group.sellerId,
-        storeId: group.sellerId,
-        sellerName: group.sellerName,
-        customerId: user.uid,
-        customerName: params.customerName.trim().slice(0, 120),
-        customerPhone: params.customerPhone.trim().slice(0, 20),
-        deliveryAddressText: params.deliveryAddressText.trim().slice(0, 300),
-        deliveryCounty: params.deliveryCounty,
-        ...(params.deliveryTown ? { deliveryTown: params.deliveryTown.trim().slice(0, 80) } : {}),
-        ...(breakdown.matchedRouteZoneName ? { matchedRouteZoneName: breakdown.matchedRouteZoneName } : {}),
-        deliveryMethod: resolvedLegacyMethod,
-        ...(stationId ? { pickupPointId: stationId, pickupPointName: stationName } : {}),
-        ...(subLogisticsId
-          ? {
-              logisticsCompanyId: subLogisticsId,
-              ...(subLogisticsName ? { logisticsCompanyName: subLogisticsName } : {}),
-            }
-          : {}),
-        items: group.items.map((it) => ({
-          productId: it.productId,
-          name: it.name,
-          slug: it.slug,
-          sku: it.sku,
-          image: it.image,
-          priceKES: it.priceKES,
-          quantity: it.quantity,
-          selectedVariation: it.selectedVariation,
-          ...(it.handlingTags && it.handlingTags.length > 0 ? { handlingTags: it.handlingTags } : {}),
-        })),
-        subtotalKES: group.subtotalKES,
-        discountKES: group.discountKES,
-        commissionRate: group.commissionRate,
-        commissionKES: group.commissionKES,
-        sellerEarningKES: group.sellerEarningKES,
-        deliveryFeeKES: group.deliveryFeeKES,
-        deliveryId: subRef.id,
-        fulfilmentMethod: resolvedFulfilmentMethod,
-        trackingCode,
-        ...(combinedStaffUids.length > 0 ? { staffUids: combinedStaffUids } : {}),
-        status: 'Pending',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      createdSubs.push({
-        suborderId: subRef.id,
-        trackingNumber: trackingCode,
-        assignedCompanyId: subLogisticsId,
-        assignedCompanyName: subLogisticsName,
-        group,
-        originCounty: 'Nairobi',
-        originTown: matchedStore?.location || 'Nairobi CBD',
-        originAddress: matchedStore?.location || `${group.sellerName} Storefront`,
-      });
-
-      tx.set(commRef, {
-        orderId: orderRef.id,
-        suborderId: subRef.id,
-        sellerId: group.sellerId,
-        ratePercent: group.commissionRate,
-        grossSalesKES: group.subtotalKES,
-        netSalesKES: group.netSalesKES,
-        commissionAmountKES: group.commissionKES,
-        sellerEarningKES: group.sellerEarningKES,
-        settlementDay: settings.settlementDay || 'Monday',
-        ...(Array.isArray(matchedStore?.staffUids) && matchedStore.staffUids.length > 0
-          ? { staffUids: matchedStore.staffUids.slice(0, 25) }
-          : {}),
-        status: 'held',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    tx.set(payRef, {
-      orderId: orderRef.id,
-      userId: user.uid,
-      method: params.paymentMethod,
-      amountKES: breakdown.totalKES,
-      reference:
-        params.paymentMethod === 'mpesa_paybill'
-          ? (params.paybillRef || '').trim().toUpperCase()
-          : orderNumber,
-      phoneMasked: maskPhone(params.customerPhone),
-      gatewayVerified: false,
-      status: initialPaymentStatus,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    tx.set(doc(collection(db, 'transactions')), {
-      orderId: orderRef.id,
-      paymentId: payRef.id,
-      userId: user.uid,
-      type: 'payment',
-      grossAmountKES: breakdown.subtotalKES,
-      discountKES: breakdown.discountKES,
-      deliveryFeeKES: breakdown.deliveryFeeKES,
-      netAmountKES: breakdown.totalKES,
-      currency: 'KES',
-      status: 'pending',
-      reference: orderNumber,
-      createdAt: serverTimestamp(),
-    });
-
-    return { breakdown, createdSubs };
-  });
-
-  // Create independent payment-locked shipments for every seller group
-  const createdShipments = await createShipmentsForOrder(
-    computed.createdSubs.map((subMeta) => ({
+    }>
+  ) =>
+    subs.map((subMeta) => ({
       orderId: orderRef.id,
       orderNumber,
       suborderId: subMeta.suborderId,
       buyerUid: user.uid,
       sellerId: subMeta.group.sellerId,
-      sellerName: subMeta.group.sellerName,
+      sellerName: subMeta.group.sellerName.slice(0, 120),
       originCounty: subMeta.originCounty,
-      originTown: subMeta.originTown,
-      originAddress: subMeta.originAddress,
+      originTown: subMeta.originTown.slice(0, 80),
+      originAddress: subMeta.originAddress.slice(0, 300),
       destinationCounty: params.deliveryCounty,
-      destinationTown: params.deliveryTown?.trim() || params.deliveryCounty,
+      destinationTown: (params.deliveryTown?.trim() || params.deliveryCounty).slice(0, 80),
       destinationAddress: params.deliveryAddressText.trim().slice(0, 300),
       deliveryMethodCode: resolvedMethodCode,
       speedTier: resolvedSpeedTier,
-      orchestrationMode: resolvedLogisticsId || subMeta.assignedCompanyId ? 'manual' : 'auto',
+      orchestrationMode: (resolvedLogisticsId || subMeta.assignedCompanyId ? 'manual' : 'auto') as 'auto' | 'manual',
       preferredCompanyId: resolvedLogisticsId || subMeta.assignedCompanyId || undefined,
       preGeneratedTrackingNumber: subMeta.trackingNumber,
       pickupStation: params.pickupStation || null,
       items: subMeta.group.items.map((it) => ({
         productId: it.productId,
-        name: it.name,
-        sku: it.sku,
+        name: it.name.slice(0, 180),
+        sku: it.sku.slice(0, 60),
         quantity: it.quantity,
         weightKg: it.weightKg || 1,
         handlingTags: it.handlingTags as HandlingTag[] | undefined,
@@ -645,8 +403,353 @@ export async function placeMultivendorOrderTransaction(params: {
       deliveryZones: params.deliveryZones,
       pickupStations: params.pickupStations,
       branches: params.branches,
-    }))
-  );
+    }));
+
+  const uniqueSellerIds = Array.from(new Set(items.map((i) => i.product.sellerId).filter(Boolean)));
+  const canCommitShipmentsAtomically = uniqueSellerIds.length <= 4;
+
+  let computed: {
+    breakdown: MultivendorOrderBreakdown;
+    createdSubs: Array<{
+      suborderId: string;
+      trackingNumber: string;
+      assignedCompanyId: string;
+      assignedCompanyName: string;
+      group: MultivendorOrderBreakdown['sellerGroups'][number];
+      originCounty: string;
+      originTown: string;
+      originAddress: string;
+    }>;
+    atomicShipments: Array<{
+      shipmentId: string;
+      trackingNumber: string;
+      assignedCompanyId: string;
+      assignedCompanyName: string;
+    }> | null;
+  };
+
+  try {
+    computed = await runTransaction(db, async (tx) => {
+      const createdSubs: Array<{
+        suborderId: string;
+        trackingNumber: string;
+        assignedCompanyId: string;
+        assignedCompanyName: string;
+        group: MultivendorOrderBreakdown['sellerGroups'][number];
+        originCounty: string;
+        originTown: string;
+        originAddress: string;
+      }> = [];
+      const liveSnaps = new Map<string, { stock: number; salesCount: number; priceKES: number }>();
+      const orderedQtyByProductId = new Map<string, { qty: number; name: string; sellerId: string }>();
+
+      for (const entry of items) {
+        const prev = orderedQtyByProductId.get(entry.product.id);
+        orderedQtyByProductId.set(entry.product.id, {
+          qty: (prev?.qty || 0) + entry.quantity,
+          name: entry.product.name,
+          sellerId: entry.product.sellerId,
+        });
+      }
+
+      // 1. Authoritative reads BEFORE any writes
+      for (const [productId, agg] of orderedQtyByProductId.entries()) {
+        if (liveProductIds.has(productId)) {
+          const prodRef = doc(db, 'products', productId);
+          const snap = await tx.get(prodRef);
+          if (!snap.exists()) {
+            throw new Error(`Product "${agg.name}" is no longer available.`);
+          }
+          const data = snap.data() as Product;
+          if (data.status !== 'active') {
+            throw new Error(`Product "${data.name}" is not active.`);
+          }
+          if (typeof data.stock !== 'number' || data.stock < agg.qty) {
+            throw new Error(`Insufficient stock for "${data.name}" (available: ${data.stock ?? 0}).`);
+          }
+          liveSnaps.set(productId, {
+            stock: data.stock,
+            salesCount: typeof data.salesCount === 'number' ? data.salesCount : 0,
+            priceKES: data.priceKES,
+          });
+          const current = localProductsMap.get(productId);
+          if (current) {
+            current.priceKES = data.priceKES;
+            current.stock = data.stock;
+            current.expressDeliveryEnabled = data.expressDeliveryEnabled;
+            current.expressDeliveryFeeKES = data.expressDeliveryFeeKES;
+            current.handlingTags = data.handlingTags;
+          }
+        }
+      }
+
+      // Read authoritative stores/{sellerId}.commissionRate so suborders create matches Firestore rules exactly (including 0% overrides)
+      const txSellerRates: Record<string, number> = { ...sellerRates };
+      for (const sellerId of uniqueSellerIds) {
+        try {
+          const storeSnap = await tx.get(doc(db, 'stores', sellerId));
+          if (storeSnap.exists()) {
+            const storeData = storeSnap.data() as Partial<Store>;
+            if (
+              typeof storeData.commissionRate === 'number' &&
+              storeData.commissionRate >= 0 &&
+              storeData.commissionRate <= 50
+            ) {
+              txSellerRates[sellerId] = storeData.commissionRate;
+            }
+          }
+        } catch {
+          // Non-fatal fallback for unseeded demo seller IDs
+        }
+      }
+
+      const breakdown =
+        params.serverBreakdown && liveSnaps.size === 0
+          ? params.serverBreakdown
+          : computeMultivendorBreakdown({
+              items: items.map((i) => ({
+                productId: i.product.id,
+                quantity: i.quantity,
+                selectedVariation: i.selectedVariation,
+              })),
+              productsById: localProductsMap,
+              categoryRates: catRates,
+              sellerRates: txSellerRates,
+              coupon: params.coupon,
+              deliveryMethod: resolvedLegacyMethod,
+              deliveryMethodCode: resolvedMethodCode,
+              speedTier: resolvedSpeedTier,
+              settings,
+              logisticsProvider: params.logisticsProvider,
+              pickupPoint: params.pickupPoint,
+              pickupStation: params.pickupStation,
+              deliveryZones: params.deliveryZones,
+              deliveryRates: params.deliveryRates,
+              useDynamicPricing: false,
+              deliveryCounty: params.deliveryCounty,
+              deliveryTown: params.deliveryTown,
+            });
+
+      const clampedCustomerName = params.customerName.trim().slice(0, 120);
+      const clampedCustomerEmail = params.customerEmail.trim().slice(0, 200);
+      const clampedCustomerPhone = params.customerPhone.trim().slice(0, 20);
+      const clampedAddressText = params.deliveryAddressText.trim().slice(0, 300);
+      const clampedTown = params.deliveryTown ? params.deliveryTown.trim().slice(0, 80) : '';
+      const clampedRouteZone = breakdown.matchedRouteZoneName
+        ? breakdown.matchedRouteZoneName.slice(0, 120)
+        : '';
+      const clampedStationName = stationName.slice(0, 160);
+      const clampedLogisticsName = resolvedLogisticsName.slice(0, 160);
+
+      tx.set(orderRef, {
+        orderNumber,
+        customerId: user.uid,
+        customerName: clampedCustomerName,
+        customerEmail: clampedCustomerEmail,
+        customerPhone: clampedCustomerPhone,
+        deliveryAddressText: clampedAddressText,
+        deliveryCounty: params.deliveryCounty,
+        ...(clampedTown ? { deliveryTown: clampedTown } : {}),
+        ...(clampedRouteZone ? { matchedRouteZoneName: clampedRouteZone } : {}),
+        deliveryMethod: resolvedLegacyMethod,
+        ...(stationId ? { pickupPointId: stationId, pickupPointName: clampedStationName } : {}),
+        ...(resolvedLogisticsId
+          ? {
+              logisticsCompanyId: resolvedLogisticsId,
+              ...(clampedLogisticsName ? { logisticsCompanyName: clampedLogisticsName } : {}),
+            }
+          : {}),
+        couponCode: params.coupon?.code || '',
+        subtotalKES: breakdown.subtotalKES,
+        discountKES: breakdown.discountKES,
+        deliveryFeeKES: breakdown.deliveryFeeKES,
+        totalKES: breakdown.totalKES,
+        paymentId: payRef.id,
+        paymentMethod: params.paymentMethod,
+        paymentStatus: initialPaymentStatus,
+        paymentRef: params.paymentMethod === 'mpesa_paybill' ? (params.paybillRef || '').trim().toUpperCase().slice(0, 120) : '',
+        quoteId: (params.quoteId || '').slice(0, 120),
+        status: 'pending',
+        isDemoTransaction: hasDemoOnly,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      // Deduplicate stock deduction and inventory ledger write per unique productId
+      for (const [productId, agg] of orderedQtyByProductId.entries()) {
+        const liveInfo = liveSnaps.get(productId);
+        if (liveInfo) {
+          const nextStock = liveInfo.stock - agg.qty;
+          tx.update(doc(db, 'products', productId), {
+            stock: nextStock,
+            salesCount: liveInfo.salesCount + agg.qty,
+            updatedAt: serverTimestamp(),
+          });
+          tx.set(doc(collection(db, 'inventory')), {
+            productId,
+            productName: agg.name.slice(0, 180),
+            sellerId: agg.sellerId,
+            changeQty: -agg.qty,
+            previousStock: liveInfo.stock,
+            newStock: nextStock,
+            reason: 'sale',
+            referenceId: orderRef.id,
+            actorId: user.uid,
+            createdAt: serverTimestamp(),
+          });
+        }
+      }
+
+      for (const group of breakdown.sellerGroups) {
+        const subRef = doc(collection(db, 'suborders'));
+        const commRef = doc(db, 'commissions', subRef.id);
+        const preAlloc = preAllocationBySeller.get(group.sellerId);
+        const trackingCode =
+          preAlloc?.trackingNumber || `ADB-${orderNumber.slice(-5)}-${group.sellerId.slice(0, 4).toUpperCase()}`;
+        const subLogisticsId = resolvedLogisticsId || preAlloc?.companyId || '';
+        const subLogisticsName = (resolvedLogisticsName || preAlloc?.companyName || '').slice(0, 160);
+        const matchedStore = stores.find((st) => st.id === group.sellerId || st.ownerId === group.sellerId);
+        const combinedStaffUids = Array.from(
+          new Set([
+            ...(Array.isArray(matchedStore?.staffUids) ? matchedStore.staffUids : []),
+            ...(Array.isArray(params.logisticsStaffUids) ? params.logisticsStaffUids : []),
+            ...(Array.isArray(params.pickupStation?.staffUids) ? params.pickupStation.staffUids : []),
+            ...(Array.isArray(params.pickupPoint?.staffUids) ? params.pickupPoint.staffUids : []),
+          ])
+        )
+          .filter((uid): uid is string => typeof uid === 'string' && uid.trim().length > 0)
+          .slice(0, 25);
+
+        tx.set(subRef, {
+          orderId: orderRef.id,
+          orderNumber,
+          sellerId: group.sellerId,
+          storeId: group.sellerId,
+          sellerName: group.sellerName.slice(0, 120),
+          customerId: user.uid,
+          customerName: clampedCustomerName,
+          customerPhone: clampedCustomerPhone,
+          deliveryAddressText: clampedAddressText,
+          deliveryCounty: params.deliveryCounty,
+          ...(clampedTown ? { deliveryTown: clampedTown } : {}),
+          ...(clampedRouteZone ? { matchedRouteZoneName: clampedRouteZone } : {}),
+          deliveryMethod: resolvedLegacyMethod,
+          ...(stationId ? { pickupPointId: stationId, pickupPointName: clampedStationName } : {}),
+          ...(subLogisticsId
+            ? {
+                logisticsCompanyId: subLogisticsId,
+                ...(subLogisticsName ? { logisticsCompanyName: subLogisticsName } : {}),
+              }
+            : {}),
+          items: group.items.map((it) => ({
+            productId: it.productId,
+            name: it.name,
+            slug: it.slug,
+            sku: it.sku,
+            image: it.image,
+            priceKES: it.priceKES,
+            quantity: it.quantity,
+            selectedVariation: it.selectedVariation,
+            ...(it.handlingTags && it.handlingTags.length > 0 ? { handlingTags: it.handlingTags } : {}),
+          })),
+          subtotalKES: group.subtotalKES,
+          discountKES: group.discountKES,
+          commissionRate: group.commissionRate,
+          commissionKES: group.commissionKES,
+          sellerEarningKES: group.sellerEarningKES,
+          deliveryFeeKES: group.deliveryFeeKES,
+          deliveryId: subRef.id,
+          fulfilmentMethod: resolvedFulfilmentMethod,
+          trackingCode,
+          ...(combinedStaffUids.length > 0 ? { staffUids: combinedStaffUids } : {}),
+          status: 'Pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        createdSubs.push({
+          suborderId: subRef.id,
+          trackingNumber: trackingCode,
+          assignedCompanyId: subLogisticsId,
+          assignedCompanyName: subLogisticsName,
+          group,
+          originCounty: 'Nairobi',
+          originTown: matchedStore?.location || 'Nairobi CBD',
+          originAddress: matchedStore?.location || `${group.sellerName} Storefront`,
+        });
+
+        tx.set(commRef, {
+          orderId: orderRef.id,
+          suborderId: subRef.id,
+          sellerId: group.sellerId,
+          ratePercent: group.commissionRate,
+          grossSalesKES: group.subtotalKES,
+          netSalesKES: group.netSalesKES,
+          commissionAmountKES: group.commissionKES,
+          sellerEarningKES: group.sellerEarningKES,
+          settlementDay: settings.settlementDay || 'Monday',
+          ...(Array.isArray(matchedStore?.staffUids) && matchedStore.staffUids.length > 0
+            ? { staffUids: matchedStore.staffUids.slice(0, 25) }
+            : {}),
+          status: 'held',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      tx.set(payRef, {
+        orderId: orderRef.id,
+        userId: user.uid,
+        method: params.paymentMethod,
+        amountKES: breakdown.totalKES,
+        reference:
+          params.paymentMethod === 'mpesa_paybill'
+            ? (params.paybillRef || '').trim().toUpperCase().slice(0, 120)
+            : orderNumber,
+        phoneMasked: maskPhone(params.customerPhone),
+        gatewayVerified: false,
+        status: initialPaymentStatus,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(doc(collection(db, 'transactions')), {
+        orderId: orderRef.id,
+        paymentId: payRef.id,
+        userId: user.uid,
+        type: 'payment',
+        grossAmountKES: breakdown.subtotalKES,
+        discountKES: breakdown.discountKES,
+        deliveryFeeKES: breakdown.deliveryFeeKES,
+        netAmountKES: breakdown.totalKES,
+        currency: 'KES',
+        status: 'pending',
+        reference: orderNumber,
+        createdAt: serverTimestamp(),
+      });
+
+      // Keep <= 4 seller groups in the same transaction to stay well within Firestore's 20-document rule read cap
+      const atomicShipments = canCommitShipmentsAtomically
+        ? writeShipmentsIntoTransaction(tx, buildShipmentInputs(createdSubs))
+        : null;
+
+      return { breakdown, createdSubs, atomicShipments };
+    });
+  } catch (txErr) {
+    const code = (txErr as { code?: string })?.code;
+    const rawMsg = txErr instanceof Error ? txErr.message : String(txErr);
+    if (code === 'permission-denied' || /insufficient permissions/i.test(rawMsg)) {
+      throw new Error(
+        'We could not complete your order right now. Please sign in again and retry.'
+      );
+    }
+    throw txErr;
+  }
+
+  // Fallback for large 5+ seller carts (keeps per-seller batches separate from the 20-doc rule cap)
+  const createdShipments =
+    computed.atomicShipments ??
+    (await createShipmentsForOrder(buildShipmentInputs(computed.createdSubs)));
 
   const postTasks: Promise<unknown>[] = [
     addDoc(collection(db, 'users', user.uid, 'notifications'), {
@@ -665,7 +768,7 @@ export async function placeMultivendorOrderTransaction(params: {
     postTasks.push(
       addDoc(collection(db, 'users', user.uid, 'addresses'), {
         userId: user.uid,
-        label: `${params.saveNewAddress.town} Address`,
+        label: (params.saveNewAddress.label || `${params.saveNewAddress.town} Address`).trim().slice(0, 60),
         recipientName: params.customerName.trim(),
         phone: params.customerPhone.trim(),
         county: params.deliveryCounty,
@@ -764,7 +867,7 @@ export async function updateSuborderAndDeliveryStatus(params: {
     actorRole !== 'admin'
   ) {
     throw new Error(
-      'Payment-Before-Fulfilment Lock: Order payment must be verified before updating fulfilment.'
+      'Payment Pending: Order payment must be verified before updating fulfilment.'
     );
   }
 
@@ -897,7 +1000,7 @@ export async function assignDeliveryPersonToSuborder(params: {
   const { suborder, actorRole } = params;
   const shipment = await getShipmentById(suborder.id).catch(() => null);
   if (shipment && (!shipment.paymentVerified || !shipment.releasedForFulfilment)) {
-    throw new Error('Payment-Before-Fulfilment Lock: Payment must verify before assigning courier.');
+    throw new Error('Payment Pending: Payment must be verified before assigning a courier.');
   }
   const cleanDriverName = params.driverName.trim().slice(0, 120);
   if (cleanDriverName.length < 2) {

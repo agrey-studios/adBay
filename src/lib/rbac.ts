@@ -3,11 +3,28 @@ import type { AdminRecord, RoleDefinition, UserProfile } from '../types/marketpl
 export type SystemRole =
   | 'super_admin'
   | 'admin'
-  | 'seller'
-  | 'customer'
+  | 'finance_manager'
+  | 'marketplace_manager'
+  | 'order_manager'
+  | 'logistics_manager'
+  | 'customer_support'
+  | 'content_manager'
+  | 'compliance_manager'
   | 'support_staff'
+  | 'seller'
   | 'courier'
-  | 'logistics';
+  | 'logistics'
+  | 'customer';
+
+export type RoleCategory = 'platform_admin' | 'seller' | 'logistics' | 'customer' | 'custom';
+
+export interface ActiveRoleOption {
+  id: string;
+  label: string;
+  category: RoleCategory;
+  route: string;
+  description: string;
+}
 
 export type AdminModuleKey =
   | 'overview'
@@ -55,11 +72,32 @@ export interface AdminModuleMeta {
 
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = 'oumameshack@yahoo.com';
 
+export const ADMIN_TIER_ROLE_IDS: readonly string[] = [
+  'super_admin',
+  'admin',
+  'finance_manager',
+  'marketplace_manager',
+  'order_manager',
+  'logistics_manager',
+  'customer_support',
+  'content_manager',
+  'compliance_manager',
+  'support_staff',
+];
+
+export const SYSTEM_PROTECTED_ROLE_IDS: readonly string[] = [
+  ...ADMIN_TIER_ROLE_IDS,
+  'seller',
+  'courier',
+  'logistics',
+  'customer',
+];
+
 export const ADMIN_MODULE_CATALOG: AdminModuleMeta[] = [
   { key: 'overview', label: 'Overview', description: 'Platform KPIs, GMV, and quick stats', actions: ['view'] },
   { key: 'users', label: 'Users', description: 'View, create, edit, suspend, and assign roles', actions: ['view', 'create', 'edit', 'delete', 'manage'] },
   { key: 'roles', label: 'Roles & Permissions', description: 'Manage RBAC roles and permission matrices', actions: ['view', 'create', 'edit', 'delete', 'manage'] },
-  { key: 'sellers', label: 'Sellers', description: 'Review KYC, approve, reject, and suspend sellers', actions: ['view', 'edit', 'approve', 'delete'] },
+  { key: 'sellers', label: 'Vendors / Sellers', description: 'Review KYC, approve, reject, and suspend vendors', actions: ['view', 'edit', 'approve', 'delete'] },
   { key: 'stores', label: 'Stores', description: 'Manage storefronts, ownership, and suspension', actions: ['view', 'create', 'edit', 'approve', 'delete'] },
   { key: 'logistics', label: 'Logistics Partners', description: 'Add, approve, verify, and manage registered logistics companies', actions: ['view', 'create', 'edit', 'approve', 'manage'] },
   { key: 'pickups', label: 'Pickup Points & Rates', description: 'Configure official pick up stations and category shipping fees', actions: ['view', 'create', 'edit', 'delete', 'configure'] },
@@ -69,7 +107,7 @@ export const ADMIN_MODULE_CATALOG: AdminModuleMeta[] = [
   { key: 'orders', label: 'Orders', description: 'Inspect suborders, assign couriers/logistics, update status', actions: ['view', 'edit', 'manage'] },
   { key: 'payments', label: 'Payments', description: 'Countercheck M-Pesa & Mastercard/Visa card verification records', actions: ['view', 'manage'] },
   { key: 'commissions', label: 'Commissions', description: '7% marketplace fee ledger and rate overrides', actions: ['view', 'configure', 'export'] },
-  { key: 'payouts', label: 'Payouts', description: 'Approve or reject Monday weekly seller settlements', actions: ['view', 'approve', 'manage'] },
+  { key: 'payouts', label: 'Payouts', description: 'Approve or reject weekly seller settlements', actions: ['view', 'approve', 'manage'] },
   { key: 'refunds', label: 'Refunds', description: 'Process partial/full refunds and dispute holds', actions: ['view', 'approve', 'manage'] },
   { key: 'promotions', label: 'Promotions', description: 'Homepage banners and coupon campaigns', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'cms', label: 'Website CMS', description: 'Edit About, Terms, Privacy, FAQs, announcements', actions: ['view', 'create', 'edit', 'delete'] },
@@ -78,25 +116,49 @@ export const ADMIN_MODULE_CATALOG: AdminModuleMeta[] = [
   { key: 'support', label: 'Support', description: 'Handle customer & seller tickets and moderation', actions: ['view', 'manage'] },
   { key: 'audit', label: 'Activity Log', description: 'Inspect immutable admin & security trails', actions: ['view'] },
   { key: 'database', label: 'Database Management', description: 'Inspect Firestore collections, exports, and permitted records', actions: ['view', 'edit', 'delete', 'export'] },
-  { key: 'settings', label: 'Settings', description: 'Configure 7% rate, delivery fees, settlement schedule', actions: ['view', 'configure'] },
+  { key: 'settings', label: 'Settings', description: 'Configure commission rate, delivery fees, settlement schedule', actions: ['view', 'configure'] },
 ];
 
 export const SYSTEM_ROLE_LABELS: Record<string, string> = {
   super_admin: 'Super Admin',
-  admin: 'Admin',
-  support_staff: 'Support Staff',
-  seller: 'Seller',
-  courier: 'Courier',
+  admin: 'Administrator',
+  finance_manager: 'Finance Manager',
+  marketplace_manager: 'Marketplace Manager',
+  order_manager: 'Order Manager',
+  logistics_manager: 'Logistics Manager',
+  customer_support: 'Customer Support',
+  content_manager: 'Content Manager',
+  compliance_manager: 'Compliance Manager',
+  support_staff: 'Customer Support (Legacy)',
+  seller: 'Vendor / Seller',
+  courier: 'Courier / Rider',
   logistics: 'Logistics Partner',
   customer: 'Customer',
 };
 
+export function getRoleCategory(role: Pick<RoleDefinition, 'id' | 'isAdminTier' | 'isSystem'>): RoleCategory {
+  if (role.isAdminTier || ADMIN_TIER_ROLE_IDS.includes(role.id)) return 'platform_admin';
+  if (role.id === 'seller') return 'seller';
+  if (role.id === 'logistics' || role.id === 'courier') return 'logistics';
+  if (role.id === 'customer') return 'customer';
+  return 'custom';
+}
+
+export const ROLE_CATEGORY_LABELS: Record<RoleCategory, string> = {
+  platform_admin: 'Platform Admin',
+  seller: 'Marketplace Sellers',
+  logistics: 'Logistics & Couriers',
+  customer: 'Customers',
+  custom: 'Custom Roles',
+};
+
 export const DEFAULT_ROLE_DEFINITIONS: RoleDefinition[] = [
+  // A. PLATFORM ADMINISTRATION (9 canonical roles + legacy support_staff alias)
   {
     id: 'super_admin',
     name: 'Super Admin',
     slug: 'super_admin',
-    description: 'Unrestricted platform control including RBAC, system settings, and financial overrides.',
+    description: 'Unrestricted platform control including RBAC, staff escalation, system settings, and financial overrides.',
     isSystem: true,
     isAdminTier: true,
     permissions: ['*:*'],
@@ -105,13 +167,14 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleDefinition[] = [
     id: 'admin',
     name: 'Administrator',
     slug: 'admin',
-    description: 'Full operational marketplace administration excluding Super Admin role management.',
+    description: 'Full operational marketplace administration excluding Super Admin role escalation.',
     isSystem: true,
     isAdminTier: true,
     permissions: [
       'overview:view',
       'users:view',
       'users:edit',
+      'roles:view',
       'sellers:view',
       'sellers:edit',
       'sellers:approve',
@@ -172,9 +235,123 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleDefinition[] = [
     ],
   },
   {
-    id: 'support_staff',
-    name: 'Support Staff',
-    slug: 'support_staff',
+    id: 'finance_manager',
+    name: 'Finance Manager',
+    slug: 'finance_manager',
+    description: 'Manages M-Pesa/card payment verification, commissions, seller settlements, refunds, and financial reports.',
+    isSystem: true,
+    isAdminTier: true,
+    permissions: [
+      'overview:view',
+      'orders:view',
+      'payments:view',
+      'payments:manage',
+      'commissions:view',
+      'commissions:configure',
+      'commissions:export',
+      'payouts:view',
+      'payouts:approve',
+      'payouts:manage',
+      'refunds:view',
+      'refunds:approve',
+      'refunds:manage',
+      'reports:view',
+      'reports:export',
+      'audit:view',
+      'settings:view',
+    ],
+  },
+  {
+    id: 'marketplace_manager',
+    name: 'Marketplace Manager',
+    slug: 'marketplace_manager',
+    description: 'Oversees vendors, storefronts, catalog approvals, category hierarchies, promotions, and marketplace KPIs.',
+    isSystem: true,
+    isAdminTier: true,
+    permissions: [
+      'overview:view',
+      'sellers:view',
+      'sellers:edit',
+      'sellers:approve',
+      'stores:view',
+      'stores:create',
+      'stores:edit',
+      'stores:approve',
+      'products:view',
+      'products:create',
+      'products:edit',
+      'products:approve',
+      'products:delete',
+      'categories:view',
+      'categories:create',
+      'categories:edit',
+      'categories:delete',
+      'subcategories:view',
+      'subcategories:create',
+      'subcategories:edit',
+      'subcategories:delete',
+      'promotions:view',
+      'promotions:create',
+      'promotions:edit',
+      'promotions:delete',
+      'reports:view',
+      'reports:export',
+    ],
+  },
+  {
+    id: 'order_manager',
+    name: 'Order Manager',
+    slug: 'order_manager',
+    description: 'Coordinates customer orders, vendor suborders, fulfilment status updates, refunds, and order escalations.',
+    isSystem: true,
+    isAdminTier: true,
+    permissions: [
+      'overview:view',
+      'orders:view',
+      'orders:edit',
+      'orders:manage',
+      'payments:view',
+      'refunds:view',
+      'refunds:manage',
+      'sellers:view',
+      'stores:view',
+      'logistics:view',
+      'pickups:view',
+      'support:view',
+      'reports:view',
+      'reports:export',
+    ],
+  },
+  {
+    id: 'logistics_manager',
+    name: 'Logistics Manager',
+    slug: 'logistics_manager',
+    description: 'Manages logistics partners, pickup stations, delivery tariffs, shipment allocations, and tracking SLAs.',
+    isSystem: true,
+    isAdminTier: true,
+    permissions: [
+      'overview:view',
+      'logistics:view',
+      'logistics:create',
+      'logistics:edit',
+      'logistics:approve',
+      'logistics:manage',
+      'pickups:view',
+      'pickups:create',
+      'pickups:edit',
+      'pickups:delete',
+      'pickups:configure',
+      'orders:view',
+      'orders:edit',
+      'orders:manage',
+      'reports:view',
+      'reports:export',
+    ],
+  },
+  {
+    id: 'customer_support',
+    name: 'Customer Support',
+    slug: 'customer_support',
     description: 'Customer care, order status assistance, ticket resolution, and dispute triage.',
     isSystem: true,
     isAdminTier: true,
@@ -196,37 +373,118 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleDefinition[] = [
     ],
   },
   {
+    id: 'content_manager',
+    name: 'Content Manager',
+    slug: 'content_manager',
+    description: 'Manages homepage banners, promotions, CMS static pages, FAQs, announcements, and SEO metadata.',
+    isSystem: true,
+    isAdminTier: true,
+    permissions: [
+      'overview:view',
+      'promotions:view',
+      'promotions:create',
+      'promotions:edit',
+      'promotions:delete',
+      'cms:view',
+      'cms:create',
+      'cms:edit',
+      'cms:delete',
+      'seo:view',
+      'seo:configure',
+      'categories:view',
+      'products:view',
+    ],
+  },
+  {
+    id: 'compliance_manager',
+    name: 'Compliance Manager',
+    slug: 'compliance_manager',
+    description: 'Audits KYC documentation, vendor/logistics verification, product compliance, suspensions, and activity logs.',
+    isSystem: true,
+    isAdminTier: true,
+    permissions: [
+      'overview:view',
+      'users:view',
+      'users:edit',
+      'sellers:view',
+      'sellers:edit',
+      'sellers:approve',
+      'stores:view',
+      'stores:edit',
+      'stores:approve',
+      'logistics:view',
+      'logistics:edit',
+      'logistics:approve',
+      'products:view',
+      'products:approve',
+      'support:view',
+      'audit:view',
+      'reports:view',
+      'reports:export',
+    ],
+  },
+  {
+    id: 'support_staff',
+    name: 'Support Staff (Legacy)',
+    slug: 'support_staff',
+    description: 'Legacy alias for Customer Support accounts covering tickets, orders, and dispute triage.',
+    isSystem: true,
+    isAdminTier: true,
+    permissions: [
+      'overview:view',
+      'users:view',
+      'sellers:view',
+      'stores:view',
+      'logistics:view',
+      'pickups:view',
+      'products:view',
+      'orders:view',
+      'orders:edit',
+      'payments:view',
+      'refunds:view',
+      'refunds:manage',
+      'support:view',
+      'support:manage',
+    ],
+  },
+
+  // B. MARKETPLACE SELLERS
+  {
     id: 'seller',
-    name: 'Seller',
+    name: 'Vendor / Seller',
     slug: 'seller',
-    description: 'Manage own store, products, inventory, fulfilment, and seller earnings.',
+    description: 'Manage own store, products, inventory, fulfilment, staff permissions, and earnings.',
+    isSystem: true,
+    isAdminTier: false,
+    permissions: [],
+  },
+
+  // C. LOGISTICS
+  {
+    id: 'logistics',
+    name: 'Logistics Partner',
+    slug: 'logistics',
+    description: 'Manage logistics company, dispatches, hubs, pickup stations, delivery tariffs, and fleet staff.',
     isSystem: true,
     isAdminTier: false,
     permissions: [],
   },
   {
     id: 'courier',
-    name: 'Courier',
+    name: 'Courier / Rider',
     slug: 'courier',
-    description: 'Accept delivery jobs and update shipment statuses.',
+    description: 'Accept assigned delivery jobs, capture proof of delivery, and track rider earnings.',
     isSystem: true,
     isAdminTier: false,
     permissions: [],
   },
-  {
-    id: 'logistics',
-    name: 'Logistics Partner',
-    slug: 'logistics',
-    description: 'Manage category shipping rates, pickup station rates, and assigned deliveries.',
-    isSystem: true,
-    isAdminTier: false,
-    permissions: [],
-  },
+
+  // D. CUSTOMERS
   {
     id: 'customer',
     name: 'Customer',
     slug: 'customer',
-    description: 'Browse products, place orders, track deliveries, and request refunds.',
+    description: 'Browse products, place orders, track deliveries, manage wishlist, and request returns or refunds.',
     isSystem: true,
     isAdminTier: false,
     permissions: [],
@@ -330,7 +588,7 @@ export function isAdminTierAccount(
   if (isSuperAdminUser(userProfile, adminRecord)) return true;
   if (userProfile?.status === 'suspended' || adminRecord?.status === 'suspended') return false;
   const roles = getUserRolesList(userProfile);
-  if (roles.some((r) => ['super_admin', 'admin', 'support_staff'].includes(r))) return true;
+  if (roles.some((r) => ADMIN_TIER_ROLE_IDS.includes(r))) return true;
   const customAdminRoleIds = new Set(roleDefs.filter((r) => r.isAdminTier).map((r) => r.id));
   if (roles.some((r) => customAdminRoleIds.has(r))) return true;
   return Boolean(adminRecord && (adminRecord.permissions?.length ?? 0) > 0);
@@ -347,9 +605,18 @@ export function canActorModifyTarget(params: {
   targetUser: Pick<UserProfile, 'uid' | 'email' | 'role' | 'roles'>;
   nextRoles?: string[];
   nextStatus?: 'active' | 'suspended';
+  nextCustomPermissions?: string[];
   allUsers?: UserProfile[];
 }): { allowed: boolean; reason?: string } {
-  const { actorUid, actorIsSuperAdmin, targetUser, nextRoles, nextStatus, allUsers = [] } = params;
+  const {
+    actorUid,
+    actorIsSuperAdmin,
+    targetUser,
+    nextRoles,
+    nextStatus,
+    nextCustomPermissions,
+    allUsers = [],
+  } = params;
   const targetIsBootstrapped = isProtectedSuperAdminEmail(targetUser.email);
   const targetIsSuper = targetIsBootstrapped || getUserRolesList(targetUser).includes('super_admin');
 
@@ -363,7 +630,6 @@ export function canActorModifyTarget(params: {
     return { allowed: false, reason: 'Only a Super Admin can modify another Super Admin account.' };
   }
 
-  // Prevent removing or suspending the last active Super Admin
   const willLoseSuper =
     targetIsSuper &&
     ((nextRoles && !nextRoles.includes('super_admin')) || nextStatus === 'suspended');
@@ -378,11 +644,95 @@ export function canActorModifyTarget(params: {
     }
   }
 
-  if (!actorIsSuperAdmin && nextRoles) {
-    if (nextRoles.includes('super_admin') || (targetUser.uid === actorUid && nextRoles.includes('admin'))) {
-      return { allowed: false, reason: 'You do not have permission to assign elevated administrative roles.' };
+  if (!actorIsSuperAdmin) {
+    if (nextCustomPermissions && nextCustomPermissions.includes('*:*')) {
+      return { allowed: false, reason: 'Only a Super Admin can grant unrestricted wildcard permissions.' };
+    }
+    if (nextRoles) {
+      if (nextRoles.includes('super_admin')) {
+        return { allowed: false, reason: 'Only a Super Admin can assign the Super Admin role.' };
+      }
+      if (targetUser.uid === actorUid && nextRoles.includes('admin')) {
+        return { allowed: false, reason: 'You cannot promote yourself to Administrator.' };
+      }
     }
   }
 
   return { allowed: true };
+}
+
+export function resolveAvailableRoleOptions(params: {
+  isAuthenticated: boolean;
+  isSuspended: boolean;
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
+  userRoleLabel?: string;
+  hasSellerAccess: boolean;
+  hasLogisticsAccess: boolean;
+  hasCourierAccess: boolean;
+  hasStationAccess: boolean;
+}): ActiveRoleOption[] {
+  if (!params.isAuthenticated || params.isSuspended) return [];
+
+  const options: ActiveRoleOption[] = [
+    {
+      id: 'customer',
+      label: 'Customer Account',
+      category: 'customer',
+      route: '/account',
+      description: 'Orders, wishlist, addresses, tracking & returns',
+    },
+  ];
+
+  if (params.hasSellerAccess) {
+    options.push({
+      id: 'seller',
+      label: 'Vendor Dashboard',
+      category: 'seller',
+      route: '/seller',
+      description: 'Store products, inventory, orders, staff & payouts',
+    });
+  }
+
+  if (params.hasLogisticsAccess) {
+    options.push({
+      id: 'logistics',
+      label: 'Logistics Dashboard',
+      category: 'logistics',
+      route: '/logistics',
+      description: 'Shipments, dispatch, fleet, tracking & rates',
+    });
+  }
+
+  if (params.hasCourierAccess) {
+    options.push({
+      id: 'courier',
+      label: 'Courier Dashboard',
+      category: 'logistics',
+      route: '/courier',
+      description: 'Assigned deliveries, proof of delivery & earnings',
+    });
+  }
+
+  if (params.hasStationAccess) {
+    options.push({
+      id: 'station',
+      label: 'Pickup Station Desk',
+      category: 'logistics',
+      route: '/station',
+      description: 'Parcel receiving, bins & buyer OTP collection',
+    });
+  }
+
+  if (params.isAdmin) {
+    options.push({
+      id: 'admin',
+      label: params.isSuperAdmin ? 'Super Admin Console' : params.userRoleLabel || 'Admin Console',
+      category: 'platform_admin',
+      route: '/admin',
+      description: 'Platform overview, RBAC, finance, vendors & settings',
+    });
+  }
+
+  return options;
 }

@@ -26,6 +26,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  ActiveRoleOption,
   AdminModuleKey,
   BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
   DEFAULT_ROLE_DEFINITIONS,
@@ -35,7 +36,9 @@ import {
   isProtectedSuperAdminEmail,
   isSuperAdminUser,
   PermissionAction,
+  resolveAvailableRoleOptions,
   resolveEffectivePermissions,
+  SYSTEM_ROLE_LABELS,
 } from '../lib/rbac';
 import {
   AdminRecord,
@@ -62,6 +65,7 @@ import type {
   LogisticsBranch,
   LogisticsCompany,
   LogisticsStaff,
+  PartnerApplicationCategory,
   PickupStation,
   PickupStationStaff,
 } from '../types/logistics';
@@ -109,6 +113,10 @@ interface MarketplaceContextValue {
   logisticsMemberships: PortalMembership[];
   hasSellerPortalAccess: boolean;
   hasLogisticsPortalAccess: boolean;
+  hasStationPortalAccess: boolean;
+  availableRoleOptions: ActiveRoleOption[];
+  activeRole: string;
+  setActiveRole: (roleId: string) => void;
   isSuspended: boolean;
   isAdmin: boolean;
   isSuperAdmin: boolean;
@@ -162,6 +170,10 @@ interface MarketplaceContextValue {
   recordProductView: (productId: string) => void;
   recordSearchQuery: (term: string) => void;
   seedCatalogNow: () => Promise<void>;
+  partnerModalOpen: boolean;
+  partnerModalInitialCategory: PartnerApplicationCategory | null;
+  openBecomePartnerModal: (category?: PartnerApplicationCategory | null) => void;
+  closeBecomePartnerModal: () => void;
 }
 
 const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
@@ -186,6 +198,18 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [adminRecord, setAdminRecord] = useState<AdminRecord | null>(null);
   const [sellerProfile, setSellerProfile] = useState<Seller | null>(null);
   const [portalMemberships, setPortalMemberships] = useState<PortalMembership[]>([]);
+  const [partnerModalOpen, setPartnerModalOpen] = useState(false);
+  const [partnerModalInitialCategory, setPartnerModalInitialCategory] =
+    useState<PartnerApplicationCategory | null>(null);
+
+  const openBecomePartnerModal = useCallback((category?: PartnerApplicationCategory | null) => {
+    setPartnerModalInitialCategory(category ?? null);
+    setPartnerModalOpen(true);
+  }, []);
+
+  const closeBecomePartnerModal = useCallback(() => {
+    setPartnerModalOpen(false);
+  }, []);
 
   // Canonical 24-collection logistics state
   const [liveCompanies, setLiveCompanies] = useState<LogisticsCompany[]>([]);
@@ -319,7 +343,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       try {
         const userRef = doc(db, 'users', fbUser.uid);
         const snap = await getDoc(userRef);
-        if (!snap.exists() && fbUser.emailVerified) {
+        if (!snap.exists()) {
           const initialRole = isBootstrapped ? 'super_admin' : 'customer';
           const newUser: UserProfile = {
             uid: fbUser.uid,
@@ -341,7 +365,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         } else if (snap.exists()) {
           const existingData = snap.data() as UserProfile;
           setUserProfile(existingData);
-          if (fbUser.emailVerified && existingData.status !== 'suspended') {
+          if (existingData.status !== 'suspended') {
             updateDoc(userRef, {
               lastLoginAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
@@ -867,14 +891,83 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     [portalMemberships]
   );
 
-  const hasSellerPortalAccess = Boolean(sellerProfile || sellerMemberships.length > 0);
+  const hasSellerPortalAccess = Boolean(!isSuspended && (sellerProfile || sellerMemberships.length > 0));
+
+  const hasStationPortalAccess = Boolean(
+    !isSuspended && pickupStationStaffRecords.some((s) => s.status === 'active')
+  );
 
   const hasLogisticsPortalAccess = Boolean(
-    ownedLogisticsCompany ||
-      logisticsStaffRecords.some((s) => s.status === 'active') ||
-      pickupStationStaffRecords.some((s) => s.status === 'active') ||
-      logisticsMemberships.length > 0 ||
-      isAdmin
+    !isSuspended &&
+      (ownedLogisticsCompany ||
+        logisticsStaffRecords.some((s) => s.status === 'active') ||
+        hasStationPortalAccess ||
+        logisticsMemberships.length > 0 ||
+        isAdmin)
+  );
+
+  const availableRoleOptions = useMemo(
+    () =>
+      resolveAvailableRoleOptions({
+        isAuthenticated: Boolean(user),
+        isSuspended,
+        isAdmin,
+        isSuperAdmin,
+        userRoleLabel: userProfile?.role ? SYSTEM_ROLE_LABELS[userProfile.role] : undefined,
+        hasSellerAccess: hasSellerPortalAccess,
+        hasLogisticsAccess: hasLogisticsPortalAccess,
+        hasCourierAccess: Boolean(!isSuspended && myCourierProfile),
+        hasStationAccess: hasStationPortalAccess || isAdmin,
+      }),
+    [
+      user,
+      isSuspended,
+      isAdmin,
+      isSuperAdmin,
+      userProfile?.role,
+      hasSellerPortalAccess,
+      hasLogisticsPortalAccess,
+      myCourierProfile,
+      hasStationPortalAccess,
+    ]
+  );
+
+  const [activeRole, setActiveRoleState] = useState<string>('customer');
+
+  useEffect(() => {
+    if (!user) {
+      setActiveRoleState('customer');
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(`adbay_active_role_${user.uid}`);
+      if (saved && availableRoleOptions.some((o) => o.id === saved)) {
+        setActiveRoleState(saved);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    if (isAdmin) setActiveRoleState('admin');
+    else if (hasSellerPortalAccess) setActiveRoleState('seller');
+    else if (hasLogisticsPortalAccess) setActiveRoleState('logistics');
+    else if (myCourierProfile) setActiveRoleState('courier');
+    else setActiveRoleState('customer');
+  }, [user, availableRoleOptions, isAdmin, hasSellerPortalAccess, hasLogisticsPortalAccess, myCourierProfile]);
+
+  const setActiveRole = useCallback(
+    (roleId: string) => {
+      if (!availableRoleOptions.some((o) => o.id === roleId)) return;
+      setActiveRoleState(roleId);
+      if (user) {
+        try {
+          localStorage.setItem(`adbay_active_role_${user.uid}`, roleId);
+        } catch {
+          // ignore storage errors
+        }
+      }
+    },
+    [availableRoleOptions, user]
   );
 
   const liveProductIds = useMemo(() => new Set(liveProducts.map((p) => p.id)), [liveProducts]);
@@ -944,7 +1037,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const cmsPages = liveCmsPages.length > 0 ? liveCmsPages : DEMO_CMS_PAGES;
 
   const cart = useMemo(() => {
-    if (!user || !user.emailVerified) return localCart;
+    if (!user) return localCart;
     const merged = [...firestoreCart];
     for (const lc of localCart) {
       if (!merged.some((fc) => fc.id === lc.id)) merged.push(lc);
@@ -953,7 +1046,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }, [user, firestoreCart, localCart]);
 
   const wishlistIds = useMemo(() => {
-    if (!user || !user.emailVerified) return localWishlist;
+    if (!user) return localWishlist;
     return new Set([...firestoreWishlist, ...localWishlist]);
   }, [user, firestoreWishlist, localWishlist]);
 
@@ -979,7 +1072,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }, [localWishlist]);
 
   useEffect(() => {
-    if (!authReady || !user || !user.emailVerified || isSuspended || liveProductIds.size === 0) return;
+    if (!authReady || !user || isSuspended || liveProductIds.size === 0) return;
 
     const cartItemsToSync = localCart.filter((item) => liveProductIds.has(item.productId));
     if (cartItemsToSync.length > 0) {
@@ -1073,7 +1166,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     const varSuffix = selectedVariation ? `_${selectedVariation.replace(/[^a-zA-Z0-9]/g, '')}` : '';
     const cartItemId = `${product.id}${varSuffix}`.slice(0, 120);
 
-    if (user && user.emailVerified && liveProductIds.has(product.id)) {
+    if (user && liveProductIds.has(product.id)) {
       const path = `users/${user.uid}/cart`;
       try {
         const ref = doc(db, path, cartItemId);
@@ -1129,7 +1222,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       return;
     }
     const clamped = Math.min(99, Math.max(1, quantity));
-    if (user && user.emailVerified && firestoreCart.some((c) => c.id === cartItemId)) {
+    if (user && firestoreCart.some((c) => c.id === cartItemId)) {
       const path = `users/${user.uid}/cart/${cartItemId}`;
       try {
         await updateDoc(doc(db, 'users', user.uid, 'cart', cartItemId), {
@@ -1145,7 +1238,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   };
 
   const removeFromCart = async (cartItemId: string) => {
-    if (user && user.emailVerified && firestoreCart.some((c) => c.id === cartItemId)) {
+    if (user && firestoreCart.some((c) => c.id === cartItemId)) {
       const path = `users/${user.uid}/cart/${cartItemId}`;
       try {
         await deleteDoc(doc(db, 'users', user.uid, 'cart', cartItemId));
@@ -1157,7 +1250,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   };
 
   const clearCart = async () => {
-    if (user && user.emailVerified) {
+    if (user && auth.currentUser && auth.currentUser.uid === user.uid) {
       for (const item of firestoreCart) {
         try {
           await deleteDoc(doc(db, 'users', user.uid, 'cart', item.id));
@@ -1175,7 +1268,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       return;
     }
     const exists = wishlistIds.has(productId);
-    if (user && user.emailVerified && liveProductIds.has(productId)) {
+    if (user && liveProductIds.has(productId)) {
       const ref = doc(db, 'users', user.uid, 'wishlist', productId);
       try {
         if (exists) {
@@ -1266,9 +1359,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     const seeded = await seedDemoCatalogToFirestore();
     await seedDefaultLogisticsEngineIfEmpty();
     if (seeded) {
-      showToast('Marketplace catalog & logistics engine populated to Firestore');
+      showToast('Marketplace catalog & logistics defaults loaded');
     } else {
-      showToast('Catalog & logistics defaults synced to Firestore', 'info');
+      showToast('Catalog & logistics defaults synced', 'info');
     }
   };
 
@@ -1289,6 +1382,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         logisticsMemberships,
         hasSellerPortalAccess,
         hasLogisticsPortalAccess,
+        hasStationPortalAccess,
+        availableRoleOptions,
+        activeRole,
+        setActiveRole,
         isSuspended,
         isAdmin,
         isSuperAdmin,
@@ -1342,6 +1439,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         recordProductView,
         recordSearchQuery,
         seedCatalogNow,
+        partnerModalOpen,
+        partnerModalInitialCategory,
+        openBecomePartnerModal,
+        closeBecomePartnerModal,
       }}
     >
       {children}

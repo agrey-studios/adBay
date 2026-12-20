@@ -140,7 +140,7 @@ export function ParcelLabelModal({ shipment, parcel, onClose }: ParcelLabelModal
               <p className="text-[10.5px] text-slate-600 truncate">{shipment.originAddress}</p>
             </div>
             <div className="p-2.5 bg-slate-50 rounded-[6px] border border-slate-200">
-              <p className="text-[10px] font-bold uppercase text-slate-500">To (Destination — Zero-PII)</p>
+              <p className="text-[10px] font-bold uppercase text-slate-500">To (Destination)</p>
               <p className="font-bold text-[#0F172A] mt-0.5">
                 {shipment.pickupStationName ? shipment.pickupStationName : `Customer #${shipment.customerId.slice(-6).toUpperCase()}`}
               </p>

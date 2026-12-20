@@ -347,7 +347,7 @@ export function CartPage() {
               Proceed to Checkout ({formatKES(totalKES)})
             </button>
             <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3] text-center">
-              Delivery fees are set per product or by system admins.
+              Final delivery fees are confirmed at checkout based on your delivery option.
             </p>
           </aside>
         </div>

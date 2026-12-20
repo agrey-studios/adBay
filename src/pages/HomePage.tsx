@@ -7,16 +7,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-  Truck,
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { ProductShelf } from '../components/products/ProductShelf';
 import { ProductCard } from '../components/products/ProductCard';
 import { SeoHead } from '../components/common/SeoHead';
 import { BrandLogo } from '../components/common/BrandLogo';
+import { CategoryIcon } from '../components/common/CategoryIcon';
 import { IMG_HERO_BANNER } from '../data/seedCatalog';
 
 const CATEGORY_TILE_ACCENTS = [
@@ -41,12 +38,77 @@ export function HomePage() {
     recentlyViewedIds,
     siteContent,
     sellerProfile,
+    isAdmin,
+    openBecomePartnerModal,
   } = useMarketplace();
 
   const categoryTrackRef = useRef<HTMLDivElement>(null);
+  const promoTrackRef = useRef<HTMLDivElement>(null);
   const [visibleOffersCount, setVisibleOffersCount] = useState(OFFERS_BATCH_SIZE);
 
-  const mainBanner = promotions[0];
+  const promoSlides = useMemo(() => {
+    const base = promotions.map((p, idx) => ({
+      id: p.id || `promo-${idx}`,
+      title: p.title,
+      subtitle: p.subtitle || siteContent.homepageSubheadline,
+      ctaText: p.ctaText || 'Shop Now',
+      ctaLink: p.ctaLink || '/deals',
+      imageUrl: p.imageUrl || IMG_HERO_BANNER,
+      badge: idx === 0 ? 'Featured Offer' : 'Promotion',
+      accentClass:
+        idx % 3 === 0
+          ? 'from-[#171717]/95 via-[#171717]/75 to-transparent'
+          : idx % 3 === 1
+            ? 'from-[#065F46]/95 via-[#065F46]/75 to-transparent'
+            : 'from-[#1E3A8A]/95 via-[#1E3A8A]/75 to-transparent',
+    }));
+
+    const extras = [
+      {
+        id: 'fallback-deals',
+        title: siteContent.homepageHeadline || "Flash Deals & Price Drops",
+        subtitle: 'Up to 45% off top electronics & appliances',
+        ctaText: "Today's Deals",
+        ctaLink: '/deals',
+        imageUrl: IMG_HERO_BANNER,
+        badge: 'Hot Deals',
+        accentClass: 'from-[#9A3412]/95 via-[#9A3412]/75 to-transparent',
+      },
+      {
+        id: 'fallback-brands',
+        title: 'Official Brand Stores',
+        subtitle: `${brands.length} verified brand stores across Kenya`,
+        ctaText: 'Explore Brands',
+        ctaLink: '/brands',
+        imageUrl: IMG_HERO_BANNER,
+        badge: '100% Authentic',
+        accentClass: 'from-[#4C1D95]/95 via-[#4C1D95]/75 to-transparent',
+      },
+      {
+        id: 'fallback-mpesa',
+        title: 'M-Pesa STK & Fast Delivery',
+        subtitle: 'Secure checkout & tracked nationwide dispatch',
+        ctaText: 'Browse Products',
+        ctaLink: '/shop',
+        imageUrl: IMG_HERO_BANNER,
+        badge: 'Nationwide',
+        accentClass: 'from-[#115E59]/95 via-[#115E59]/75 to-transparent',
+      },
+    ];
+
+    if (base.length >= 3) return base;
+    return [...base, ...extras.slice(0, 4 - base.length)];
+  }, [promotions, siteContent.homepageHeadline, siteContent.homepageSubheadline, brands.length]);
+
+  const scrollPromos = (direction: 'left' | 'right') => {
+    const el = promoTrackRef.current;
+    if (!el) return;
+    const distance = Math.max(240, el.clientWidth * 0.7);
+    el.scrollBy({
+      left: direction === 'left' ? -distance : distance,
+      behavior: 'smooth',
+    });
+  };
 
   const recommended = useMemo(() => {
     const featured = products.filter((p) => p.isFeatured);
@@ -149,103 +211,84 @@ export function HomePage() {
         </section>
       )}
 
-      {/* Promotional Hero Banner */}
-      <section className="grid grid-cols-1 xl:grid-cols-12 gap-2.5">
-        <div className="xl:col-span-8 relative overflow-hidden rounded-[8px] bg-[#181818] border border-slate-200 dark:border-white/10 min-h-[205px] sm:min-h-[245px] flex items-center shadow-sm dark:shadow-none">
-          <img
-            src={mainBanner?.imageUrl || IMG_HERO_BANNER}
-            alt={mainBanner?.title || 'adBay Marketplace'}
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-45"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#000000] via-[#000000]/80 to-transparent" />
-          <div className="relative z-10 p-4 sm:p-6 max-w-xl space-y-2">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#1DB954]">
-              <Flame className="w-3.5 h-3.5 text-[#F59E0B]" />
-              <span>Trusted Retail Multivendor Marketplace</span>
-            </span>
-            <h1 className="text-[20px] sm:text-[28px] font-extrabold text-white leading-[1.15] tracking-tight">
-              {mainBanner?.title || siteContent.homepageHeadline}
-            </h1>
-            <p className="text-[12.5px] sm:text-[13px] text-white/80 leading-snug">
-              {mainBanner?.subtitle || siteContent.homepageSubheadline}
-            </p>
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <Link
-                to={mainBanner?.ctaLink || '/deals'}
-                className="px-4 sm:px-5 py-2 bg-[#1DB954] hover:bg-[#1ed760] text-black font-extrabold text-[12.5px] rounded-full inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <span>{mainBanner?.ctaText || 'Shop Today’s Deals'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-              {!sellerProfile && (
-                <Link
-                  to="/sell"
-                  className="px-4 py-2 bg-white/15 hover:bg-white/25 text-white font-bold text-[12.5px] rounded-full border border-white/20 backdrop-blur-xs transition-colors whitespace-nowrap"
-                >
-                  Sell on adBay
-                </Link>
-              )}
-            </div>
+      {/* Scrollable Promotion Banner Carousel (3 cols desktop, 2 cols mobile) */}
+      <section className="space-y-2 relative">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="sr-only">Promotions</h2>
+          <div className="hidden sm:flex items-center gap-1 ml-auto">
+            <button
+              type="button"
+              onClick={() => scrollPromos('left')}
+              aria-label="Scroll promotions left"
+              className="w-7 h-7 rounded-full bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-300 dark:border-white/15 text-slate-800 dark:text-white flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollPromos('right')}
+              aria-label="Scroll promotions right"
+              className="w-7 h-7 rounded-full bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-300 dark:border-white/15 text-slate-800 dark:text-white flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
-        {/* Right Highlight Quick-Action Cards */}
-        <div className="xl:col-span-4 grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-2 items-stretch">
-          <Link
-            to="/deals"
-            className="h-full bg-white hover:bg-slate-50 dark:bg-[#181818] dark:hover:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 flex items-center gap-3 transition-colors shadow-xs dark:shadow-none"
-          >
-            <div className="w-9 h-9 rounded-[7px] bg-[#EA580C]/15 dark:bg-[#EA580C]/20 text-[#EA580C] dark:text-[#F59E0B] flex items-center justify-center shrink-0">
-              <Flame className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[13px] font-bold text-slate-900 dark:text-white truncate">
-                Flash Deals &amp; Price Drops
-              </p>
-              <p className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3] truncate">
-                Up to 45% off top electronics
-              </p>
-            </div>
-          </Link>
-
-          <Link
-            to="/brands"
-            className="h-full bg-white hover:bg-slate-50 dark:bg-[#181818] dark:hover:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 flex items-center gap-3 transition-colors shadow-xs dark:shadow-none"
-          >
-            <div className="w-9 h-9 rounded-[7px] bg-purple-500/15 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
-              <BadgeCheck className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[13px] font-bold text-slate-900 dark:text-white truncate">
-                Official Brands
-              </p>
-              <p className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3] truncate">
-                {brands.length} verified brand stores
-              </p>
-            </div>
-          </Link>
-
-          <div className="h-full bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 flex items-center gap-3 shadow-xs dark:shadow-none">
-            <div className="w-9 h-9 rounded-[7px] bg-emerald-500/15 flex items-center justify-center shrink-0">
-              <Smartphone className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[13px] font-bold text-slate-900 dark:text-white truncate">
-                M-Pesa STK &amp; Nationwide Delivery
-              </p>
-              <p className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3] truncate">
-                Instant checkout &amp; tracked dispatch
-              </p>
-            </div>
-          </div>
+        <div
+          ref={promoTrackRef}
+          className="flex gap-2 sm:gap-2.5 overflow-x-auto category-scrollbar scroll-smooth pb-2 snap-x snap-mandatory"
+        >
+          {promoSlides.map((slide) => (
+            <Link
+              key={slide.id}
+              to={slide.ctaLink}
+              className="group relative overflow-hidden rounded-[8px] bg-[#181818] border border-slate-300/80 dark:border-white/10 w-[calc(50%-4px)] lg:w-[calc(33.333%-7px)] min-h-[155px] sm:min-h-[195px] shrink-0 snap-start flex flex-col justify-end shadow-xs hover:shadow-md transition-shadow"
+            >
+              <img
+                src={slide.imageUrl}
+                alt={slide.title}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover opacity-70 group-hover:scale-[1.03] transition-transform duration-300"
+              />
+              <div className={`absolute inset-0 bg-gradient-to-t ${slide.accentClass}`} />
+              <div className="relative z-10 p-3 sm:p-4 space-y-1.5">
+                <span className="inline-flex items-center gap-1 text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wider text-[#9DFC03]">
+                  <Flame className="w-3 h-3 text-[#F59E0B]" />
+                  <span>{slide.badge}</span>
+                </span>
+                <h3 className="text-[13px] sm:text-[16px] font-extrabold text-white leading-tight line-clamp-2">
+                  {slide.title}
+                </h3>
+                <p className="hidden sm:block text-[11.5px] text-white/85 line-clamp-1">
+                  {slide.subtitle}
+                </p>
+                <span className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 bg-[#9DFC03] group-hover:bg-[#8de600] text-[#171717] font-extrabold text-[11px] rounded-full transition-colors mt-1">
+                  <span>{slide.ctaText}</span>
+                  <ArrowRight className="w-3 h-3" />
+                </span>
+              </div>
+            </Link>
+          ))}
         </div>
+
+        {!sellerProfile && !isAdmin && (
+          <div className="hidden sm:flex items-center justify-end">
+            <button
+              type="button"
+              onClick={() => openBecomePartnerModal('seller')}
+              className="text-[11.5px] font-semibold text-[#15803D] dark:text-[#9DFC03] hover:underline cursor-pointer"
+            >
+              Want to grow with adBay? Become Partner →
+            </button>
+          </div>
+        )}
       </section>
 
-      {/* Shop by Category Carousel (Compact Card Height) */}
+      {/* Shop by Category Carousel (Compact Card Height + Coloured Top Heading) */}
       <section className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[15px] sm:text-[18px] font-extrabold text-slate-900 dark:text-white tracking-tight">
+        <div className="rounded-[8px] bg-[#0F766E] px-3 sm:px-3.5 py-2 flex items-center justify-between gap-2">
+          <h2 className="text-[14px] sm:text-[16px] font-extrabold text-white tracking-tight">
             Shop by Category
           </h2>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -254,22 +297,22 @@ export function HomePage() {
                 type="button"
                 onClick={() => scrollCategories('left')}
                 aria-label="Scroll categories left"
-                className="w-7 h-7 rounded-full bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-white flex items-center justify-center transition-colors"
+                className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => scrollCategories('right')}
                 aria-label="Scroll categories right"
-                className="w-7 h-7 rounded-full bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-white flex items-center justify-center transition-colors"
+                className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
             <Link
               to="/categories"
-              className="text-[12px] font-bold text-slate-600 hover:text-slate-900 dark:text-[#B3B3B3] dark:hover:text-white hover:underline whitespace-nowrap shrink-0 ml-1"
+              className="text-[11.5px] font-bold text-[#9DFC03] hover:text-white hover:underline whitespace-nowrap shrink-0 ml-1"
             >
               Show all
             </Link>
@@ -278,7 +321,7 @@ export function HomePage() {
 
         <div
           ref={categoryTrackRef}
-          className="flex gap-2 overflow-x-auto no-scrollbar scroll-smooth pb-0.5 snap-x snap-mandatory"
+          className="flex gap-2 overflow-x-auto category-scrollbar scroll-smooth pb-2 snap-x snap-mandatory"
         >
           {topCategories.map((cat, idx) => {
             const thumb = cat.imageUrl || categoryImageMap.get(cat.id);
@@ -295,12 +338,19 @@ export function HomePage() {
                 <span className="text-[10px] text-white/85 z-10 tabular-nums">
                   {cat.subcategories?.length || 0} subcategories
                 </span>
-                {thumb && (
+                {thumb ? (
                   <img
                     src={thumb}
                     alt={cat.name}
                     referrerPolicy="no-referrer"
                     className="absolute -right-1.5 -bottom-1.5 w-10 h-10 object-contain rounded-[6px] bg-black/25 p-1 rotate-12 group-hover:rotate-6 transition-transform"
+                  />
+                ) : (
+                  <CategoryIcon
+                    category={cat}
+                    className="absolute -right-1.5 -bottom-1.5 w-10 h-10 bg-black/25 text-white rotate-12 group-hover:rotate-6 transition-transform"
+                    iconClassName="w-5 h-5"
+                    rounded="md"
                   />
                 )}
               </Link>
@@ -309,35 +359,40 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Horizontal Product Shelves */}
+      {/* Horizontal Product Shelves (Coloured Top Headings) */}
       <ProductShelf
         title="Recommended for You"
         seeAllLink="/shop"
         products={recommended}
+        headerColorClass="bg-[#171717] text-white"
       />
 
       <ProductShelf
         title="Today's Best Deals"
         seeAllLink="/deals"
         products={todaysDeals}
+        headerColorClass="bg-[#C2410C] text-white"
       />
 
       <ProductShelf
         title="Trending Products"
         seeAllLink="/shop?sort=popular"
         products={trending}
+        headerColorClass="bg-[#3730A3] text-white"
       />
 
       <ProductShelf
         title="Best Sellers"
         seeAllLink="/shop?sort=popular"
         products={bestSellers}
+        headerColorClass="bg-[#15803D] text-white"
       />
 
       <ProductShelf
         title="New Arrivals"
         seeAllLink="/shop?sort=newest"
         products={newArrivals}
+        headerColorClass="bg-[#6D28D9] text-white"
       />
 
       {recentlyViewed.length > 0 && (
@@ -345,19 +400,20 @@ export function HomePage() {
           title="Recently Viewed"
           seeAllLink="/shop"
           products={recentlyViewed}
+          headerColorClass="bg-[#334155] text-white"
           compact
         />
       )}
 
       {/* More Offers — All Marketplace Products with Load More */}
       <section className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[15px] sm:text-[18px] font-extrabold text-slate-900 dark:text-white tracking-tight">
+        <div className="rounded-[8px] bg-[#1F2937] px-3 sm:px-3.5 py-2 flex items-center justify-between gap-2">
+          <h2 className="text-[14px] sm:text-[16px] font-extrabold text-white tracking-tight">
             More Offers
           </h2>
           <Link
             to="/shop"
-            className="text-[12px] font-bold text-slate-600 hover:text-slate-900 dark:text-[#B3B3B3] dark:hover:text-white hover:underline whitespace-nowrap shrink-0"
+            className="text-[11.5px] font-bold text-[#9DFC03] hover:text-white hover:underline whitespace-nowrap shrink-0"
           >
             Show all
           </Link>
@@ -365,7 +421,7 @@ export function HomePage() {
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-2.5 items-stretch">
           {visibleOffers.map((product) => (
-            <ProductCard key={product.id} product={product} />
+            <ProductCard key={product.id} product={product} accentColor="#1F2937" />
           ))}
         </div>
 
@@ -380,37 +436,6 @@ export function HomePage() {
             </button>
           </div>
         )}
-      </section>
-
-      {/* Marketplace Value Pillars */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1 items-stretch">
-        <div className="h-full bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 flex items-start gap-2.5 shadow-xs dark:shadow-none">
-          <Truck className="w-4 h-4 text-[#15803D] dark:text-[#1DB954] shrink-0 mt-0.5" />
-          <div>
-            <h3 className="text-[13px] font-bold text-slate-900 dark:text-white">Nationwide Delivery</h3>
-            <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mt-0.5">
-              Track parcel handoffs from Nairobi, Mombasa, Kisumu &amp; Eldoret hubs right to your door.
-            </p>
-          </div>
-        </div>
-        <div className="h-full bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 flex items-start gap-2.5 shadow-xs dark:shadow-none">
-          <ShieldCheck className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
-          <div>
-            <h3 className="text-[13px] font-bold text-slate-900 dark:text-white">Transparent 7% Seller Fee</h3>
-            <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mt-0.5">
-              Sellers keep 93% of product sales with automated weekly Monday M-Pesa &amp; bank payouts.
-            </p>
-          </div>
-        </div>
-        <div className="h-full bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 flex items-start gap-2.5 shadow-xs dark:shadow-none">
-          <Sparkles className="w-4 h-4 text-amber-500 dark:text-[#F59E0B] shrink-0 mt-0.5" />
-          <div>
-            <h3 className="text-[13px] font-bold text-slate-900 dark:text-white">Consolidated Multi-Seller Cart</h3>
-            <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mt-0.5">
-              Buy from multiple independent stores in one seamless M-Pesa STK Push payment.
-            </p>
-          </div>
-        </div>
       </section>
     </div>
   );

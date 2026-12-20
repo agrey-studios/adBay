@@ -27,6 +27,7 @@ import {
 } from '../../lib/firebase';
 import {
   ADMIN_MODULE_CATALOG,
+  ADMIN_TIER_ROLE_IDS,
   canActorAssignRole,
   canActorModifyTarget,
   DEFAULT_ROLE_DEFINITIONS,
@@ -219,7 +220,7 @@ export function WpUsersPage({
   ) => {
     const adminTierRoleIds = new Set(
       allRoleDefs
-        .filter((r) => r.isAdminTier || ['super_admin', 'admin', 'support_staff'].includes(r.id))
+        .filter((r) => r.isAdminTier || ADMIN_TIER_ROLE_IDS.includes(r.id))
         .map((r) => r.id)
     );
     const hasAdminTier = assignedRoles.some((r) => adminTierRoleIds.has(r)) || isProtectedSuperAdminEmail(email);
@@ -512,6 +513,7 @@ export function WpUsersPage({
       {subTab === 'roles' && canViewRoles ? (
         <RolesPermissionsTab
           roles={roles}
+          users={users}
           actorUid={actorUid}
           actorIsSuperAdmin={actorIsSuperAdmin}
           canCreate={canCreateRoles}
@@ -674,7 +676,7 @@ export function WpUsersPage({
       <WpDetailModal
         open={showCreateModal}
         title="Add New User Account"
-        subtitle="Create a verified Firebase Auth + Firestore user record with RBAC roles."
+        subtitle="Create a new user account with assigned portal roles and permissions."
         onClose={() => setShowCreateModal(false)}
       >
         <form onSubmit={handleCreateUser} className="space-y-3">
@@ -3540,7 +3542,7 @@ export function WpOrdersPage({
                         <div>
                           <div className="font-semibold text-[#1D2327] dark:text-white">{sub.sellerName}</div>
                           <div className="text-[11.5px] text-[#646970] dark:text-[#A0A5AA]">
-                            {sub.items.length} item(s) · Products {formatKES(sub.subtotalKES)} · 7% Fee {formatKES(sub.commissionKES)} · Delivery {formatKES(sub.deliveryFeeKES)}
+                            {sub.items.length} item(s) · Products {formatKES(sub.subtotalKES)} · {sub.commissionRate}% Fee {formatKES(sub.commissionKES)} · Delivery {formatKES(sub.deliveryFeeKES)}
                           </div>
                         </div>
                         <div className="flex items-center gap-3">

@@ -23,7 +23,7 @@ export const DEFAULT_SITE_CONTENT: SiteContentConfig = {
   homepageSubheadline: 'Discover verified sellers, fast nationwide courier delivery, and secure M-Pesa checkout.',
   contactEmail: 'contact@adbay.co.ke',
   contactPhone: '+254 700 123 456',
-  seoDefaultTitle: 'adBay — Buy & Sell Online | B2C Multivendor Marketplace',
+  seoDefaultTitle: 'adBay — Buy & Sell Online | Online Shopping Marketplace',
   seoDefaultDescription: 'Shop electronics, phones, fashion, home appliances, beauty, and groceries from verified sellers on adBay with M-Pesa STK Push and nationwide delivery.',
   seoKeywords: 'adBay, online shopping, M-Pesa marketplace, electronics, multivendor ecommerce',
 };
@@ -36,7 +36,7 @@ export const DEMO_CMS_PAGES: CmsPage[] = [
     published: true,
     metaTitle: 'About adBay | Buy & Sell Online',
     metaDescription: 'Learn how adBay connects shoppers with verified retail sellers and trusted nationwide couriers.',
-    content: 'adBay (www.adbay.co.ke) is a B2C multivendor online marketplace empowering independent merchants across Nairobi, Mombasa, Kisumu, Nakuru, and Eldoret to sell directly to everyday shoppers. Every seller is verified and settles transparently on a 7% marketplace commission schedule with weekly Monday payouts.',
+    content: 'adBay (www.adbay.co.ke) is an online marketplace connecting independent merchants across Nairobi, Mombasa, Kisumu, Nakuru, and Eldoret directly with everyday shoppers. Every seller is verified before listing on adBay, and every order is backed by buyer protection and tracked nationwide delivery.',
   },
   {
     id: 'contact-us',
@@ -63,7 +63,7 @@ export const DEMO_CMS_PAGES: CmsPage[] = [
     published: true,
     metaTitle: 'Terms & Conditions | adBay',
     metaDescription: 'Marketplace terms for buyers, independent sellers, and courier partners on adBay.',
-    content: 'All purchases on adBay are retail B2C transactions priced in Shillings (KES). Sellers agree to a standard 7% marketplace commission on eligible product sales (delivery charges excluded) with weekly Monday settlements after order delivery confirmation.',
+    content: 'All purchases on adBay are retail transactions priced in Shillings (KES). Sellers participate under the applicable marketplace seller terms and fee schedule provided during seller onboarding and inside the Seller Portal, with payouts processed for eligible delivered orders.',
   },
   {
     id: 'return-policy',
@@ -81,7 +81,7 @@ export const DEMO_CMS_PAGES: CmsPage[] = [
     published: true,
     metaTitle: 'FAQs | adBay',
     metaDescription: 'Answers to common questions about M-Pesa payments, multi-seller carts, and selling on adBay.',
-    content: 'How does multivendor checkout work? You can add products from multiple verified sellers into one shared cart and pay once via M-Pesa STK Push, Paybill, or Card. How do sellers get paid? Delivered orders become eligible for weekly Monday settlements minus the 7% marketplace commission.',
+    content: 'How does multi-seller checkout work? You can add products from multiple verified sellers into one shared cart and pay once via M-Pesa STK Push, Paybill, or Card. How do I start selling on adBay? Visit the Sell on adBay page to submit your store application and view seller onboarding and payout terms.',
   },
 ];
 

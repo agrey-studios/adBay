@@ -15,7 +15,7 @@ import {
   Truck,
   Upload,
 } from 'lucide-react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { db, uploadMarketplaceFile } from '../lib/firebase';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useConfirmAction } from '../context/ConfirmActionContext';
@@ -74,7 +74,7 @@ const COURIER_NAV: Array<{
 
 export function CourierDashboardPage() {
   const navigate = useNavigate();
-  const { user, userProfile, myCourierProfile, isAdmin, logout, showToast } = useMarketplace();
+  const { user, userProfile, myCourierProfile, isAdmin, openBecomePartnerModal, logout, showToast } = useMarketplace();
   const { confirmAction } = useConfirmAction();
   const [tab, setTab] = useState<CourierTab>('overview');
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -290,17 +290,41 @@ export function CourierDashboardPage() {
     }
   };
 
+  if (!myCourierProfile && !isAdmin) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12">
+        <SeoHead title="Become a Courier | adBay" description="Apply as a courier partner across Kenya on adBay." />
+        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 text-center space-y-4">
+          <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#9dfc03] mx-auto" />
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+            Courier Partner Applications
+          </h1>
+          <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
+            Only adBay administrators register courier accounts directly. Submit your application through the guided Become Partner form.
+          </p>
+          <button
+            type="button"
+            onClick={() => openBecomePartnerModal('courier')}
+            className="inline-flex items-center justify-center px-5 py-2.5 bg-[#9dfc03] hover:bg-[#8de600] text-[#171717] text-[13px] font-bold rounded-full cursor-pointer"
+          >
+            Become Partner
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!myCourierProfile) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-8 space-y-4">
-        <SeoHead title="Become an Independent Courier | adBay" description="Apply as an independent boda boda, van, or rider courier across Kenya on adBay." />
+        <SeoHead title="Register Courier (Admin) | adBay" description="Register an independent boda boda, van, or rider courier across Kenya on adBay." />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-5 space-y-4">
           <div>
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">
-              Apply as an Independent Courier
+              Register Independent Courier (Admin)
             </h1>
             <p className="text-[12.5px] text-slate-500 dark:text-[#B3B3B3]">
-              Couriers must be verified and approved by adBay Admin before receiving delivery assignments.
+              Only administrators can register courier accounts directly.
             </p>
           </div>
           <form onSubmit={handleSubmitApplication} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
@@ -523,7 +547,7 @@ export function CourierDashboardPage() {
 
   return (
     <WpPortalShell
-      portalTitle="adBay Courier"
+      portalTitle="Courier Dashboard"
       portalBadgeText="CR"
       navItems={COURIER_NAV.map((n) => ({
         ...n,
@@ -534,6 +558,19 @@ export function CourierDashboardPage() {
       userDisplayName={myCourierProfile.fullName}
       userEmail={user.email || ''}
       roleLabel={myCourierProfile.online ? 'Courier · ONLINE' : 'Courier · OFFLINE'}
+      dashboardKey="courier"
+      dashboardEntityId={myCourierProfile.id}
+      userAvatarUrl={myCourierProfile.photoUrl}
+      onAvatarUpdated={async (url) => {
+        try {
+          await updateDoc(doc(db, 'couriers', myCourierProfile.id), {
+            photoUrl: url,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          showToast('Courier photo saved for this browser.', 'info');
+        }
+      }}
       onLogout={async () => {
         await logout();
         navigate('/');
@@ -544,10 +581,10 @@ export function CourierDashboardPage() {
             type="button"
             disabled={togglingOnline || !isCourierApproved}
             onClick={handleToggleOnline}
-            className={`px-3 h-8 rounded-[4px] font-bold text-[12px] disabled:opacity-50 ${
+            className={`px-3 h-9 rounded-[8px] font-bold text-[12px] disabled:opacity-50 transition-colors cursor-pointer ${
               myCourierProfile.online
-                ? 'bg-[#EAEBEC] hover:bg-[#DCDCDE] text-[#1D2327] dark:bg-[#26292C] dark:text-white'
-                : 'bg-[#1DB954] hover:bg-[#19a64b] text-[#051B0C]'
+                ? 'border border-[#171717]/60 bg-[#F3F5F2] hover:bg-[#E7EBE5] text-[#171717] dark:border-white/25 dark:bg-[#222222] dark:text-white'
+                : 'bg-[#9DFC03] hover:bg-[#8de600] text-[#171717]'
             }`}
           >
             {togglingOnline
@@ -559,7 +596,7 @@ export function CourierDashboardPage() {
           <button
             type="button"
             onClick={() => setScannerOpen(true)}
-            className="px-3 h-8 rounded-[4px] border border-[#C3C4C7] dark:border-white/15 bg-[#F6F7F7] dark:bg-[#26292C] text-[#1D2327] dark:text-white font-semibold text-[12px] inline-flex items-center gap-1.5"
+            className="px-3 h-9 rounded-[8px] border border-[#171717]/70 dark:border-white/25 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white font-semibold text-[12px] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <QrCode className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
             <span className="hidden sm:inline">Scan Parcel</span>

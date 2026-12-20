@@ -647,12 +647,157 @@ export function buildShipmentRoutePlan(params: {
   ];
 }
 
+export const SHIPMENT_STATUS_LABELS: Record<ShipmentLifecycleStatus, string> = {
+  awaiting_payment: 'Awaiting Payment',
+  pending_seller_prep: 'Pending Seller Prep',
+  ready_for_dispatch: 'Ready for Dispatch',
+  assigned: 'Courier Assigned',
+  picked_up: 'Picked Up',
+  at_origin_hub: 'At Origin Hub',
+  in_transit: 'In Transit',
+  intercounty_transfer: 'Intercounty Transfer',
+  at_destination_hub: 'At Destination Hub',
+  out_for_delivery: 'Out for Delivery',
+  at_pickup_station: 'At Pickup Station',
+  ready_for_collection: 'Ready for Collection',
+  delivered: 'Delivered',
+  collected: 'Collected',
+  failed_delivery: 'Failed Delivery',
+  returned: 'Returned to Seller',
+  expired: 'Collection Expired',
+  damaged: 'Damaged',
+  lost: 'Lost',
+  exception: 'Exception Hold',
+  cancelled: 'Cancelled',
+};
+
+export const SHIPMENT_ALLOWED_TRANSITIONS: Record<
+  ShipmentLifecycleStatus,
+  ShipmentLifecycleStatus[]
+> = {
+  awaiting_payment: ['pending_seller_prep', 'cancelled'],
+  pending_seller_prep: ['ready_for_dispatch', 'assigned', 'cancelled', 'exception'],
+  ready_for_dispatch: ['assigned', 'picked_up', 'cancelled', 'exception'],
+  assigned: ['picked_up', 'ready_for_dispatch', 'cancelled', 'exception'],
+  picked_up: [
+    'at_origin_hub',
+    'in_transit',
+    'out_for_delivery',
+    'at_pickup_station',
+    'exception',
+    'damaged',
+    'lost',
+  ],
+  at_origin_hub: [
+    'in_transit',
+    'intercounty_transfer',
+    'at_destination_hub',
+    'out_for_delivery',
+    'at_pickup_station',
+    'exception',
+    'damaged',
+    'lost',
+  ],
+  in_transit: [
+    'intercounty_transfer',
+    'at_destination_hub',
+    'out_for_delivery',
+    'at_pickup_station',
+    'exception',
+    'damaged',
+    'lost',
+  ],
+  intercounty_transfer: [
+    'at_destination_hub',
+    'in_transit',
+    'at_pickup_station',
+    'out_for_delivery',
+    'exception',
+    'damaged',
+    'lost',
+  ],
+  at_destination_hub: [
+    'out_for_delivery',
+    'at_pickup_station',
+    'ready_for_collection',
+    'exception',
+    'damaged',
+    'lost',
+  ],
+  out_for_delivery: [
+    'delivered',
+    'failed_delivery',
+    'at_pickup_station',
+    'exception',
+    'damaged',
+    'lost',
+  ],
+  at_pickup_station: [
+    'ready_for_collection',
+    'expired',
+    'returned',
+    'exception',
+    'damaged',
+    'lost',
+  ],
+  ready_for_collection: [
+    'collected',
+    'expired',
+    'returned',
+    'exception',
+    'damaged',
+    'lost',
+  ],
+  failed_delivery: [
+    'out_for_delivery',
+    'at_destination_hub',
+    'at_pickup_station',
+    'returned',
+    'exception',
+  ],
+  expired: ['ready_for_collection', 'returned', 'exception'],
+  damaged: ['returned', 'exception', 'cancelled'],
+  exception: [
+    'ready_for_dispatch',
+    'assigned',
+    'in_transit',
+    'at_destination_hub',
+    'out_for_delivery',
+    'at_pickup_station',
+    'ready_for_collection',
+    'returned',
+    'damaged',
+    'lost',
+    'cancelled',
+  ],
+  delivered: [],
+  collected: [],
+  returned: [],
+  lost: [],
+  cancelled: [],
+};
+
+export function getAllowedNextShipmentStatuses(
+  currentStatus: ShipmentLifecycleStatus,
+  deliveryMethodCode?: DeliveryMethodCode
+): ShipmentLifecycleStatus[] {
+  const base = SHIPMENT_ALLOWED_TRANSITIONS[currentStatus] || [];
+  if (deliveryMethodCode === 'pickup_station') {
+    return base.filter((st) => st !== 'delivered' && st !== 'out_for_delivery');
+  }
+  if (deliveryMethodCode) {
+    return base.filter((st) => st !== 'collected' && st !== 'ready_for_collection');
+  }
+  return base;
+}
+
 export function canTransitionShipmentStatus(params: {
   currentStatus: ShipmentLifecycleStatus;
   nextStatus: ShipmentLifecycleStatus;
   paymentVerified: boolean;
   releasedForFulfilment: boolean;
   isAdmin?: boolean;
+  hasAssignedCourier?: boolean;
 }): { allowed: boolean; reason?: string } {
   if (params.currentStatus === params.nextStatus) {
     return { allowed: true };
@@ -673,13 +818,63 @@ export function canTransitionShipmentStatus(params: {
       reason: 'Payment-Before-Fulfilment Lock: Shipment cannot move to fulfilment until payment is verified.',
     };
   }
-  if (['cancelled', 'collected'].includes(params.currentStatus) && !params.isAdmin) {
+  if (['cancelled', 'collected', 'delivered', 'returned', 'lost'].includes(params.currentStatus) && !params.isAdmin) {
     return {
       allowed: false,
       reason: `Shipment in terminal state "${params.currentStatus}" cannot transition to "${params.nextStatus}".`,
     };
   }
+  if (params.isAdmin) {
+    return { allowed: true };
+  }
+  if (params.hasAssignedCourier === false && params.nextStatus === 'picked_up') {
+    return {
+      allowed: false,
+      reason: 'Courier must be assigned before marking shipment as picked up.',
+    };
+  }
+  const allowedTargets = SHIPMENT_ALLOWED_TRANSITIONS[params.currentStatus] || [];
+  if (!allowedTargets.includes(params.nextStatus)) {
+    return {
+      allowed: false,
+      reason: `Invalid status transition: "${SHIPMENT_STATUS_LABELS[params.currentStatus] || params.currentStatus}" cannot jump directly to "${SHIPMENT_STATUS_LABELS[params.nextStatus] || params.nextStatus}".`,
+    };
+  }
   return { allowed: true };
+}
+
+export function computeMasterOrderStatusFromShipments(
+  shipments: Array<{ status: ShipmentLifecycleStatus }>
+): 'Pending' | 'Processing' | 'Partially Shipped' | 'Shipped' | 'Completed' | 'Cancelled' | 'Returned' {
+  if (!shipments || shipments.length === 0) return 'Pending';
+  const statuses = shipments.map((s) => s.status);
+  const allCompleted = statuses.every((st) => st === 'delivered' || st === 'collected');
+  if (allCompleted) return 'Completed';
+  const allCancelled = statuses.every((st) => st === 'cancelled');
+  if (allCancelled) return 'Cancelled';
+  const allReturned = statuses.every((st) => st === 'returned');
+  if (allReturned) return 'Returned';
+
+  const shippedStates = new Set<ShipmentLifecycleStatus>([
+    'picked_up',
+    'at_origin_hub',
+    'in_transit',
+    'intercounty_transfer',
+    'at_destination_hub',
+    'out_for_delivery',
+    'at_pickup_station',
+    'ready_for_collection',
+    'delivered',
+    'collected',
+  ]);
+  const shippedCount = statuses.filter((st) => shippedStates.has(st)).length;
+  const activeCount = statuses.filter((st) => st !== 'cancelled').length;
+  if (shippedCount > 0 && shippedCount === activeCount) return 'Shipped';
+  if (shippedCount > 0) return 'Partially Shipped';
+  if (statuses.some((st) => st === 'pending_seller_prep' || st === 'ready_for_dispatch' || st === 'assigned')) {
+    return 'Processing';
+  }
+  return 'Pending';
 }
 
 export interface FinancialSplitLine {

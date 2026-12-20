@@ -8,10 +8,14 @@ import {
   limit,
   orderBy,
   query,
+  type DocumentData,
+  type DocumentReference,
   serverTimestamp,
   setDoc,
+  type Transaction,
   updateDoc,
   where,
+  type WithFieldValue,
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -51,6 +55,8 @@ import type {
   OrchestrationMode,
   Parcel,
   ParcelCustodyEvent,
+  PartnerApplication,
+  PartnerApplicationCategory,
   PartnerOrgType,
   PartnerStatus,
   PickupStation,
@@ -222,7 +228,7 @@ export async function registerPartnerApplication(
   } else {
     entityId = `stn_${nowId}`;
     collectionName = 'pickup_stations';
-    const feeKES = Math.max(50, Math.round(input.stationFeeKES || 130));
+    const feeKES = Math.max(0, Math.round(Number(input.stationFeeKES) || 0));
     batch.set(doc(db, 'pickup_stations', entityId), {
       companyId: null,
       companyName: input.companyName.trim().slice(0, 140),
@@ -238,7 +244,7 @@ export async function registerPartnerApplication(
       lng: typeof input.lng === 'number' && Number.isFinite(input.lng) ? input.lng : 0,
       operatingHours: (input.operatingHours || 'Mon–Sat 8:00 AM – 6:30 PM').slice(0, 120),
       feeKES,
-      handlingFeeKES: Math.round(feeKES * 0.25),
+      handlingFeeKES: 0,
       capacityParcels: Math.max(20, Number(input.capacityParcelsPerDay) || 200),
       activeParcelsCount: 0,
       storageRacksCount: Math.max(1, Number(input.storageRacksCount) || 8),
@@ -703,28 +709,32 @@ export interface CreateShipmentOrderGroupInput {
   preGeneratedTrackingNumber?: string;
 }
 
-export async function createShipmentsForOrder(
-  groups: CreateShipmentOrderGroupInput[]
-): Promise<Array<{ shipmentId: string; trackingNumber: string; assignedCompanyId: string; assignedCompanyName: string }>> {
-  const results: Array<{
-    shipmentId: string;
-    trackingNumber: string;
-    assignedCompanyId: string;
-    assignedCompanyName: string;
-  }> = [];
+type CreatedShipmentSummary = {
+  shipmentId: string;
+  trackingNumber: string;
+  assignedCompanyId: string;
+  assignedCompanyName: string;
+};
 
-  for (const input of groups) {
-    const companies: LogisticsCompany[] =
-      input.availableCompanies && input.availableCompanies.length > 0
-        ? input.availableCompanies
-        : [
-            {
-              ...(DEFAULT_ADBAY_COMPANY as unknown as LogisticsCompany),
-              deliveryCapabilities: [...DEFAULT_ADBAY_COMPANY.deliveryCapabilities],
-              serviceCounties: [...KENYA_COUNTIES],
-              serviceTowns: ['All Towns'],
-            },
-          ];
+type FirestoreSetWriter = {
+  set(documentRef: DocumentReference<DocumentData>, data: WithFieldValue<DocumentData>): unknown;
+};
+
+function writeShipmentGroupToWriter(
+  writer: FirestoreSetWriter,
+  input: CreateShipmentOrderGroupInput
+): CreatedShipmentSummary {
+  const companies: LogisticsCompany[] =
+    input.availableCompanies && input.availableCompanies.length > 0
+      ? input.availableCompanies
+      : [
+          {
+            ...(DEFAULT_ADBAY_COMPANY as unknown as LogisticsCompany),
+            deliveryCapabilities: [...DEFAULT_ADBAY_COMPANY.deliveryCapabilities],
+            serviceCounties: [...KENYA_COUNTIES],
+            serviceTowns: ['All Towns'],
+          },
+        ];
 
     const hasFragile = input.items.some((i) => i.handlingTags?.includes('fragile'));
     const allocation = scoreAndSelectLogisticsCompany({
@@ -807,7 +817,7 @@ export async function createShipmentsForOrder(
       .slice(0, 25);
 
     const nowMs = Date.now();
-    const batch = writeBatch(db);
+    const batch = writer;
 
     // Zero-PII strict: NO customerName, customerPhone, customerEmail on operational shipment docs
     const shipmentDoc: Omit<Shipment, 'id'> = {
@@ -967,15 +977,35 @@ export async function createShipmentsForOrder(
       createdAt: serverTimestamp(),
     });
 
-    await batch.commit();
-    results.push({
-      shipmentId: shipmentRef.id,
-      trackingNumber,
-      assignedCompanyId: allocation.selectedCompany.id,
-      assignedCompanyName: allocation.selectedCompany.companyName,
-    });
-  }
+  return {
+    shipmentId: shipmentRef.id,
+    trackingNumber,
+    assignedCompanyId: allocation.selectedCompany.id,
+    assignedCompanyName: allocation.selectedCompany.companyName,
+  };
+}
 
+export function writeShipmentsIntoTransaction(
+  tx: Transaction,
+  groups: CreateShipmentOrderGroupInput[]
+): CreatedShipmentSummary[] {
+  return groups.map((input) => writeShipmentGroupToWriter(tx, input));
+}
+
+export async function createShipmentsForOrder(
+  groups: CreateShipmentOrderGroupInput[],
+  options?: { tx?: Transaction }
+): Promise<CreatedShipmentSummary[]> {
+  if (options?.tx) {
+    return writeShipmentsIntoTransaction(options.tx, groups);
+  }
+  const results: CreatedShipmentSummary[] = [];
+  for (const input of groups) {
+    const batch = writeBatch(db);
+    const summary = writeShipmentGroupToWriter(batch, input);
+    await batch.commit();
+    results.push(summary);
+  }
   return results;
 }
 
@@ -1095,7 +1125,7 @@ export async function markShipmentPacked(params: {
     sellerId: params.shipment.sellerId,
     companyId: params.shipment.assignedCompanyId,
     eventType: 'parcel_packed',
-    description: `Seller (${params.actorName}) packed parcel with Code-128 & QR label, ready for courier collection.`,
+    description: `Seller (${params.actorName}) packed parcel with barcode & QR label, ready for courier collection.`,
     locationLabel: `${params.shipment.originTown}, ${params.shipment.originCounty}`,
     county: params.shipment.originCounty,
     actorUid: params.actorUid,
@@ -1123,7 +1153,7 @@ export async function assignShipmentToCourierOrCompany(params: {
   assignedByName: string;
 }): Promise<string> {
   if (!params.shipment.paymentVerified || !params.shipment.releasedForFulfilment) {
-    throw new Error('Payment-Before-Fulfilment Lock: Verify order payment before dispatching couriers.');
+    throw new Error('Payment Pending: Verify order payment before dispatching couriers.');
   }
 
   const assignmentRef = doc(collection(db, 'shipment_assignments'));
@@ -1374,7 +1404,7 @@ export async function recordShipmentCustodyTransfer(params: {
   stationCountDelta?: number;
 }): Promise<void> {
   if (!params.shipment.paymentVerified || !params.shipment.releasedForFulfilment) {
-    throw new Error('Payment-Before-Fulfilment Lock: Cannot scan custody until payment is verified.');
+    throw new Error('Payment Pending: Cannot scan custody until payment is verified.');
   }
 
   const parcelCode = generateParcelCode(params.shipment.trackingNumber, 1);
@@ -1746,7 +1776,7 @@ export async function verifyDeliveryOtp(params: {
   verifierRole: string;
 }): Promise<{ verifiedAtMs: number }> {
   if (!params.shipment.paymentVerified || !params.shipment.releasedForFulfilment) {
-    throw new Error('Payment-Before-Fulfilment Lock: Cannot verify delivery until payment is confirmed.');
+    throw new Error('Payment Pending: Cannot verify delivery until payment is confirmed.');
   }
 
   const idToken = await params.user.getIdToken();
@@ -2079,3 +2109,279 @@ export async function getShipmentDossierData(shipmentId: string): Promise<{
     exceptions: mapSnap<DeliveryException>(excS),
   };
 }
+
+// ---------------------------------------------------------------------------
+// 11. Admin-Gated Partner Applications (Non-admins apply; Admins register)
+// ---------------------------------------------------------------------------
+export async function submitPartnerApplication(params: {
+  applicantUid: string;
+  applicantEmail: string;
+  applicantName: string;
+  category: PartnerApplicationCategory;
+  orgType: PartnerApplication['orgType'];
+  businessName: string;
+  phone: string;
+  county: string;
+  town: string;
+  address: string;
+  description: string;
+  registrationNumber?: string;
+  taxPin?: string;
+  licenseNumber?: string;
+  vehicleType?: VehicleKind;
+  vehiclePlate?: string;
+  nationalIdLast4?: string;
+  payoutMethod?: 'mpesa' | 'bank';
+  payoutAccountMasked?: string;
+  capacityParcelsPerDay?: number;
+  serviceCounties?: string[];
+  serviceTowns?: string[];
+  stationFeeKES?: number;
+  storageRacksCount?: number;
+  documentUrls?: string[];
+}): Promise<{ applicationId: string }> {
+  const ref = doc(collection(db, 'partner_applications'));
+  const cleanStr = (v?: string, max = 180) => (v || '').trim().slice(0, max);
+
+  await setDoc(ref, {
+    applicantUid: params.applicantUid,
+    applicantEmail: cleanStr(params.applicantEmail, 200),
+    applicantName: cleanStr(params.applicantName, 120) || 'Applicant',
+    category: params.category,
+    orgType: params.orgType,
+    businessName: cleanStr(params.businessName, 160),
+    phone: cleanStr(params.phone, 24),
+    county: cleanStr(params.county, 60),
+    town: cleanStr(params.town, 80),
+    address: cleanStr(params.address, 260),
+    description: cleanStr(params.description, 1000),
+    ...(params.registrationNumber ? { registrationNumber: cleanStr(params.registrationNumber, 80) } : {}),
+    ...(params.taxPin ? { taxPin: cleanStr(params.taxPin, 40) } : {}),
+    ...(params.licenseNumber ? { licenseNumber: cleanStr(params.licenseNumber, 80) } : {}),
+    ...(params.vehicleType ? { vehicleType: params.vehicleType } : {}),
+    ...(params.vehiclePlate ? { vehiclePlate: cleanStr(params.vehiclePlate, 24).toUpperCase() } : {}),
+    ...(params.nationalIdLast4 ? { nationalIdLast4: cleanStr(params.nationalIdLast4, 8) } : {}),
+    ...(params.payoutMethod ? { payoutMethod: params.payoutMethod } : {}),
+    ...(params.payoutAccountMasked ? { payoutAccountMasked: cleanStr(params.payoutAccountMasked, 60) } : {}),
+    ...(typeof params.capacityParcelsPerDay === 'number'
+      ? { capacityParcelsPerDay: Math.max(1, Math.min(100000, Math.round(params.capacityParcelsPerDay))) }
+      : {}),
+    ...(params.serviceCounties?.length ? { serviceCounties: params.serviceCounties.slice(0, 47) } : {}),
+    ...(params.serviceTowns?.length ? { serviceTowns: params.serviceTowns.slice(0, 60) } : {}),
+    ...(typeof params.stationFeeKES === 'number'
+      ? { stationFeeKES: Math.max(0, Math.min(50000, Math.round(params.stationFeeKES))) }
+      : {}),
+    ...(typeof params.storageRacksCount === 'number'
+      ? { storageRacksCount: Math.max(1, Math.min(5000, Math.round(params.storageRacksCount))) }
+      : {}),
+    documentUrls: (params.documentUrls || []).slice(0, 12),
+    status: 'pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Best-effort admin notification aligned with isValidAdminNotification
+  try {
+    const label =
+      params.category === 'seller'
+        ? 'Seller'
+        : params.category === 'courier'
+          ? 'Courier'
+          : 'Logistics Partner';
+    await setDoc(doc(collection(db, 'adminNotifications')), {
+      actorId: params.applicantUid,
+      actorName: cleanStr(params.applicantName || params.businessName, 120) || 'Applicant',
+      entityType: params.category === 'seller' ? 'seller' : params.category === 'courier' ? 'courier' : 'logistics',
+      entityId: ref.id,
+      title: `New ${label} Application`.slice(0, 140),
+      body: `${cleanStr(params.businessName, 120)} (${cleanStr(params.county, 60)}) submitted a partner application for admin registration.`.slice(0, 500),
+      link: '/admin?tab=partner_applications',
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal if notification write fails
+  }
+
+  return { applicationId: ref.id };
+}
+
+function toSafeSlug(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64) || 'partner';
+}
+
+export async function approveAndRegisterPartnerApplication(params: {
+  app: PartnerApplication;
+  adminUid: string;
+  adminNotes?: string;
+}): Promise<{ entityId: string }> {
+  const { app, adminUid, adminNotes } = params;
+  const batch = writeBatch(db);
+  let entityId = app.applicantUid;
+
+  if (app.category === 'seller') {
+    const accountType =
+      app.orgType === 'seller_brand'
+        ? 'brand'
+        : app.orgType === 'seller_company'
+          ? 'company'
+          : 'seller';
+    const slug = `${toSafeSlug(app.businessName)}-${app.applicantUid.slice(0, 4)}`;
+    const safeDesc = (app.description || '').trim().length >= 5
+      ? app.description.trim().slice(0, 1000)
+      : `Verified seller in ${app.county}`;
+    const safePhone = (app.phone || '').trim().slice(0, 20);
+    const safeIdRef = (app.registrationNumber || app.nationalIdLast4 || 'Verified by Admin').trim().slice(0, 120);
+    const safePayoutMask = (app.payoutAccountMasked || 'Pending setup').trim().length >= 4
+      ? (app.payoutAccountMasked || 'Pending setup').trim().slice(0, 80)
+      : 'Pending setup';
+    const safeLocation = `${app.town}, ${app.county}`.slice(0, 120);
+    const safeStoreName = app.businessName.trim().slice(0, 120);
+    batch.set(doc(db, 'sellers', app.applicantUid), {
+      ownerId: app.applicantUid,
+      accountType,
+      fullName: (app.applicantName || safeStoreName).trim().slice(0, 120),
+      storeName: safeStoreName,
+      slug,
+      email: app.applicantEmail.trim().slice(0, 200),
+      phone: safePhone,
+      description: safeDesc,
+      location: safeLocation,
+      idDocumentRef: safeIdRef.length >= 3 ? safeIdRef : 'Verified by Admin',
+      documentUrls: (app.documentUrls || []).slice(0, 12),
+      photoUrls: [],
+      documentReviewStatus: (app.documentUrls || []).length > 0 ? 'approved' : 'none',
+      verificationStatus: 'verified',
+      payoutMethod: app.payoutMethod || 'mpesa',
+      payoutAccountMasked: safePayoutMask,
+      agreedPolicy: true,
+      status: 'approved',
+      verified: true,
+      isOfficial: accountType === 'brand',
+      staffUids: [app.applicantUid],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'stores', app.applicantUid), {
+      ownerId: app.applicantUid,
+      accountType,
+      storeName: safeStoreName,
+      slug,
+      description: safeDesc,
+      location: safeLocation,
+      verified: true,
+      isOfficial: accountType === 'brand',
+      ratingAvg: 4.8,
+      status: 'approved',
+      staffUids: [app.applicantUid],
+      updatedAt: serverTimestamp(),
+    });
+  } else if (app.category === 'courier') {
+    entityId = app.applicantUid;
+    batch.set(doc(db, 'couriers', app.applicantUid), {
+      userId: app.applicantUid,
+      fullName: app.applicantName || app.businessName,
+      phone: app.phone,
+      vehicleType: app.vehicleType || 'boda',
+      vehiclePlate: app.vehiclePlate || 'PENDING',
+      county: app.county,
+      town: app.town,
+      licenseNumber: app.licenseNumber || '',
+      nationalIdLast4: app.nationalIdLast4 || '',
+      online: false,
+      verified: true,
+      status: 'approved',
+      completedDeliveries: 0,
+      ratingAvg: 5,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } else if (app.orgType === 'pickup_station_operator') {
+    const stationRef = doc(collection(db, 'pickup_stations'));
+    entityId = stationRef.id;
+    const stationCode = `ST-${app.county.slice(0, 3).toUpperCase()}-${stationRef.id.slice(0, 4).toUpperCase()}`;
+    batch.set(stationRef, {
+      ownerUid: app.applicantUid,
+      companyId: DEFAULT_ADBAY_COMPANY.id,
+      stationCode,
+      name: app.businessName,
+      county: app.county,
+      town: app.town,
+      address: app.address || `${app.town}, ${app.county}`,
+      phone: app.phone,
+      feeKES: Math.max(0, Math.round(app.stationFeeKES || 0)),
+      handlingFeeKES: 0,
+      capacityParcels: Math.max(10, (app.storageRacksCount || 10) * 10),
+      activeParcelsCount: 0,
+      active: true,
+      status: 'approved',
+      staffUids: [app.applicantUid],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    const compRef = doc(collection(db, 'logistics_companies'));
+    entityId = compRef.id;
+    batch.set(compRef, {
+      ownerUid: app.applicantUid,
+      companyType: app.orgType === 'courier_company' ? 'courier_company' : 'logistics_company',
+      companyName: app.businessName,
+      slug: `${toSafeSlug(app.businessName)}-${compRef.id.slice(0, 4)}`,
+      registrationNumber: app.registrationNumber || '',
+      taxPin: app.taxPin || '',
+      businessAddress: app.address || `${app.town}, ${app.county}`,
+      county: app.county,
+      town: app.town,
+      contactName: app.applicantName,
+      phone: app.phone,
+      description: app.description || `Approved logistics partner in ${app.county}`,
+      capacityParcelsPerDay: app.capacityParcelsPerDay || 100,
+      serviceCounties: app.serviceCounties?.length ? app.serviceCounties : [app.county],
+      serviceTowns: app.serviceTowns?.length ? app.serviceTowns : [app.town],
+      deliveryCapabilities:
+        app.orgType === 'courier_company'
+          ? ['home_delivery', 'office_delivery', 'pickup_station', 'seller_direct']
+          : ['home_delivery', 'office_delivery', 'pickup_station', 'intercounty_hub'],
+      settlementMethod: app.payoutMethod || 'mpesa',
+      settlementAccountMasked: app.payoutAccountMasked || 'Pending verification',
+      documentUrls: app.documentUrls || [],
+      verified: true,
+      isOfficial: false,
+      status: 'approved',
+      ratingAvg: 5,
+      onTimeRate: 100,
+      staffUids: [app.applicantUid],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.update(doc(db, 'partner_applications', app.id), {
+    status: 'approved',
+    reviewedByUid: adminUid,
+    registeredEntityId: entityId,
+    ...(adminNotes ? { adminNotes: adminNotes.trim().slice(0, 500) } : {}),
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit();
+  return { entityId };
+}
+
+export async function rejectPartnerApplication(params: {
+  applicationId: string;
+  adminUid: string;
+  adminNotes?: string;
+}): Promise<void> {
+  await updateDoc(doc(db, 'partner_applications', params.applicationId), {
+    status: 'rejected',
+    reviewedByUid: params.adminUid,
+    ...(params.adminNotes ? { adminNotes: params.adminNotes.trim().slice(0, 500) } : {}),
+    updatedAt: serverTimestamp(),
+  });
+}
+

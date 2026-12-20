@@ -46,8 +46,8 @@ export const LOGISTICS_PORTAL_PERMISSION_LABELS: Record<LogisticsPortalPermissio
 export const SELLER_PORTAL_ROLES: PortalRoleMeta<SellerPortalRole, SellerPortalPermission>[] = [
   {
     id: 'owner',
-    label: 'Store Owner',
-    description: 'Full access across catalog, orders, finances, payouts, store settings, and staff.',
+    label: 'Vendor Owner',
+    description: 'Full access across catalog, orders, finances, payouts, store settings, and staff permissions.',
     permissions: [
       'seller:overview',
       'seller:products',
@@ -85,8 +85,41 @@ export const SELLER_PORTAL_ROLES: PortalRoleMeta<SellerPortalRole, SellerPortalP
     ],
   },
   {
+    id: 'product_manager',
+    label: 'Product Manager',
+    description: 'Creates and edits product listings, pricing, images, categories, and stock inventory.',
+    permissions: [
+      'seller:overview',
+      'seller:products',
+      'seller:inventory',
+      'seller:promotions',
+    ],
+  },
+  {
+    id: 'order_manager',
+    label: 'Order Manager',
+    description: 'Processes customer orders, updates fulfilment progress, handles messages, and resolves order issues.',
+    permissions: [
+      'seller:overview',
+      'seller:orders',
+      'seller:messages',
+      'seller:reviews',
+      'seller:support',
+    ],
+  },
+  {
+    id: 'finance_viewer',
+    label: 'Finance Viewer',
+    description: 'Read-only visibility into store sales, commissions, orders, and settlement statements (cannot request payouts).',
+    permissions: [
+      'seller:overview',
+      'seller:orders',
+      'seller:earnings',
+    ],
+  },
+  {
     id: 'inventory_catalog',
-    label: 'Inventory & Catalog',
+    label: 'Inventory & Catalog (Legacy)',
     description: 'Creates/edits product listings, manages stock restocks, and runs coupon promos.',
     permissions: [
       'seller:overview',
@@ -97,7 +130,7 @@ export const SELLER_PORTAL_ROLES: PortalRoleMeta<SellerPortalRole, SellerPortalP
   },
   {
     id: 'order_fulfillment',
-    label: 'Order & Fulfilment',
+    label: 'Order & Fulfilment (Legacy)',
     description: 'Processes customer orders, updates shipping progress, and answers buyer inquiries.',
     permissions: [
       'seller:overview',

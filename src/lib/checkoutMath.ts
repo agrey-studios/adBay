@@ -287,7 +287,7 @@ export function getLogisticsCarrierRatePreview(params: {
     )
   );
   const explicitStationFee =
-    params.pickupPoint && typeof params.pickupPoint.feeKES === 'number' && params.pickupPoint.feeKES >= 0
+    params.pickupPoint && typeof params.pickupPoint.feeKES === 'number' && params.pickupPoint.feeKES > 0
       ? params.pickupPoint.feeKES
       : undefined;
   const pickupFeeKES = Math.max(
@@ -432,9 +432,9 @@ export function computeMultivendorBreakdown(params: {
         settings.standardDeliveryFeeKES);
 
     const effectiveStationFee =
-      pickupStation && typeof pickupStation.feeKES === 'number'
+      pickupStation && typeof pickupStation.feeKES === 'number' && pickupStation.feeKES > 0
         ? pickupStation.feeKES
-        : pickupPoint && typeof pickupPoint.feeKES === 'number' && pickupPoint.feeKES >= 0
+        : pickupPoint && typeof pickupPoint.feeKES === 'number' && pickupPoint.feeKES > 0
           ? pickupPoint.feeKES
           : undefined;
 

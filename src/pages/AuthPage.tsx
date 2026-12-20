@@ -29,7 +29,7 @@ export function AuthPage() {
           <h1 className="text-lg font-bold text-slate-900 dark:text-white">Signed in as {user.displayName || user.email}</h1>
           {!user.emailVerified && (
             <div className="bg-amber-50 dark:bg-[#F59E0B]/10 border border-amber-300 dark:border-[#F59E0B]/30 rounded-[6px] p-3 text-[12.5px] text-amber-900 dark:text-[#FDE68A] space-y-2">
-              <p>Your email is not verified yet. Verify your inbox to place orders and message sellers.</p>
+              <p>Your email is not verified yet. You can shop and place orders right away, or verify your inbox anytime for extra account security.</p>
               <button
                 type="button"
                 onClick={() => resendVerification()}
@@ -72,8 +72,17 @@ export function AuthPage() {
         }).catch(() => {});
       }
       navigate('/');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Google sign-in failed.');
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setErrorMsg('Sign-in was cancelled before finishing. Please try again.');
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg('Network issue detected. Please check your connection and try again.');
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMsg('Your browser blocked the sign-in window. Please allow pop-ups and try again.');
+      } else {
+        setErrorMsg('Unable to sign in with Google right now. Please try again.');
+      }
     } finally {
       setBusy(false);
     }
@@ -122,11 +131,21 @@ export function AuthPage() {
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/operation-not-allowed') {
-        setErrorMsg(
-          'Email/Password sign-in is not yet enabled in Firebase Console -> Authentication -> Sign-in method. Use Google Sign-In below or enable Email/Password in Firebase Console.'
-        );
+        setErrorMsg('Email sign-in is currently unavailable. Please continue with Google Sign-In below.');
+      } else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        setErrorMsg('Incorrect email or password. Please check your details and try again.');
+      } else if (code === 'auth/email-already-in-use') {
+        setErrorMsg('An account already exists with this email address. Please sign in instead.');
+      } else if (code === 'auth/weak-password') {
+        setErrorMsg('Please choose a stronger password with at least 6 characters.');
+      } else if (code === 'auth/invalid-email') {
+        setErrorMsg('Please enter a valid email address.');
+      } else if (code === 'auth/too-many-requests') {
+        setErrorMsg('Too many attempts. Please wait a few minutes and try again.');
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg('Network issue detected. Please check your connection and try again.');
       } else {
-        setErrorMsg(err instanceof Error ? err.message : 'Authentication failed.');
+        setErrorMsg('Unable to complete sign-in right now. Please check your details and try again.');
       }
     } finally {
       setBusy(false);

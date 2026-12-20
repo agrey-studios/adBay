@@ -73,7 +73,7 @@ const INSPECTABLE_COLLECTIONS: CollectionMeta[] = [
   { name: 'delivery_zones', label: 'delivery_zones', group: 'Logistics Engine', protectedFromMutation: false },
   { name: 'delivery_methods', label: 'delivery_methods', group: 'Logistics Engine', protectedFromMutation: false },
   { name: 'delivery_rates', label: 'delivery_rates', group: 'Logistics Engine', protectedFromMutation: false },
-  { name: 'shipments', label: 'shipments', group: 'Logistics Engine', protectedFromMutation: true, protectedReason: 'Shipments follow Payment-Before-Fulfilment state transitions.' },
+  { name: 'shipments', label: 'shipments', group: 'Logistics Engine', protectedFromMutation: true, protectedReason: 'Shipments require verified payment and follow controlled status transitions.' },
   { name: 'tracking_events', label: 'tracking_events', group: 'Logistics Engine', protectedFromMutation: true, protectedReason: 'Tracking events are append-only custody logs.' },
   { name: 'gps_tracking_records', label: 'gps_tracking_records', group: 'Logistics Engine', protectedFromMutation: true, protectedReason: 'Hardware GPS telemetry logs are append-only.' },
   { name: 'delivery_exceptions', label: 'delivery_exceptions', group: 'Logistics Engine', protectedFromMutation: false },
@@ -368,7 +368,7 @@ export function DatabaseManagementTab({
     if (!isSuperAdmin && !canExport) return;
     const ok = await confirmAction({
       title: 'Create Archive Snapshot?',
-      message: 'Create a persistent archive snapshot in Firestore and download a JSON backup?',
+      message: 'Create a persistent archive snapshot and download a JSON backup?',
       confirmLabel: 'Create Archive',
     });
     if (!ok) return;
@@ -393,7 +393,7 @@ export function DatabaseManagementTab({
     <div className="space-y-4">
       <WpPageHeader
         title="Database Management"
-        description="Inspect Firestore collections, verify database health, export collection snapshots, and manage permitted records."
+        description="Inspect platform data collections, verify database health, export snapshots, and manage permitted records."
         primaryActionLabel={isSuperAdmin || canExport ? `Export ${activeMeta.name} JSON` : undefined}
         onPrimaryAction={handleExportCollectionJson}
         secondaryActions={
@@ -430,7 +430,7 @@ export function DatabaseManagementTab({
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 font-semibold text-[#1D2327] dark:text-white">
             <Database className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
-            <span>Firestore Engine</span>
+            <span>Database Engine</span>
           </span>
           <span className="text-[#646970] dark:text-[#A0A5AA]">·</span>
           <span className="inline-flex items-center gap-1.5 font-medium">
@@ -680,7 +680,7 @@ export function DatabaseManagementTab({
       <WpConfirmModal
         open={Boolean(deleteTarget)}
         title={`Delete document ${activeMeta.name}/${deleteTarget?.id || ''}?`}
-        message="This permanently removes the selected document from Firestore and logs the deletion in Activity Log."
+        message="This permanently removes the selected record and logs the deletion in Activity Log."
         confirmLabel="Delete Record"
         destructive
         busy={deleting}

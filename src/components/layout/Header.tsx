@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
-  Building2,
   CheckCheck,
   ChevronDown,
   ChevronLeft,
@@ -12,15 +11,11 @@ import {
   Headphones,
   LayoutGrid,
   LogOut,
-  MapPin,
   Menu,
   MessageCircle,
   Moon,
   Package,
-  PanelRight,
   Search,
-  ShieldCheck,
-  ShoppingBag,
   ShoppingCart,
   Store,
   Sun,
@@ -29,22 +24,18 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../../context/MarketplaceContext';
 import { KenyaFlagIcon } from '../common/KenyaFlagIcon';
+import { CategoryIcon } from '../common/CategoryIcon';
+import { RoleSwitcher } from '../common/RoleSwitcher';
 import { formatKES } from '../../utils/format';
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
-  rightPanelOpen: boolean;
-  onToggleRightPanel: () => void;
   showLeftSidebarToggle?: boolean;
-  showRightPanelToggle?: boolean;
 }
 
 export function Header({
   onOpenMobileMenu,
-  rightPanelOpen,
-  onToggleRightPanel,
   showLeftSidebarToggle = true,
-  showRightPanelToggle = true,
 }: HeaderProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -57,6 +48,8 @@ export function Header({
     hasSellerPortalAccess,
     hasLogisticsPortalAccess,
     isAdmin,
+    openBecomePartnerModal,
+    availableRoleOptions,
     categories,
     brands,
     products,
@@ -146,7 +139,7 @@ export function Header({
     <div className="relative w-full">
       <form
         onSubmit={handleSearchSubmit}
-        className={`flex items-center bg-[#F3F5F2] dark:bg-[#222222] border border-[#DFE4DC] dark:border-white/10 focus-within:border-[#171717] dark:focus-within:border-[#9DFC03] focus-within:bg-white dark:focus-within:bg-[#1E1E1E] rounded-[10px] p-1 transition-all duration-150 ${
+        className={`flex items-center bg-[#F3F5F2] dark:bg-[#222222] border border-[#171717]/80 dark:border-white/25 focus-within:border-[#171717] dark:focus-within:border-[#9DFC03] focus-within:bg-white dark:focus-within:bg-[#1E1E1E] rounded-[10px] p-1 transition-all duration-150 ${
           compact ? 'h-10' : 'h-11'
         }`}
       >
@@ -265,10 +258,10 @@ export function Header({
         }}
         aria-label="Notifications"
         title="Notifications"
-        className={`relative w-9 h-9 lg:w-10 lg:h-10 rounded-[8px] flex items-center justify-center transition-colors cursor-pointer ${
+        className={`relative w-9 h-9 lg:w-10 lg:h-10 rounded-[8px] border flex items-center justify-center transition-colors cursor-pointer ${
           notifOpen
-            ? 'bg-[#171717] text-[#9DFC03]'
-            : 'bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white'
+            ? 'bg-[#171717] border-[#171717] text-[#9DFC03]'
+            : 'bg-[#F3F5F2] border-[#171717]/70 hover:bg-[#E7EBE5] dark:bg-[#222222] dark:border-white/25 dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white'
         }`}
       >
         <Bell className="w-[18px] h-[18px]" strokeWidth={2} />
@@ -331,40 +324,40 @@ export function Header({
 
   return (
     <>
-      {/* SECTION A: Top Announcement Bar (Charcoal background, white text, compact) */}
-      <div className="bg-[#171717] text-white border-b border-white/10">
-        <div className="px-3.5 sm:px-6 h-8 flex items-center justify-between gap-3 text-[11px] sm:text-[11.5px]">
+      {/* SECTION A: Top Announcement Bar (Light background, dark text, compact) */}
+      <div className="bg-[#F3F5F2] dark:bg-[#1E1E1E] text-[#171717] dark:text-white border-b border-[#D4D9D1] dark:border-white/10">
+        <div className="max-w-[1280px] mx-auto w-full px-3.5 sm:px-6 h-8 flex items-center justify-between gap-3 text-[11px] sm:text-[11.5px]">
           <Link
             to={siteContent.announcementLink || '/deals'}
-            className="flex items-center gap-1.5 min-w-0 truncate text-white/95 hover:text-[#9DFC03] transition-colors font-medium"
+            className="flex items-center gap-1.5 min-w-0 truncate text-[#171717] dark:text-white/95 hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors font-medium"
           >
-            <Truck className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" />
+            <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0" />
             <span className="truncate">{announcementMessage}</span>
           </Link>
 
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0 text-white/85">
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0 text-[#333333] dark:text-white/85">
             <a
               href={`https://wa.me/${phoneDigits}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 hover:text-[#9DFC03] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors whitespace-nowrap"
               title="WhatsApp & SMS support"
             >
-              <MessageCircle className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" />
+              <MessageCircle className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0" />
               <span className="hidden xs:inline sm:inline tabular-nums">
                 {siteContent.contactPhone}
               </span>
             </a>
             <Link
               to="/page/contact-us"
-              className="hidden sm:inline-flex items-center gap-1 hover:text-[#9DFC03] transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1 hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors whitespace-nowrap"
             >
-              <Headphones className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" />
+              <Headphones className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0" />
               <span>Support</span>
             </Link>
             <a
               href={`mailto:${siteContent.contactEmail}`}
-              className="hidden xl:inline text-white/75 hover:text-[#9DFC03] transition-colors whitespace-nowrap"
+              className="hidden xl:inline text-[#525252] dark:text-white/75 hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors whitespace-nowrap"
             >
               {siteContent.contactEmail}
             </a>
@@ -376,29 +369,26 @@ export function Header({
       <header className="sticky top-0 z-30 shadow-xs">
         {/* SECTION B: Main Brand & Search Section (White background) */}
         <div className="bg-white dark:bg-[#141414] border-b border-[#E5E8E3] dark:border-white/10">
-          <div className="px-3.5 sm:px-6 h-14 lg:h-[68px] flex items-center justify-between gap-2.5 sm:gap-4">
+          <div className="max-w-[1280px] mx-auto w-full px-3.5 sm:px-6 h-14 lg:h-[68px] flex items-center justify-between gap-2.5 sm:gap-4">
             {/* Left: Prominent adBay Logo + optional history arrows */}
             <div className="flex items-center gap-2.5 shrink-0">
               <Link
                 to="/"
-                className="inline-flex items-center gap-2 group shrink-0"
+                className="inline-flex items-center gap-1.5 group shrink-0"
                 aria-label="adBay Home"
               >
-                <span className="w-8 h-8 lg:w-9 lg:h-9 rounded-[8px] bg-[#9DFC03] text-[#171717] flex items-center justify-center shadow-xs transition-transform duration-150 group-hover:scale-[1.04] shrink-0">
-                  <ShoppingBag className="w-[18px] h-[18px] lg:w-5 lg:h-5" strokeWidth={2.4} />
-                </span>
-                <span className="font-display font-black text-[21px] lg:text-[24px] tracking-tight text-[#171717] dark:text-white leading-none whitespace-nowrap">
+                <span className="font-display font-black text-[22px] lg:text-[26px] tracking-tight text-[#171717] dark:text-white leading-none whitespace-nowrap">
                   adBay
                 </span>
                 <KenyaFlagIcon className="w-4 h-4 shrink-0" />
               </Link>
 
-              <div className="hidden xl:flex items-center gap-1 ml-1 pl-2.5 border-l border-[#E5E8E3] dark:border-white/10">
+              <div className="hidden xl:flex items-center gap-1 ml-1 pl-2.5 border-l border-[#171717]/20 dark:border-white/15">
                 <button
                   type="button"
                   onClick={() => navigate(-1)}
                   aria-label="Go back"
-                  className="w-7 h-7 rounded-[6px] bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#666666] hover:text-[#171717] dark:text-[#B3B3B3] dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-7 h-7 rounded-[6px] border border-[#171717]/60 dark:border-white/25 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -406,7 +396,7 @@ export function Header({
                   type="button"
                   onClick={() => navigate(1)}
                   aria-label="Go forward"
-                  className="w-7 h-7 rounded-[6px] bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#666666] hover:text-[#171717] dark:text-[#B3B3B3] dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-7 h-7 rounded-[6px] border border-[#171717]/60 dark:border-white/25 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -425,7 +415,7 @@ export function Header({
                 to="/account?tab=wishlist"
                 aria-label="Wishlist"
                 title="Saved Items / Wishlist"
-                className="relative w-9 h-9 lg:w-10 lg:h-10 rounded-[8px] bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors shrink-0"
+                className="relative w-9 h-9 lg:w-10 lg:h-10 rounded-[8px] border border-[#171717]/70 dark:border-white/25 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors shrink-0"
               >
                 <Heart className="w-[18px] h-[18px]" strokeWidth={2} />
                 {wishlistCount > 0 && (
@@ -444,7 +434,7 @@ export function Header({
                   type="button"
                   onClick={onOpenMobileMenu}
                   aria-label="Open menu"
-                  className="lg:hidden w-9 h-9 rounded-[8px] bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  className="lg:hidden w-9 h-9 rounded-[8px] border border-[#171717]/70 dark:border-white/25 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 >
                   <Menu className="w-[18px] h-[18px]" strokeWidth={2.2} />
                 </button>
@@ -455,7 +445,7 @@ export function Header({
                 to="/cart"
                 aria-label={`Shopping cart, ${cartCount} items`}
                 title="Shopping Cart"
-                className="relative inline-flex items-center gap-1.5 h-9 lg:h-10 px-2.5 lg:px-3.5 rounded-[8px] bg-[#171717] hover:bg-[#262626] dark:bg-[#222222] dark:hover:bg-[#2E2E2E] text-white text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0"
+                className="relative inline-flex items-center gap-1.5 h-9 lg:h-10 px-2.5 lg:px-3.5 rounded-[8px] border border-[#171717] dark:border-white/25 bg-[#171717] hover:bg-[#262626] dark:bg-[#222222] dark:hover:bg-[#2E2E2E] text-white text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0"
               >
                 <ShoppingCart className="w-[18px] h-[18px] text-[#9DFC03]" strokeWidth={2.2} />
                 <span className="hidden xl:inline">Cart</span>
@@ -463,23 +453,6 @@ export function Header({
                   {cartCount}
                 </span>
               </Link>
-
-              {/* Collapsible Right Shopping Panel Toggle */}
-              {showRightPanelToggle && (
-                <button
-                  type="button"
-                  onClick={onToggleRightPanel}
-                  aria-label="Toggle right shopping panel"
-                  title="Toggle Quick Cart & Recommendations"
-                  className={`hidden sm:flex w-9 h-9 lg:w-10 lg:h-10 rounded-[8px] items-center justify-center transition-colors shrink-0 cursor-pointer ${
-                    rightPanelOpen
-                      ? 'bg-[#9DFC03] text-[#171717]'
-                      : 'bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white'
-                  }`}
-                >
-                  <PanelRight className="w-[18px] h-[18px]" strokeWidth={2} />
-                </button>
-              )}
 
               {/* User Profile / Account Dropdown (Desktop) */}
               {user ? (
@@ -490,10 +463,11 @@ export function Header({
                       setAccountOpen((o) => !o);
                       setNotifOpen(false);
                     }}
-                    className={`inline-flex items-center gap-2 h-10 pl-1.5 pr-2.5 rounded-[8px] border text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    aria-label="Open account menu"
+                    className={`inline-flex items-center gap-2.5 h-10 pl-0.5 pr-2.5 rounded-full border transition-colors whitespace-nowrap cursor-pointer ${
                       accountOpen
-                        ? 'bg-[#171717] text-white border-[#171717]'
-                        : 'bg-white hover:bg-[#F3F5F2] dark:bg-[#1E1E1E] dark:hover:bg-[#2A2A2A] border-[#DFE4DC] dark:border-white/10 text-[#171717] dark:text-white'
+                        ? 'bg-[#171717] border-[#171717] text-white'
+                        : 'bg-[#F3F5F2]/60 border-[#171717]/70 hover:bg-[#E7EBE5] dark:bg-[#222222] dark:border-white/25 dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white'
                     }`}
                   >
                     {userProfile?.photoUrl || user.photoURL ? (
@@ -501,15 +475,20 @@ export function Header({
                         src={userProfile?.photoUrl || user.photoURL || ''}
                         alt={userProfile?.displayName || 'User avatar'}
                         referrerPolicy="no-referrer"
-                        className="w-7 h-7 rounded-[6px] object-cover bg-[#F3F5F2] dark:bg-[#242424] shrink-0"
+                        className="w-9 h-9 rounded-full object-cover bg-[#F3F5F2] dark:bg-[#242424] ring-2 ring-[#9DFC03]/70 shrink-0"
                       />
                     ) : (
-                      <span className="w-7 h-7 rounded-[6px] bg-[#9DFC03] text-[#171717] text-[12px] font-extrabold flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-full bg-[#9DFC03] text-[#171717] text-[13px] font-extrabold flex items-center justify-center ring-2 ring-[#171717]/10 dark:ring-white/15 shrink-0">
                         {(userProfile?.displayName || user.email || 'U').slice(0, 1).toUpperCase()}
                       </span>
                     )}
-                    <span className="max-w-[100px] truncate">
-                      {userProfile?.displayName || user.email?.split('@')[0]}
+                    <span className="flex flex-col items-start leading-tight text-left">
+                      <span className={`text-[10px] font-medium ${accountOpen ? 'text-white/70' : 'text-[#666666] dark:text-[#A3A3A3]'}`}>
+                        Account
+                      </span>
+                      <span className="max-w-[96px] truncate text-[12px] font-bold">
+                        {userProfile?.displayName || user.email?.split('@')[0]}
+                      </span>
                     </span>
                     <ChevronDown
                       className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
@@ -524,14 +503,17 @@ export function Header({
                         <p className="font-bold truncate">{userProfile?.displayName || 'adBay User'}</p>
                         <p className="text-[11px] text-white/70 truncate">{user.email}</p>
                       </div>
-                      <Link
-                        to="/account"
-                        onClick={() => setAccountOpen(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
-                      >
-                        <Package className="w-4 h-4 text-emerald-600 dark:text-[#9DFC03]" />
-                        <span>My Orders &amp; Account</span>
-                      </Link>
+                      <RoleSwitcher currentRoleId="customer" onSwitched={() => setAccountOpen(false)} />
+                      {availableRoleOptions.length <= 1 && (
+                        <Link
+                          to="/account"
+                          onClick={() => setAccountOpen(false)}
+                          className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
+                        >
+                          <Package className="w-4 h-4 text-emerald-600 dark:text-[#9DFC03]" />
+                          <span>My Orders &amp; Account</span>
+                        </Link>
+                      )}
                       <Link
                         to="/account?tab=wishlist"
                         onClick={() => setAccountOpen(false)}
@@ -540,78 +522,18 @@ export function Header({
                         <Heart className="w-4 h-4 text-rose-500" />
                         <span>Saved Items ({wishlistCount})</span>
                       </Link>
-                      {!sellerProfile && !hasSellerPortalAccess ? (
-                        <Link
-                          to="/sell"
-                          onClick={() => setAccountOpen(false)}
-                          className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
+                      {!isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            openBecomePartnerModal();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] cursor-pointer text-left"
                         >
-                          <Store className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                          <span>Sell on adBay</span>
-                        </Link>
-                      ) : (
-                        <Link
-                          to={hasSellerPortalAccess ? '/seller' : '/sell'}
-                          onClick={() => setAccountOpen(false)}
-                          className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
-                        >
-                          <Store className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                          <span>Seller Dashboard</span>
-                        </Link>
-                      )}
-                      <Link
-                        to="/courier"
-                        onClick={() => setAccountOpen(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
-                      >
-                        <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        <span>{courierProfile ? 'Courier Dashboard' : 'Become a Courier'}</span>
-                      </Link>
-                      <Link
-                        to="/logistics"
-                        onClick={() => setAccountOpen(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
-                      >
-                        <Package className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                        <span>
-                          {logisticsProfile || hasLogisticsPortalAccess || isAdmin
-                            ? 'Logistics Dashboard'
-                            : 'Logistics Companies'}
-                        </span>
-                      </Link>
-                      <Link
-                        to="/courier-company"
-                        onClick={() => setAccountOpen(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
-                      >
-                        <Building2 className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                        <span>Courier Company Desk</span>
-                      </Link>
-                      <Link
-                        to="/station"
-                        onClick={() => setAccountOpen(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
-                      >
-                        <MapPin className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                        <span>Pickup Station Desk</span>
-                      </Link>
-                      <Link
-                        to="/partner/register"
-                        onClick={() => setAccountOpen(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
-                      >
-                        <Truck className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                        <span>Partner Registration</span>
-                      </Link>
-                      {isAdmin && (
-                        <Link
-                          to="/admin"
-                          onClick={() => setAccountOpen(false)}
-                          className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-[#9DFC03] font-bold bg-[#9DFC03]/15 hover:bg-[#9DFC03]/25"
-                        >
-                          <ShieldCheck className="w-4 h-4 text-[#171717] dark:text-[#9DFC03]" />
-                          <span>Admin Console</span>
-                        </Link>
+                          <Store className="w-4 h-4 text-emerald-600 dark:text-[#9DFC03]" />
+                          <span>Become Partner</span>
+                        </button>
                       )}
                       <div className="border-t border-[#EEF0EC] dark:border-white/10 mt-1 pt-1">
                         <button
@@ -662,9 +584,11 @@ export function Header({
               ) : (
                 <Link
                   to="/auth"
-                  className="hidden lg:inline-flex items-center gap-1.5 h-10 px-4 rounded-[8px] border border-[#171717] dark:border-[#9DFC03] bg-white hover:bg-[#171717] text-[#171717] hover:text-[#9DFC03] dark:bg-transparent dark:text-[#9DFC03] dark:hover:bg-[#9DFC03] dark:hover:text-[#171717] text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0"
+                  className="hidden lg:inline-flex items-center gap-2 h-10 pl-1.5 pr-3.5 rounded-full border border-[#171717] dark:border-[#9DFC03] bg-white hover:bg-[#171717] text-[#171717] hover:text-[#9DFC03] dark:bg-transparent dark:text-[#9DFC03] dark:hover:bg-[#9DFC03] dark:hover:text-[#171717] text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0"
                 >
-                  <UserIcon className="w-4 h-4" />
+                  <span className="w-7 h-7 rounded-full bg-[#9DFC03] text-[#171717] flex items-center justify-center shrink-0">
+                    <UserIcon className="w-4 h-4" />
+                  </span>
                   <span>Log in</span>
                 </Link>
               )}
@@ -672,7 +596,7 @@ export function Header({
           </div>
 
           {/* Mobile Row 2: Full-width Search Bar */}
-          <div className="lg:hidden px-3.5 pb-2.5">
+          <div className="lg:hidden max-w-[1280px] mx-auto w-full px-3.5 pb-2.5">
             {renderSearchBar(true)}
           </div>
         </div>
@@ -680,32 +604,32 @@ export function Header({
         {/* SECTION C: Category Navigation Bar (Desktop sticky with header) */}
         <nav
           aria-label="Product categories"
-          className="hidden lg:block bg-[#171717] text-white border-b border-white/10"
+          className="hidden lg:block bg-[#171717] text-white border-b border-white/15"
         >
-          <div className="px-6 h-10 flex items-center gap-1 overflow-x-auto no-scrollbar">
+          <div className="max-w-[1280px] mx-auto w-full px-6 h-14 flex items-center gap-1 overflow-x-auto no-scrollbar">
             <Link
               to="/categories"
-              className={`h-full px-3 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`h-full px-3.5 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 isAllCategoriesActive
                   ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
                   : 'border-transparent text-white font-semibold hover:text-[#9DFC03] hover:bg-white/5'
               }`}
             >
-              <LayoutGrid className="w-3.5 h-3.5 text-[#9DFC03]" />
+              <LayoutGrid className="w-4 h-4 text-[#9DFC03]" />
               <span>All Categories</span>
             </Link>
 
-            <span className="h-4 w-px bg-white/15 mx-1.5 shrink-0" aria-hidden="true" />
+            <span className="h-5 w-px bg-white/20 mx-1.5 shrink-0" aria-hidden="true" />
 
             <Link
               to="/deals"
-              className={`h-full px-3 inline-flex items-center gap-1 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+              className={`h-full px-3 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 isDealsActive
                   ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
                   : 'border-transparent text-white/90 font-medium hover:text-[#9DFC03] hover:bg-white/5'
               }`}
             >
-              <Flame className="w-3.5 h-3.5 text-[#9DFC03]" />
+              <Flame className="w-4 h-4 text-[#9DFC03]" />
               <span>Today&apos;s Deals</span>
             </Link>
 
@@ -726,13 +650,19 @@ export function Header({
                 <Link
                   key={cat.id}
                   to={`/category/${cat.slug}`}
-                  className={`h-full px-3 inline-flex items-center text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                  className={`h-full px-3 inline-flex items-center gap-2 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                     active
                       ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
                       : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03] hover:bg-white/5'
                   }`}
                 >
-                  {cat.name}
+                  <CategoryIcon
+                    category={cat}
+                    className={`w-5 h-5 ${cat.imageUrl ? 'ring-1 ring-white/20' : 'bg-white/10 text-[#9DFC03]'}`}
+                    iconClassName="w-3 h-3"
+                    rounded="full"
+                  />
+                  <span>{cat.name}</span>
                 </Link>
               );
             })}
@@ -743,18 +673,18 @@ export function Header({
       {/* Mobile Category Navigation Bar (non-sticky so mobile sticky header stays compact) */}
       <nav
         aria-label="Mobile product categories"
-        className="lg:hidden bg-[#171717] text-white border-b border-white/10"
+        className="lg:hidden bg-[#171717] text-white border-b border-white/15"
       >
-        <div className="px-3.5 h-9 flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <div className="max-w-[1280px] mx-auto w-full px-3.5 h-12 flex items-center gap-1 overflow-x-auto no-scrollbar">
           <Link
             to="/categories"
-            className={`h-full px-2.5 inline-flex items-center gap-1 text-[11.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+            className={`h-full px-2.5 inline-flex items-center gap-1.5 text-[11.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
               isAllCategoriesActive
                 ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
                 : 'border-transparent text-white font-semibold hover:text-[#9DFC03]'
             }`}
           >
-            <LayoutGrid className="w-3 h-3 text-[#9DFC03]" />
+            <LayoutGrid className="w-3.5 h-3.5 text-[#9DFC03]" />
             <span>All Categories</span>
           </Link>
 
@@ -766,7 +696,7 @@ export function Header({
                 : 'border-transparent text-white/90 font-medium hover:text-[#9DFC03]'
             }`}
           >
-            <Flame className="w-3 h-3 text-[#9DFC03]" />
+            <Flame className="w-3.5 h-3.5 text-[#9DFC03]" />
             <span>Deals</span>
           </Link>
 
@@ -787,13 +717,19 @@ export function Header({
               <Link
                 key={cat.id}
                 to={`/category/${cat.slug}`}
-                className={`h-full px-2.5 inline-flex items-center text-[11.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                className={`h-full px-2.5 inline-flex items-center gap-1.5 text-[11.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                   active
                     ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
                     : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03]'
                 }`}
               >
-                {cat.name}
+                <CategoryIcon
+                  category={cat}
+                  className={`w-4 h-4 ${cat.imageUrl ? 'ring-1 ring-white/20' : 'bg-white/10 text-[#9DFC03]'}`}
+                  iconClassName="w-2.5 h-2.5"
+                  rounded="full"
+                />
+                <span>{cat.name}</span>
               </Link>
             );
           })}

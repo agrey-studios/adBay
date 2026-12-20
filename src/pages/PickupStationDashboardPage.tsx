@@ -16,7 +16,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useConfirmAction } from '../context/ConfirmActionContext';
@@ -43,6 +43,7 @@ import { WpPageHeader } from '../components/admin/WpDataTable';
 import { ExceptionCenterPanel } from '../components/logistics/ExceptionCenterPanel';
 import { ParcelLabelModal } from '../components/logistics/ParcelLabelModal';
 import { QrBarcodeScannerModal } from '../components/logistics/QrBarcodeScannerModal';
+import { PresetPickupAddressPicker } from '../components/common/PresetPickupAddressPicker';
 import { formatKES } from '../utils/format';
 
 type StationTab =
@@ -112,9 +113,9 @@ export function PickupStationDashboardPage() {
   // New branch form
   const [newStName, setNewStName] = useState('');
   const [newStCounty, setNewStCounty] = useState('Nairobi');
-  const [newStTown, setNewStTown] = useState('CBD / City Centre');
+  const [newStTown, setNewStTown] = useState(KENYA_COUNTY_TOWNS['Nairobi']?.[0] || 'CBD / City Centre');
+  const [newStPrice, setNewStPrice] = useState('0');
   const [newStAddress, setNewStAddress] = useState('');
-  const [newStFee, setNewStFee] = useState('140');
   const [newStCapacity, setNewStCapacity] = useState('250');
 
   useEffect(() => {
@@ -326,7 +327,7 @@ export function PickupStationDashboardPage() {
 
   const handleStationReceiveParcel = async (sh: Shipment) => {
     if (!sh.paymentVerified || !sh.releasedForFulfilment) {
-      showToast('Payment-Before-Fulfilment Lock: Cannot intake unpaid shipment.', 'error');
+      showToast('Payment pending: Cannot check in an unpaid shipment.', 'error');
       return;
     }
     const binCode = (binByShipment[sh.id] || sh.storageBinCode || `BIN-${activeStation.stationCode}-01`).trim();
@@ -435,7 +436,7 @@ export function PickupStationDashboardPage() {
     });
     if (!ok) return;
     try {
-      const feeKES = Math.max(50, Math.round(Number(newStFee) || 140));
+      const feeKES = Math.max(0, Math.round(Number(newStPrice) || 0));
       await savePickupStation(
         {
           companyId: activeStation.companyId,
@@ -452,7 +453,7 @@ export function PickupStationDashboardPage() {
           lng: 0,
           operatingHours: 'Mon–Sat 8:00 AM – 6:30 PM',
           feeKES,
-          handlingFeeKES: Math.round(feeKES * 0.25),
+          handlingFeeKES: 0,
           capacityParcels: Math.max(20, Number(newStCapacity) || 250),
           activeParcelsCount: 0,
           storageRacksCount: 8,
@@ -485,6 +486,19 @@ export function PickupStationDashboardPage() {
       userDisplayName={userProfile?.displayName || activeStation.name}
       userEmail={user.email || ''}
       roleLabel={`Station · ${activeStation.stationCode}`}
+      dashboardKey="station"
+      dashboardEntityId={activeStation.id}
+      userAvatarUrl={activeStation.logoUrl}
+      onAvatarUpdated={async (url) => {
+        try {
+          await updateDoc(doc(db, 'pickup_stations', activeStation.id), {
+            logoUrl: url,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          showToast('Station logo saved for this browser.', 'info');
+        }
+      }}
       onLogout={async () => {
         await logout();
         navigate('/');
@@ -496,7 +510,7 @@ export function PickupStationDashboardPage() {
               aria-label="Select pickup station"
               value={activeStation.id}
               onChange={(e) => setSelectedStationId(e.target.value)}
-              className="h-8 px-2 border border-[#C3C4C7] dark:border-white/15 rounded-[4px] bg-[#F6F7F7] dark:bg-[#26292C] text-[#1D2327] dark:text-white text-[12px]"
+              className="h-9 px-2.5 border border-[#171717]/70 dark:border-white/25 rounded-[8px] bg-[#F3F5F2] dark:bg-[#222222] text-[#171717] dark:text-white text-[12px] font-medium"
             >
               {manageableStations.map((st) => (
                 <option key={st.id} value={st.id}>
@@ -508,7 +522,7 @@ export function PickupStationDashboardPage() {
           <button
             type="button"
             onClick={() => setScannerOpen(true)}
-            className="px-3 h-8 rounded-[4px] bg-[#1DB954] hover:bg-[#19a64b] text-[#051B0C] font-bold text-[12px] inline-flex items-center gap-1.5"
+            className="px-3 h-9 rounded-[8px] bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] font-bold text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <ScanLine className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Scan Intake</span>
@@ -534,7 +548,7 @@ export function PickupStationDashboardPage() {
       <div className="max-w-6xl mx-auto space-y-4">
         <WpPageHeader
           title={activeStation.name}
-          description={`${activeStation.address}, ${activeStation.town}, ${activeStation.county} · ${activeStation.activeParcelsCount}/${activeStation.capacityParcels} Parcels · Fee ${formatKES(activeStation.feeKES)}`}
+          description={`${activeStation.address}, ${activeStation.town}, ${activeStation.county} · ${activeStation.activeParcelsCount}/${activeStation.capacityParcels} Parcels · No collection fee (prepaid)`}
           secondaryActions={
             <div className="flex items-center gap-2">
               <span className="font-mono text-[11.5px] px-2 py-0.5 rounded bg-[#F0F0F1] dark:bg-[#26292C] text-[#1D2327] dark:text-white border border-[#C3C4C7] dark:border-white/15">
@@ -599,7 +613,7 @@ export function PickupStationDashboardPage() {
           {tab === 'parcels' && (
             <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-4 space-y-3 text-[13px]">
               <h2 className="text-[16px] font-bold text-slate-900 dark:text-white">
-                Station Shipments ({shipments.length}) — Zero-PII Custody &amp; Collection OTP
+                Station Shipments ({shipments.length}) — Parcel Custody &amp; Collection OTP
               </h2>
               {shipments.length === 0 ? (
                 <p className="text-slate-500 dark:text-[#B3B3B3]">
@@ -904,52 +918,105 @@ export function PickupStationDashboardPage() {
               <p className="text-[12px] text-slate-500 dark:text-[#B3B3B3]">
                 New station branches remain Pending until verified by adBay Admin.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input
-                  type="text"
-                  required
-                  value={newStName}
-                  onChange={(e) => setNewStName(e.target.value)}
-                  placeholder="Station Branch Name"
-                  className={inputClass}
-                />
-                <select
-                  value={newStCounty}
-                  onChange={(e) => {
-                    const c = e.target.value;
-                    setNewStCounty(c);
-                    setNewStTown(KENYA_COUNTY_TOWNS[c]?.[0] || c);
+              {pickupStations.some((s) => s.active !== false && s.status === 'approved') && (
+                <PresetPickupAddressPicker
+                  stations={pickupStations}
+                  selectedStationId=""
+                  onSelectStation={(st) => {
+                    if (st) {
+                      setNewStCounty(st.county);
+                      setNewStTown(st.town);
+                      setNewStName(st.name);
+                      setNewStPrice(String(Math.max(0, Number(st.feeKES) || 0)));
+                      setNewStAddress(st.address);
+                    }
                   }}
-                  className={inputClass}
-                >
-                  {KENYA_COUNTIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  required
-                  value={newStTown}
-                  onChange={(e) => setNewStTown(e.target.value)}
-                  placeholder="Town / Area"
-                  className={inputClass}
+                  title="Pre-fill from Preset Pickup Address (Optional)"
+                  subtitle="Pick an existing approved station address to pre-fill location and shipping price."
+                  showNoneOption
+                  noneLabel="-- Choose a preset pickup address to pre-fill --"
+                  inputClassName={inputClass}
                 />
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                    1. County
+                  </label>
+                  <select
+                    value={newStCounty}
+                    onChange={(e) => {
+                      const c = e.target.value;
+                      setNewStCounty(c);
+                      setNewStTown(KENYA_COUNTY_TOWNS[c]?.[0] || c);
+                    }}
+                    className={inputClass}
+                  >
+                    {KENYA_COUNTIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                    2. Town
+                  </label>
+                  <select
+                    required
+                    value={newStTown}
+                    onChange={(e) => setNewStTown(e.target.value)}
+                    className={inputClass}
+                  >
+                    {!(KENYA_COUNTY_TOWNS[newStCounty] || []).includes(newStTown) && newStTown.trim() && (
+                      <option value={newStTown}>{newStTown}</option>
+                    )}
+                    {(KENYA_COUNTY_TOWNS[newStCounty] || [newStCounty]).map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                    3. Pickup Station
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newStName}
+                    onChange={(e) => setNewStName(e.target.value)}
+                    placeholder="Station Branch Name"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                    4. Price (Prepaid Shipping KES)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={newStPrice}
+                    onChange={(e) => setNewStPrice(e.target.value)}
+                    placeholder="0 = default rate"
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-[#15803D] dark:text-[#1DB954]">
+                No collection fee (prepaid) — shipping price above is paid online at checkout.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
                   type="text"
                   required
                   value={newStAddress}
                   onChange={(e) => setNewStAddress(e.target.value)}
                   placeholder="Street / Shop #"
-                  className={inputClass}
-                />
-                <input
-                  type="number"
-                  min={50}
-                  value={newStFee}
-                  onChange={(e) => setNewStFee(e.target.value)}
-                  placeholder="Collection Fee (KES)"
                   className={inputClass}
                 />
                 <input

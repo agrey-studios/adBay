@@ -9,7 +9,43 @@ const app = initializeApp();
 const DATABASE_ID =
   process.env.FIRESTORE_DATABASE_ID || 'ai-studio-remixadbaybuysel-e842da41-4fcb-4d31-8d6e-a1b08a95aab6';
 const ADMIN_EMAIL = 'oumameshack@yahoo.com';
+const ADMIN_TIER_ROLES = [
+  'super_admin',
+  'admin',
+  'finance_manager',
+  'marketplace_manager',
+  'order_manager',
+  'logistics_manager',
+  'customer_support',
+  'content_manager',
+  'compliance_manager',
+  'support_staff',
+];
 const db = getFirestore(app, DATABASE_ID);
+
+async function syncAuthCustomClaims(
+  uid: string,
+  payload: {
+    role: string;
+    roles: string[];
+    status: 'active' | 'suspended';
+  }
+): Promise<void> {
+  try {
+    const isSuspended = payload.status === 'suspended';
+    const isAdminTier = !isSuspended && payload.roles.some((r) => ADMIN_TIER_ROLES.includes(r));
+    const isSuperAdmin = !isSuspended && payload.roles.includes('super_admin');
+    await getAuth(app).setCustomUserClaims(uid, {
+      role: isSuspended ? 'customer' : payload.role,
+      roles: isSuspended ? [] : payload.roles.slice(0, 10),
+      adminTier: isAdminTier,
+      isSuperAdmin,
+      suspended: isSuspended,
+    });
+  } catch (err) {
+    console.warn(`Custom claim sync skipped for ${uid}:`, err);
+  }
+}
 
 async function assertActiveUser(uid: string, email?: string): Promise<void> {
   if (email === ADMIN_EMAIL) return;
@@ -873,7 +909,7 @@ export const adminSetUserRolesAndPermissions = onCall(
     if (!targetSnap.exists) {
       throw new HttpsError('not-found', 'Target user not found.');
     }
-    const targetData = targetSnap.data() as { email?: string; role?: string; roles?: string[] };
+    const targetData = targetSnap.data() as { email?: string; role?: string; roles?: string[]; status?: 'active' | 'suspended' };
     const isTargetBootstrapped = targetData.email === ADMIN_EMAIL;
     const isTargetSuper = isTargetBootstrapped || targetData.role === 'super_admin' || (targetData.roles || []).includes('super_admin');
     const nextRoles = Array.isArray(roles) && roles.length > 0 ? roles : [primaryRole];
@@ -884,17 +920,32 @@ export const adminSetUserRolesAndPermissions = onCall(
     if ((isTargetSuper || nextRoles.includes('super_admin')) && !actor.isSuperAdmin) {
       throw new HttpsError('permission-denied', 'Only a Super Admin can manage Super Admin roles.');
     }
+    if (!actor.isSuperAdmin) {
+      if (nextRoles.includes('admin') || primaryRole === 'admin') {
+        throw new HttpsError('permission-denied', 'Only a Super Admin can assign the Administrator role.');
+      }
+      if (Array.isArray(customPermissions) && customPermissions.includes('*:*')) {
+        throw new HttpsError('permission-denied', 'Only a Super Admin can grant wildcard permissions.');
+      }
+    }
+
+    const sanitizedCustomPerms = Array.isArray(customPermissions)
+      ? (actor.isSuperAdmin ? customPermissions : customPermissions.filter((p) => p !== '*:*'))
+      : [];
+    const sanitizedAdminPerms = Array.isArray(adminPermissions)
+      ? (actor.isSuperAdmin ? adminPermissions : adminPermissions.filter((p) => p !== '*:*'))
+      : [];
 
     const batch = db.batch();
     batch.update(targetRef, {
       role: primaryRole,
       roles: nextRoles,
-      customPermissions: Array.isArray(customPermissions) ? customPermissions : [],
+      customPermissions: sanitizedCustomPerms,
       revokedPermissions: Array.isArray(revokedPermissions) ? revokedPermissions : [],
       updatedAt: FieldValue.serverTimestamp(),
     });
 
-    const isAdminTier = nextRoles.some((r) => ['super_admin', 'admin', 'support_staff'].includes(r));
+    const isAdminTier = nextRoles.some((r) => ADMIN_TIER_ROLES.includes(r));
     const admRef = db.collection('admins').doc(targetUid);
     if (isAdminTier) {
       batch.set(
@@ -905,8 +956,8 @@ export const adminSetUserRolesAndPermissions = onCall(
           isSuperAdmin: nextRoles.includes('super_admin'),
           role: primaryRole,
           roles: nextRoles,
-          permissions: Array.isArray(adminPermissions) ? adminPermissions : [],
-          status: 'active',
+          permissions: sanitizedAdminPerms,
+          status: targetData.status === 'suspended' ? 'suspended' : 'active',
           grantedBy: request.auth!.uid,
           updatedAt: FieldValue.serverTimestamp(),
         },
@@ -929,6 +980,11 @@ export const adminSetUserRolesAndPermissions = onCall(
     });
 
     await batch.commit();
+    await syncAuthCustomClaims(targetUid, {
+      role: primaryRole,
+      roles: nextRoles,
+      status: targetData.status === 'suspended' ? 'suspended' : 'active',
+    });
     return { ok: true };
   }
 );
@@ -957,8 +1013,12 @@ export const adminCreateUserAccount = onCall(
       throw new HttpsError('invalid-argument', 'email, password, and displayName are required.');
     }
     const primaryRole = role || 'customer';
-    if (primaryRole === 'super_admin' && !actor.isSuperAdmin) {
+    const nextRoles = Array.isArray(roles) && roles.length > 0 ? roles : [primaryRole];
+    if ((primaryRole === 'super_admin' || nextRoles.includes('super_admin')) && !actor.isSuperAdmin) {
       throw new HttpsError('permission-denied', 'Only Super Admin can create Super Admin accounts.');
+    }
+    if ((primaryRole === 'admin' || nextRoles.includes('admin')) && !actor.isSuperAdmin) {
+      throw new HttpsError('permission-denied', 'Only Super Admin can create Administrator accounts.');
     }
 
     const userRecord = await getAuth(app).createUser({
@@ -968,7 +1028,9 @@ export const adminCreateUserAccount = onCall(
       emailVerified: true,
     });
 
-    const nextRoles = Array.isArray(roles) && roles.length > 0 ? roles : [primaryRole];
+    const sanitizedAdminPerms = Array.isArray(adminPermissions)
+      ? (actor.isSuperAdmin ? adminPermissions : adminPermissions.filter((p) => p !== '*:*'))
+      : [];
     const batch = db.batch();
     batch.set(db.collection('users').doc(userRecord.uid), {
       uid: userRecord.uid,
@@ -982,14 +1044,14 @@ export const adminCreateUserAccount = onCall(
       updatedAt: FieldValue.serverTimestamp(),
     });
 
-    if (nextRoles.some((r) => ['super_admin', 'admin', 'support_staff'].includes(r))) {
+    if (nextRoles.some((r) => ADMIN_TIER_ROLES.includes(r))) {
       batch.set(db.collection('admins').doc(userRecord.uid), {
         uid: userRecord.uid,
         email: email.trim().toLowerCase(),
         isSuperAdmin: nextRoles.includes('super_admin'),
         role: primaryRole,
         roles: nextRoles,
-        permissions: Array.isArray(adminPermissions) ? adminPermissions : [],
+        permissions: sanitizedAdminPerms,
         status: 'active',
         grantedBy: request.auth!.uid,
         createdAt: FieldValue.serverTimestamp(),
@@ -1009,6 +1071,11 @@ export const adminCreateUserAccount = onCall(
     });
 
     await batch.commit();
+    await syncAuthCustomClaims(userRecord.uid, {
+      role: primaryRole,
+      roles: nextRoles,
+      status: 'active',
+    });
     return { ok: true, uid: userRecord.uid };
   }
 );
@@ -1036,11 +1103,11 @@ export const adminSetUserStatus = onCall(
     if (!userSnap.exists) {
       throw new HttpsError('not-found', 'User not found.');
     }
-    const targetData = userSnap.data() as { email?: string; role?: string; status?: string };
+    const targetData = userSnap.data() as { email?: string; role?: string; roles?: string[]; status?: string };
     if (targetData.email === ADMIN_EMAIL && status === 'suspended') {
       throw new HttpsError('permission-denied', 'Primary Super Admin cannot be suspended.');
     }
-    if (targetData.role === 'super_admin' && !actor.isSuperAdmin) {
+    if ((targetData.role === 'super_admin' || (targetData.roles || []).includes('super_admin')) && !actor.isSuperAdmin) {
       throw new HttpsError('permission-denied', 'Only Super Admin can change status of another Super Admin.');
     }
 
@@ -1063,6 +1130,14 @@ export const adminSetUserStatus = onCall(
       createdAt: FieldValue.serverTimestamp(),
     });
     await batch.commit();
+    const targetRoles = Array.isArray(targetData.roles) && targetData.roles.length > 0
+      ? targetData.roles
+      : [targetData.role || 'customer'];
+    await syncAuthCustomClaims(targetUid, {
+      role: targetData.role || 'customer',
+      roles: targetRoles,
+      status,
+    });
     return { ok: true };
   }
 );

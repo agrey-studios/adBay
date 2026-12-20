@@ -3,10 +3,10 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AlertTriangle, LogOut } from 'lucide-react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { ToastContainer } from './components/common/ToastContainer';
-import { LeftSidebar } from './components/layout/LeftSidebar';
+import { BecomePartnerModal } from './components/common/BecomePartnerModal';
+import { getSidebarVariantForPath, LeftSidebar } from './components/layout/LeftSidebar';
 import { Header } from './components/layout/Header';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
-import { RightShoppingPanel } from './components/layout/RightShoppingPanel';
 import { Footer } from './components/layout/Footer';
 import { ConfirmActionProvider } from './context/ConfirmActionContext';
 import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
@@ -70,9 +70,16 @@ function ScrollToTop() {
 
 function AppShell() {
   const location = useLocation();
-  const { isSuspended, userProfile, siteContent, logout } = useMarketplace();
+  const {
+    isSuspended,
+    userProfile,
+    siteContent,
+    logout,
+    partnerModalOpen,
+    partnerModalInitialCategory,
+    closeBecomePartnerModal,
+  } = useMarketplace();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const isAdminRoute =
     location.pathname === '/admin' || location.pathname.startsWith('/admin/');
@@ -80,6 +87,9 @@ function AppShell() {
     (p) => location.pathname === p || location.pathname.startsWith(`${p}/`)
   );
   const hideStorefrontChrome = isAdminRoute || isPortalRoute;
+  const sidebarVariant = hideStorefrontChrome
+    ? 'none'
+    : getSidebarVariantForPath(location.pathname);
 
   useEffect(() => {
     const onQuotaExceeded = () => setMapsQuotaExceeded(true);
@@ -88,13 +98,10 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (hideStorefrontChrome && rightPanelOpen) {
-      setRightPanelOpen(false);
-    }
     if (hideStorefrontChrome && mobileMenuOpen) {
       setMobileMenuOpen(false);
     }
-  }, [hideStorefrontChrome, rightPanelOpen, mobileMenuOpen]);
+  }, [hideStorefrontChrome, mobileMenuOpen]);
 
   if (isSuspended) {
     return (
@@ -123,42 +130,45 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-screen flex bg-[#F6F7F9] dark:bg-[#121212] text-slate-900 dark:text-white">
+    <div className="min-h-screen flex flex-col bg-[#F6F7F9] dark:bg-[#121212] text-slate-900 dark:text-white pb-14 lg:pb-0">
+      {mapsQuotaExceeded && (
+        <div
+          role="alert"
+          className="sticky top-0 z-50 bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2 text-[12px] flex flex-wrap items-center justify-between gap-2"
+        >
+          <span className="font-medium">
+            Live map view is temporarily unavailable. Location details remain accessible below.
+          </span>
+          <button
+            type="button"
+            onClick={() => setMapsQuotaExceeded(false)}
+            className="px-2 py-0.5 rounded bg-amber-200 hover:bg-amber-300 font-bold text-[11px]"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {!isAdminRoute && !isPortalRoute && (
-        <LeftSidebar
-          mobileOpen={mobileMenuOpen}
-          onCloseMobile={() => setMobileMenuOpen(false)}
+        <Header
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          showLeftSidebarToggle={!isAdminRoute}
         />
       )}
 
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen pb-14 lg:pb-0">
-        {mapsQuotaExceeded && (
-          <div
-            role="alert"
-            className="sticky top-0 z-50 bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2 text-[12px] flex flex-wrap items-center justify-between gap-2"
-          >
-            <span className="font-medium">
-              Live map view is temporarily unavailable. Location details remain accessible below.
-            </span>
-            <button
-              type="button"
-              onClick={() => setMapsQuotaExceeded(false)}
-              className="px-2 py-0.5 rounded bg-amber-200 hover:bg-amber-300 font-bold text-[11px]"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+      <div
+        className={`flex-1 min-w-0 flex w-full ${
+          !hideStorefrontChrome ? 'max-w-[1280px] mx-auto' : ''
+        }`}
+      >
         {!isAdminRoute && !isPortalRoute && (
-          <Header
-            onOpenMobileMenu={() => setMobileMenuOpen(true)}
-            rightPanelOpen={hideStorefrontChrome ? false : rightPanelOpen}
-            onToggleRightPanel={() => setRightPanelOpen((o) => !o)}
-            showLeftSidebarToggle={!isAdminRoute}
-            showRightPanelToggle={!isAdminRoute}
+          <LeftSidebar
+            variant={sidebarVariant}
+            mobileOpen={mobileMenuOpen}
+            onCloseMobile={() => setMobileMenuOpen(false)}
           />
         )}
-        <main className="flex-1">
+
+        <main className="flex-1 min-w-0">
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/shop" element={<ListingPage />} />
@@ -191,17 +201,15 @@ function AppShell() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
-        {!isAdminRoute && !isPortalRoute && <Footer />}
       </div>
 
-      {!isAdminRoute && !isPortalRoute && (
-        <RightShoppingPanel
-          open={rightPanelOpen}
-          onClose={() => setRightPanelOpen(false)}
-        />
-      )}
-
+      {!isAdminRoute && !isPortalRoute && <Footer />}
       {!isAdminRoute && !isPortalRoute && <MobileBottomNav />}
+      <BecomePartnerModal
+        open={partnerModalOpen}
+        initialCategory={partnerModalInitialCategory}
+        onClose={closeBecomePartnerModal}
+      />
       <ToastContainer />
     </div>
   );

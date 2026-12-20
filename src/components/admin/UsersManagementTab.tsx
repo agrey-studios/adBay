@@ -4,6 +4,7 @@ import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc, writeBatch } from '
 import { createUserAccountViaSecondaryAuth, db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import {
   ADMIN_MODULE_CATALOG,
+  ADMIN_TIER_ROLE_IDS,
   canActorAssignRole,
   canActorModifyTarget,
   DEFAULT_ROLE_DEFINITIONS,
@@ -105,7 +106,7 @@ export function UsersManagementTab({
     revokedPermissions: string[] = []
   ) => {
     const adminTierRoleIds = new Set(
-      allRoleDefs.filter((r) => r.isAdminTier || ['super_admin', 'admin', 'support_staff'].includes(r.id)).map((r) => r.id)
+      allRoleDefs.filter((r) => r.isAdminTier || ADMIN_TIER_ROLE_IDS.includes(r.id)).map((r) => r.id)
     );
     const hasAdminTier = assignedRoles.some((r) => adminTierRoleIds.has(r)) || isProtectedSuperAdminEmail(email);
     const adminRef = doc(db, 'admins', uid);

@@ -23,6 +23,7 @@ import {
   hasOrgPermission,
   resolveCompanyEffectiveRole,
 } from '../lib/logisticsRbac';
+import { updateLogisticsCompanyProfile } from '../services/logisticsService';
 import type {
   Courier,
   DeliveryException,
@@ -370,6 +371,21 @@ export function CourierCompanyDashboardPage() {
       userDisplayName={userProfile?.displayName || activeCompany.contactName || 'Dispatch Officer'}
       userEmail={user.email || ''}
       roleLabel={effectiveRole.roleLabel}
+      dashboardKey="courier_company"
+      dashboardEntityId={activeCompany.id}
+      userAvatarUrl={activeCompany.logoUrl}
+      onAvatarUpdated={async (url) => {
+        try {
+          await updateLogisticsCompanyProfile({
+            companyId: activeCompany.id,
+            actorUid: user.uid,
+            isAdmin,
+            updates: { logoUrl: url },
+          });
+        } catch {
+          // Locally cached in WpPortalShell via dashboardBranding helper
+        }
+      }}
       onLogout={async () => {
         await logout();
         navigate('/');
@@ -381,7 +397,7 @@ export function CourierCompanyDashboardPage() {
               aria-label="Select courier company"
               value={activeCompany.id}
               onChange={(e) => setSelectedId(e.target.value)}
-              className="h-8 px-2 border border-[#C3C4C7] dark:border-white/15 rounded-[4px] bg-[#F6F7F7] dark:bg-[#26292C] text-[#1D2327] dark:text-white text-[12px]"
+              className="h-9 px-2.5 border border-[#171717]/70 dark:border-white/25 rounded-[8px] bg-[#F3F5F2] dark:bg-[#222222] text-[#171717] dark:text-white text-[12px] font-medium"
             >
               {manageableCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -393,7 +409,7 @@ export function CourierCompanyDashboardPage() {
           <button
             type="button"
             onClick={() => setScannerOpen(true)}
-            className="px-3 h-8 rounded-[4px] bg-[#1DB954] hover:bg-[#19a64b] text-[#051B0C] font-bold text-[12px] inline-flex items-center gap-1.5"
+            className="px-3 h-9 rounded-[8px] bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] font-bold text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <QrCode className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Scan Parcel</span>

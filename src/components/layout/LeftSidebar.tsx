@@ -1,29 +1,86 @@
 import { Link, useLocation } from 'react-router-dom';
 import {
+  Award,
+  BadgeCheck,
+  Bell,
+  Building2,
+  CheckCircle2,
+  CreditCard,
+  FileText,
   Flame,
   Grid,
+  Headphones,
+  Heart,
   HelpCircle,
   Home,
+  Lock,
+  MapPin,
+  Package,
   Search,
+  ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
   Sparkles,
+  Store,
+  Tag,
   Truck,
+  User as UserIcon,
   X,
 } from 'lucide-react';
 import { useMarketplace } from '../../context/MarketplaceContext';
 import { KenyaFlagIcon } from '../common/KenyaFlagIcon';
+import { CategoryIcon } from '../common/CategoryIcon';
+import { formatKES } from '../../utils/format';
+
+export type SidebarVariant =
+  | 'none'
+  | 'catalog'
+  | 'categories'
+  | 'brands'
+  | 'product'
+  | 'checkout'
+  | 'account'
+  | 'info';
+
+export function getSidebarVariantForPath(pathname: string): SidebarVariant {
+  if (pathname === '/' || pathname === '') return 'none';
+  if (
+    pathname === '/shop' ||
+    pathname === '/deals' ||
+    pathname === '/search' ||
+    pathname.startsWith('/category/')
+  ) {
+    return 'catalog';
+  }
+  if (pathname === '/categories') return 'categories';
+  if (pathname === '/brands' || pathname === '/stores') return 'brands';
+  if (pathname.startsWith('/product/')) return 'product';
+  if (pathname === '/cart' || pathname === '/checkout') return 'checkout';
+  if (pathname === '/account' || pathname === '/track') return 'account';
+  return 'info';
+}
 
 interface LeftSidebarProps {
+  variant?: SidebarVariant;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
 
-export function LeftSidebar({ mobileOpen, onCloseMobile }: LeftSidebarProps) {
+export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarProps) {
   const location = useLocation();
   const {
     cart,
+    categories,
+    brands,
+    products,
+    recentlyViewedIds,
     siteContent,
+    user,
+    isAdmin,
+    openBecomePartnerModal,
   } = useMarketplace();
 
+  const activeVariant = variant ?? getSidebarVariantForPath(location.pathname);
   const cartCount = cart.reduce((s, item) => s + item.quantity, 0);
 
   const isNavActive = (path: string, queryMatch?: string) => {
@@ -42,63 +99,548 @@ export function LeftSidebar({ mobileOpen, onCloseMobile }: LeftSidebarProps) {
     { label: 'All Categories', to: '/categories', icon: Grid, color: 'text-violet-600 dark:text-violet-400', active: location.pathname === '/categories' },
     { label: "Today's Deals", to: '/deals', icon: Flame, color: 'text-amber-600 dark:text-amber-400', active: location.pathname === '/deals' },
     { label: 'New Arrivals', to: '/shop?sort=newest', icon: Sparkles, color: 'text-rose-600 dark:text-rose-400', active: isNavActive('/shop', 'sort=newest') },
+    { label: 'Official Brands', to: '/brands', icon: Award, color: 'text-purple-600 dark:text-purple-400', active: location.pathname === '/brands' || location.pathname === '/stores' },
     { label: 'Track Orders', to: '/track', icon: Truck, color: 'text-indigo-600 dark:text-indigo-400', active: location.pathname === '/track' || (location.pathname === '/account' && location.search.includes('tab=tracking')) },
     { label: 'Help & Support', to: '/page/contact-us', icon: HelpCircle, color: 'text-teal-600 dark:text-teal-400', active: location.pathname === '/page/contact-us' },
   ];
 
-  const mobilePolicyLinks = [
-    { label: 'About adBay', to: '/page/about-us' },
-    { label: 'FAQs', to: '/page/faqs' },
-    { label: 'Return Policy', to: '/page/return-policy' },
-    { label: 'Terms & Conditions', to: '/page/terms-and-conditions' },
-    { label: 'Privacy Policy', to: '/page/privacy-policy' },
+  const policyLinks = [
+    { label: 'About adBay', to: '/page/about-us', icon: FileText, color: 'text-slate-600 dark:text-slate-300' },
+    { label: 'Contact Us', to: '/page/contact-us', icon: Headphones, color: 'text-teal-600 dark:text-teal-400' },
+    { label: 'FAQs', to: '/page/faqs', icon: HelpCircle, color: 'text-sky-600 dark:text-sky-400' },
+    { label: 'Return Policy', to: '/page/return-policy', icon: ShieldCheck, color: 'text-emerald-600 dark:text-[#1DB954]' },
+    { label: 'Terms & Conditions', to: '/page/terms-and-conditions', icon: FileText, color: 'text-amber-600 dark:text-amber-400' },
+    { label: 'Privacy Policy', to: '/page/privacy-policy', icon: Lock, color: 'text-indigo-600 dark:text-indigo-400' },
   ];
 
-  const hasDesktopAnnouncement = Boolean(
-    siteContent.announcementEnabled && siteContent.announcementText
+  const topCategories = categories.filter((c) => !c.parentId);
+  const countByCat = (catId: string) =>
+    products.filter((p) => p.categoryId === catId && p.status === 'active').length;
+
+  const activeCategorySlug = location.pathname.startsWith('/category/')
+    ? location.pathname.replace('/category/', '').split('/')[0]
+    : '';
+  const searchParams = new URLSearchParams(location.search);
+  const activeBrand = searchParams.get('brand') || '';
+  const activeAccountTab = searchParams.get('tab') || (location.pathname === '/track' ? 'tracking' : 'overview');
+
+  const recentProducts = recentlyViewedIds
+    .map((id) => products.find((p) => p.id === id))
+    .filter((p): p is NonNullable<typeof p> => Boolean(p))
+    .slice(0, 4);
+
+  const linkCls = (active: boolean) =>
+    `flex items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] text-[12.5px] font-semibold transition-colors whitespace-nowrap ${
+      active
+        ? 'bg-[#171717] text-[#9DFC03] dark:bg-[#242424] dark:text-[#9DFC03]'
+        : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100 dark:text-[#B3B3B3] dark:hover:text-white dark:hover:bg-[#1E1E1E]'
+    }`;
+
+  const sectionLabelCls =
+    'px-2.5 mb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#B3B3B3]/70';
+
+  const renderBagTile = () => (
+    <div className="bg-[#F3F5F2] dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 space-y-2">
+      <div className="flex items-center justify-between text-[12px]">
+        <span className="font-bold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+          <ShoppingBag className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03]" />
+          <span>Shopping Bag</span>
+        </span>
+        <span className="font-mono font-bold text-[#15803D] dark:text-[#9DFC03] tabular-nums">
+          {cartCount}
+        </span>
+      </div>
+      <Link
+        to="/cart"
+        onClick={onCloseMobile}
+        className="block w-full py-1.5 text-center bg-[#171717] hover:bg-[#262626] dark:bg-[#242424] dark:hover:bg-[#2E2E2E] text-[#9DFC03] font-bold text-[12px] rounded-full transition-colors"
+      >
+        Open Cart
+      </Link>
+    </div>
   );
 
-  const renderSidebarBody = (isMobileDrawer: boolean) => (
-    <div className="flex flex-col h-full bg-white dark:bg-[#000000] text-slate-600 dark:text-[#B3B3B3]">
-      {/* Announcement Strip Spacer (Desktop alignment with Header) */}
-      {!isMobileDrawer && hasDesktopAnnouncement && (
-        <div
-          className="hidden lg:block h-7 bg-slate-100 dark:bg-[#181818] border-b border-slate-200/80 dark:border-white/5 shrink-0"
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Brand header — aligned vertically with main header & bottom divider aligned with bottom menu line */}
-      <div className="border-b border-slate-200 dark:border-white/10 shrink-0">
-        <div className="px-4 h-14 lg:h-16 flex items-center justify-between">
-          <Link to="/" onClick={onCloseMobile} className="inline-flex items-center gap-1.5 group">
-            <span className="font-display text-[21px] font-black text-slate-900 dark:text-white tracking-tight leading-none">
-              adBay
-            </span>
-            <KenyaFlagIcon className="w-4 h-4" />
-          </Link>
-          {isMobileDrawer && (
-            <button
-              type="button"
-              onClick={onCloseMobile}
-              aria-label="Close navigation menu"
-              className="min-w-[40px] min-h-[40px] p-1.5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-[#B3B3B3] dark:hover:text-white dark:hover:bg-[#242424] flex items-center justify-center"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-        {!isMobileDrawer && (
-          <div className="hidden lg:block h-9" aria-hidden="true" />
-        )}
+  const renderCatalogSidebar = () => (
+    <div className="space-y-4">
+      <div>
+        <p className={sectionLabelCls}>Quick Browse</p>
+        <nav className="space-y-0.5" aria-label="Catalog navigation">
+          {[
+            { label: 'All Products', to: '/shop', icon: Search, color: 'text-sky-600 dark:text-sky-400', active: location.pathname === '/shop' && !location.search },
+            { label: "Today's Deals", to: '/deals', icon: Flame, color: 'text-amber-600 dark:text-amber-400', active: location.pathname === '/deals' },
+            { label: 'New Arrivals', to: '/shop?sort=newest', icon: Sparkles, color: 'text-rose-600 dark:text-rose-400', active: isNavActive('/shop', 'sort=newest') },
+            { label: 'Best Sellers', to: '/shop?sort=best_selling', icon: Tag, color: 'text-emerald-600 dark:text-[#1DB954]', active: isNavActive('/shop', 'sort=best_selling') },
+            { label: 'All Categories', to: '/categories', icon: Grid, color: 'text-violet-600 dark:text-violet-400', active: false },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link key={item.to} to={item.to} className={linkCls(item.active)}>
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Icon className={`w-4 h-4 shrink-0 ${item.active ? 'text-[#9DFC03]' : item.color}`} />
+                  <span className="truncate">{item.label}</span>
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
       </div>
 
-      {/* Scrollable Navigation */}
+      <div className="border-t border-slate-200 dark:border-white/10 pt-3">
+        <p className={sectionLabelCls}>Departments</p>
+        <nav className="space-y-0.5" aria-label="Departments">
+          {topCategories.slice(0, 12).map((cat) => {
+            const active = activeCategorySlug === cat.slug;
+            const count = countByCat(cat.id);
+            return (
+              <Link key={cat.id} to={`/category/${cat.slug}`} className={linkCls(active)}>
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <CategoryIcon
+                    category={cat}
+                    className={`w-4 h-4 ${
+                      cat.imageUrl
+                        ? ''
+                        : active
+                          ? 'bg-white/15 text-[#9DFC03]'
+                          : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-[#B3B3B3]'
+                    }`}
+                    iconClassName="w-2.5 h-2.5"
+                    rounded="full"
+                  />
+                  <span className="truncate">{cat.name}</span>
+                </span>
+                <span className={`text-[11px] tabular-nums shrink-0 ${active ? 'text-[#9DFC03]/90' : 'text-slate-400 dark:text-[#B3B3B3]/70'}`}>
+                  {count}
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      {brands.length > 0 && (
+        <div className="border-t border-slate-200 dark:border-white/10 pt-3">
+          <div className="flex items-center justify-between px-2.5 mb-1.5">
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#B3B3B3]/70">
+              Official Brands
+            </p>
+            <Link to="/brands" className="text-[10.5px] font-semibold text-[#15803D] dark:text-[#9DFC03] hover:underline">
+              All
+            </Link>
+          </div>
+          <nav className="space-y-0.5" aria-label="Official brands">
+            {brands.slice(0, 6).map((b) => {
+              const active = activeBrand.toLowerCase() === b.name.toLowerCase();
+              return (
+                <Link
+                  key={b.id}
+                  to={`/shop?brand=${encodeURIComponent(b.name)}`}
+                  className={linkCls(active)}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <BadgeCheck className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#9DFC03]' : 'text-[#15803D] dark:text-[#1DB954]'}`} />
+                    <span className="truncate">{b.name}</span>
+                  </span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderCategoriesSidebar = () => (
+    <div className="space-y-4">
+      <div>
+        <p className={sectionLabelCls}>Departments ({topCategories.length})</p>
+        <nav className="space-y-0.5" aria-label="Category index">
+          {topCategories.map((cat) => (
+            <Link key={cat.id} to={`/category/${cat.slug}`} className={linkCls(false)}>
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <CategoryIcon
+                  category={cat}
+                  className={`w-4 h-4 ${
+                    cat.imageUrl
+                      ? ''
+                      : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-[#B3B3B3]'
+                  }`}
+                  iconClassName="w-2.5 h-2.5"
+                  rounded="full"
+                />
+                <span className="truncate">{cat.name}</span>
+              </span>
+              <span className="text-[11px] tabular-nums text-slate-400 dark:text-[#B3B3B3]/70 shrink-0">
+                {countByCat(cat.id)}
+              </span>
+            </Link>
+          ))}
+        </nav>
+      </div>
+
+      <div className="border-t border-slate-200 dark:border-white/10 pt-3">
+        <p className={sectionLabelCls}>Collections</p>
+        <nav className="space-y-0.5">
+          <Link to="/deals" className={linkCls(false)}>
+            <span className="inline-flex items-center gap-2">
+              <Flame className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <span>Today's Deals</span>
+            </span>
+          </Link>
+          <Link to="/brands" className={linkCls(false)}>
+            <span className="inline-flex items-center gap-2">
+              <Award className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+              <span>Official Brands</span>
+            </span>
+          </Link>
+          <Link to="/shop?sort=newest" className={linkCls(false)}>
+            <span className="inline-flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+              <span>New Arrivals</span>
+            </span>
+          </Link>
+        </nav>
+      </div>
+    </div>
+  );
+
+  const renderBrandsSidebar = () => (
+    <div className="space-y-4">
+      <div>
+        <p className={sectionLabelCls}>Verified Brands</p>
+        <nav className="space-y-0.5" aria-label="Official brands directory">
+          {brands.slice(0, 14).map((b) => (
+            <Link
+              key={b.id}
+              to={`/shop?brand=${encodeURIComponent(b.name)}`}
+              className={linkCls(false)}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <BadgeCheck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+                <span className="truncate">{b.name}</span>
+              </span>
+            </Link>
+          ))}
+        </nav>
+      </div>
+
+      <div className="border-t border-slate-200 dark:border-white/10 pt-3 space-y-2 px-1">
+        <p className="px-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#B3B3B3]/70">
+          Brand Guarantee
+        </p>
+        <div className="space-y-1.5 text-[11.5px] text-slate-600 dark:text-[#B3B3B3] px-1.5">
+          <p className="flex items-start gap-2">
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0 mt-0.5" />
+            <span>100% genuine sourced items</span>
+          </p>
+          <p className="flex items-start gap-2">
+            <ShieldCheck className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+            <span>Manufacturer warranty support</span>
+          </p>
+          <p className="flex items-start gap-2">
+            <Truck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <span>Nationwide Kenya delivery</span>
+          </p>
+        </div>
+      </div>
+
+      <div className="bg-[#F3F5F2] dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 space-y-2">
+        <p className="text-[12px] font-bold text-slate-900 dark:text-white">Sell Your Brand</p>
+        <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] leading-snug">
+          Open an official storefront and reach verified shoppers across Kenya.
+        </p>
+        <Link
+          to="/sell"
+          className="block w-full py-1.5 text-center bg-[#171717] hover:bg-[#262626] text-[#9DFC03] font-bold text-[12px] rounded-full transition-colors"
+        >
+          Apply as Seller
+        </Link>
+      </div>
+    </div>
+  );
+
+  const renderProductSidebar = () => (
+    <div className="space-y-4">
+      <div>
+        <p className={sectionLabelCls}>Shopping Links</p>
+        <nav className="space-y-0.5" aria-label="Product navigation">
+          <Link to="/shop" className={linkCls(false)}>
+            <span className="inline-flex items-center gap-2">
+              <Search className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+              <span>All Products</span>
+            </span>
+          </Link>
+          <Link to="/categories" className={linkCls(false)}>
+            <span className="inline-flex items-center gap-2">
+              <Grid className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+              <span>Browse Categories</span>
+            </span>
+          </Link>
+          <Link to="/deals" className={linkCls(false)}>
+            <span className="inline-flex items-center gap-2">
+              <Flame className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <span>Today's Deals</span>
+            </span>
+          </Link>
+        </nav>
+      </div>
+
+      <div className="border-t border-slate-200 dark:border-white/10 pt-3 space-y-2 px-1">
+        <p className="px-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#B3B3B3]/70">
+          Buyer Protection
+        </p>
+        <div className="space-y-2 text-[11.5px] text-slate-600 dark:text-[#B3B3B3] px-1.5">
+          <p className="flex items-start gap-2">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0 mt-0.5" />
+            <span>Payment held safely until confirmed</span>
+          </p>
+          <p className="flex items-start gap-2">
+            <Truck className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+            <span>Home Delivery or Pick-Up Station</span>
+          </p>
+          <p className="flex items-start gap-2">
+            <CreditCard className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <span>M-Pesa STK, Paybill &amp; Cards</span>
+          </p>
+        </div>
+      </div>
+
+      {recentProducts.length > 0 && (
+        <div className="border-t border-slate-200 dark:border-white/10 pt-3 space-y-2">
+          <p className={sectionLabelCls}>Recently Viewed</p>
+          <div className="space-y-1.5">
+            {recentProducts.map((p) => (
+              <Link
+                key={p.id}
+                to={`/product/${p.slug}`}
+                className="flex items-center gap-2 p-1.5 rounded-[6px] hover:bg-slate-100 dark:hover:bg-[#1E1E1E] transition-colors"
+              >
+                <img
+                  src={p.images[0]}
+                  alt={p.name}
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 rounded-[4px] bg-white dark:bg-[#181818] border border-slate-200/80 dark:border-white/10 object-contain p-0.5 shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11.5px] text-slate-800 dark:text-white truncate">{p.name}</p>
+                  <p className="text-[11px] font-bold text-[#15803D] dark:text-[#9DFC03] tabular-nums">
+                    {formatKES(p.priceKES)}
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="border-t border-slate-200 dark:border-white/10 pt-3">
+        {renderBagTile()}
+      </div>
+    </div>
+  );
+
+  const renderCheckoutSidebar = () => (
+    <div className="space-y-4">
+      <div>
+        <p className={sectionLabelCls}>Order Steps</p>
+        <nav className="space-y-0.5" aria-label="Order progress">
+          <Link to="/cart" className={linkCls(location.pathname === '/cart')}>
+            <span className="inline-flex items-center gap-2">
+              <ShoppingCart className={`w-4 h-4 ${location.pathname === '/cart' ? 'text-[#9DFC03]' : 'text-emerald-600 dark:text-[#1DB954]'}`} />
+              <span>1. Shopping Cart ({cartCount})</span>
+            </span>
+          </Link>
+          <Link to="/checkout" className={linkCls(location.pathname === '/checkout')}>
+            <span className="inline-flex items-center gap-2">
+              <Lock className={`w-4 h-4 ${location.pathname === '/checkout' ? 'text-[#9DFC03]' : 'text-sky-600 dark:text-sky-400'}`} />
+              <span>2. Secure Checkout</span>
+            </span>
+          </Link>
+          <Link to="/account?tab=orders" className={linkCls(false)}>
+            <span className="inline-flex items-center gap-2">
+              <Package className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+              <span>3. Track My Orders</span>
+            </span>
+          </Link>
+        </nav>
+      </div>
+
+      <div className="border-t border-slate-200 dark:border-white/10 pt-3 space-y-2 px-1">
+        <p className="px-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#B3B3B3]/70">
+          Accepted Payments
+        </p>
+        <div className="space-y-1.5 text-[11.5px] text-slate-600 dark:text-[#B3B3B3] px-1.5">
+          <p className="flex items-center gap-2">
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0" />
+            <span>M-Pesa STK Push</span>
+          </p>
+          <p className="flex items-center gap-2">
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0" />
+            <span>M-Pesa Paybill</span>
+          </p>
+          <p className="flex items-center gap-2">
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0" />
+            <span>Mastercard / Visa</span>
+          </p>
+        </div>
+      </div>
+
+      <div className="bg-[#F3F5F2] dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 space-y-1.5">
+        <p className="text-[12px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+          <Headphones className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+          <span>Need Order Help?</span>
+        </p>
+        <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3]">{siteContent.contactPhone}</p>
+        <Link to="/page/contact-us" className="inline-block text-[11.5px] font-semibold text-[#15803D] dark:text-[#9DFC03] hover:underline">
+          Contact Support →
+        </Link>
+      </div>
+    </div>
+  );
+
+  const renderAccountSidebar = () => (
+    <div className="space-y-4">
+      <div>
+        <p className={sectionLabelCls}>My Account</p>
+        <nav className="space-y-0.5" aria-label="Account sections">
+          {[
+            { label: 'Overview', tab: 'overview', icon: UserIcon, color: 'text-emerald-600 dark:text-[#1DB954]' },
+            { label: 'My Orders', tab: 'orders', icon: Package, color: 'text-sky-600 dark:text-sky-400' },
+            { label: 'Track Delivery', tab: 'tracking', icon: Truck, color: 'text-indigo-600 dark:text-indigo-400' },
+            { label: 'Wishlist', tab: 'wishlist', icon: Heart, color: 'text-rose-600 dark:text-rose-400' },
+            { label: 'Addresses', tab: 'addresses', icon: MapPin, color: 'text-amber-600 dark:text-amber-400' },
+            { label: 'Notifications', tab: 'notifications', icon: Bell, color: 'text-violet-600 dark:text-violet-400' },
+            { label: 'Support', tab: 'support', icon: Headphones, color: 'text-teal-600 dark:text-teal-400' },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = activeAccountTab === item.tab;
+            return (
+              <Link
+                key={item.tab}
+                to={`/account?tab=${item.tab}`}
+                className={linkCls(active)}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#9DFC03]' : item.color}`} />
+                  <span>{item.label}</span>
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="border-t border-slate-200 dark:border-white/10 pt-3 space-y-2">
+        <p className={sectionLabelCls}>Quick Actions</p>
+        <Link to="/shop" className={linkCls(false)}>
+          <span className="inline-flex items-center gap-2">
+            <Search className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+            <span>Continue Shopping</span>
+          </span>
+        </Link>
+        {!user && (
+          <Link to="/auth" className={linkCls(false)}>
+            <span className="inline-flex items-center gap-2">
+              <Lock className="w-4 h-4 text-emerald-600 dark:text-[#1DB954]" />
+              <span>Sign In / Register</span>
+            </span>
+          </Link>
+        )}
+        {renderBagTile()}
+      </div>
+    </div>
+  );
+
+  const renderInfoSidebar = () => (
+    <div className="space-y-4">
+      <div>
+        <p className={sectionLabelCls}>Information &amp; Help</p>
+        <nav className="space-y-0.5" aria-label="Information pages">
+          {policyLinks.map((item) => {
+            const Icon = item.icon;
+            const active = location.pathname === item.to;
+            return (
+              <Link key={item.to} to={item.to} className={linkCls(active)}>
+                <span className="inline-flex items-center gap-2">
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#9DFC03]' : item.color}`} />
+                  <span>{item.label}</span>
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      {!isAdmin && (
+        <div className="border-t border-slate-200 dark:border-white/10 pt-3">
+          <p className={sectionLabelCls}>Partner With adBay</p>
+          <nav className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onCloseMobile?.();
+                openBecomePartnerModal();
+              }}
+              className={`w-full text-left cursor-pointer ${linkCls(false)}`}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Store className="w-4 h-4 text-emerald-600 dark:text-[#1DB954]" />
+                <span>Become Partner</span>
+              </span>
+            </button>
+          </nav>
+        </div>
+      )}
+
+      <div className="bg-[#F3F5F2] dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 text-[11.5px] text-slate-600 dark:text-[#B3B3B3] space-y-1">
+        <p className="font-bold text-slate-900 dark:text-white">Customer Support</p>
+        <p className="truncate">{siteContent.contactEmail}</p>
+        <p>{siteContent.contactPhone}</p>
+      </div>
+    </div>
+  );
+
+  const renderDesktopBody = () => {
+    switch (activeVariant) {
+      case 'catalog':
+        return renderCatalogSidebar();
+      case 'categories':
+        return renderCategoriesSidebar();
+      case 'brands':
+        return renderBrandsSidebar();
+      case 'product':
+        return renderProductSidebar();
+      case 'checkout':
+        return renderCheckoutSidebar();
+      case 'account':
+        return renderAccountSidebar();
+      case 'info':
+      default:
+        return renderInfoSidebar();
+    }
+  };
+
+  const renderMobileDrawerBody = () => (
+    <div className="flex flex-col h-full bg-white dark:bg-[#000000] text-slate-600 dark:text-[#B3B3B3]">
+      <div className="border-b border-slate-200 dark:border-white/10 shrink-0 px-4 h-14 flex items-center justify-between">
+        <Link to="/" onClick={onCloseMobile} className="inline-flex items-center gap-1.5 group">
+          <span className="font-display text-[21px] font-black text-slate-900 dark:text-white tracking-tight leading-none">
+            adBay
+          </span>
+          <KenyaFlagIcon className="w-4 h-4" />
+        </Link>
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          aria-label="Close navigation menu"
+          className="min-w-[40px] min-h-[40px] p-1.5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-[#B3B3B3] dark:hover:text-white dark:hover:bg-[#242424] flex items-center justify-center"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
       <div className="flex-1 overflow-y-auto dark-scrollbar px-2.5 py-3 space-y-4">
         <div>
-          <p className="px-2.5 mb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#B3B3B3]/70">
-            Marketplace
-          </p>
+          <p className={sectionLabelCls}>Marketplace</p>
           <nav className="space-y-0.5" aria-label="Primary marketplace navigation">
             {discoverLinks.map((item) => {
               const Icon = item.icon;
@@ -107,74 +649,54 @@ export function LeftSidebar({ mobileOpen, onCloseMobile }: LeftSidebarProps) {
                   key={item.to}
                   to={item.to}
                   onClick={onCloseMobile}
-                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-[6px] text-[13px] font-semibold transition-colors whitespace-nowrap ${
-                    item.active
-                      ? 'bg-slate-100 text-slate-900 dark:bg-[#242424] dark:text-white'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-[#B3B3B3] dark:hover:text-white dark:hover:bg-[#181818]'
-                  }`}
+                  className={linkCls(item.active)}
                 >
-                  <Icon className={`w-4 h-4 shrink-0 ${item.color}`} />
-                  <span>{item.label}</span>
+                  <span className="inline-flex items-center gap-2.5">
+                    <Icon className={`w-4 h-4 shrink-0 ${item.active ? 'text-[#9DFC03]' : item.color}`} />
+                    <span>{item.label}</span>
+                  </span>
                 </Link>
               );
             })}
           </nav>
         </div>
 
-        {/* Important Info & Policy Links (Moved from hidden mobile footer into mobile menu) */}
-        {isMobileDrawer && (
-          <div className="border-t border-slate-200 dark:border-white/10 pt-3 space-y-1.5">
-            <p className="px-2.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-[#B3B3B3]/70">
-              Information &amp; Policies
-            </p>
-            <div className="grid grid-cols-2 gap-1 px-1">
-              {mobilePolicyLinks.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  onClick={onCloseMobile}
-                  className="px-2 py-1.5 rounded-[6px] text-[12px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-[#B3B3B3] dark:hover:text-white dark:hover:bg-[#181818]"
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-            <div className="px-2.5 pt-1 text-[11.5px] text-slate-500 dark:text-[#B3B3B3] space-y-0.5">
-              <p className="truncate font-medium text-slate-700 dark:text-white">{siteContent.contactEmail}</p>
-              <p>{siteContent.contactPhone} · KES Retail</p>
-            </div>
+        <div className="border-t border-slate-200 dark:border-white/10 pt-3 space-y-1.5">
+          <p className={sectionLabelCls}>Information &amp; Policies</p>
+          <div className="grid grid-cols-2 gap-1 px-1">
+            {policyLinks.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={onCloseMobile}
+                className="px-2 py-1.5 rounded-[6px] text-[12px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-[#B3B3B3] dark:hover:text-white dark:hover:bg-[#181818]"
+              >
+                {item.label}
+              </Link>
+            ))}
           </div>
-        )}
-
-        {/* Shopping Bag Summary Tile */}
-        <div className="bg-slate-50 dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 space-y-2">
-          <div className="flex items-center justify-between text-[12px]">
-            <span className="font-bold text-slate-900 dark:text-white">Shopping Bag</span>
-            <span className="font-mono font-bold text-[#15803D] dark:text-[#1DB954] tabular-nums">
-              {cartCount} item(s)
-            </span>
+          <div className="px-2.5 pt-1 text-[11.5px] text-slate-500 dark:text-[#B3B3B3] space-y-0.5">
+            <p className="truncate font-medium text-slate-700 dark:text-white">{siteContent.contactEmail}</p>
+            <p>{siteContent.contactPhone} · KES Retail</p>
           </div>
-          <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] leading-snug">
-            Multi-seller checkout with M-Pesa STK Push, Paybill &amp; nationwide delivery.
-          </p>
-          <Link
-            to="/cart"
-            onClick={onCloseMobile}
-            className="block w-full py-1.5 text-center bg-slate-900 hover:bg-slate-800 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-white font-bold text-[12px] rounded-full transition-colors"
-          >
-            Open Cart
-          </Link>
         </div>
+
+        {renderBagTile()}
       </div>
     </div>
   );
 
   return (
     <>
-      {/* Fixed Desktop Sidebar */}
-      <aside className="hidden lg:block w-[240px] shrink-0 h-screen sticky top-0 border-r border-slate-200 dark:border-white/10 bg-white dark:bg-[#000000]">
-        {renderSidebarBody(false)}
-      </aside>
+      {/* Context-Specific Desktop Left Sidebar (Hidden on Homepage) */}
+      {activeVariant !== 'none' && (
+        <aside
+          aria-label={`${activeVariant} sidebar`}
+          className="hidden lg:block w-[236px] shrink-0 self-start sticky top-[126px] max-h-[calc(100vh-126px)] overflow-y-auto dark-scrollbar border-r border-slate-200 dark:border-white/10 bg-white dark:bg-[#0D0D0D] px-2.5 py-3.5"
+        >
+          {renderDesktopBody()}
+        </aside>
+      )}
 
       {/* Mobile Pop-up Menu Modal */}
       {mobileOpen && (
@@ -190,7 +712,7 @@ export function LeftSidebar({ mobileOpen, onCloseMobile }: LeftSidebarProps) {
             aria-hidden="true"
           />
           <div className="relative w-full max-w-[340px] max-h-[82vh] rounded-[14px] overflow-hidden bg-white dark:bg-[#000000] border border-slate-200 dark:border-white/15 shadow-2xl z-10 flex flex-col">
-            {renderSidebarBody(true)}
+            {renderMobileDrawerBody()}
           </div>
         </div>
       )}

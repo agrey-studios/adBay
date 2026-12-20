@@ -554,7 +554,7 @@ export function ProductDetailPage() {
                 type="button"
                 disabled={product.stock <= 0}
                 onClick={() => addToCart(product, quantity, variationSummary)}
-                className="py-2.5 px-4 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-40 text-black text-[13px] font-bold rounded-[6px] flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                className="py-2.5 px-4 bg-transparent hover:bg-[#171717] hover:text-white border border-[#171717] dark:border-white/75 dark:text-white dark:hover:bg-white dark:hover:text-[#171717] disabled:opacity-40 text-[#171717] text-[13px] font-bold rounded-[6px] flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
               >
                 <ShoppingCart className="w-4 h-4" />
                 <span>Add to Cart</span>

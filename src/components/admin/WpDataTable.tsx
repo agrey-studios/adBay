@@ -58,10 +58,10 @@ export function WpPageHeader({
     <div className="space-y-3 pb-4 border-b border-slate-200 dark:border-white/10">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-[20px] font-bold text-[#1D2327] dark:text-white leading-tight tracking-tight">
+          <h1 className="text-[20px] font-bold text-[#171717] dark:text-white leading-tight tracking-tight">
             {title}
           </h1>
-          <p className="text-[13px] text-[#646970] dark:text-[#A0A5AA] mt-0.5">
+          <p className="text-[13px] text-[#666666] dark:text-[#A3A3A3] mt-0.5">
             {description}
           </p>
         </div>
@@ -71,7 +71,7 @@ export function WpPageHeader({
             <button
               type="button"
               onClick={onPrimaryAction}
-              className="h-[36px] px-4 bg-[#1DB954] hover:bg-[#19a64b] text-[#051B0C] font-bold text-[13px] rounded-[4px] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              className="h-[36px] px-4 bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] font-bold text-[13px] rounded-[8px] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {primaryActionLabel}
             </button>
@@ -87,15 +87,19 @@ export function WpPageHeader({
                 key={st.id}
                 type="button"
                 onClick={() => onSubTabChange(st.id)}
-                className={`h-[34px] px-3 text-[13px] rounded-[4px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`h-[34px] px-3 text-[13px] rounded-[7px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-white dark:bg-[#242424] border-slate-300 dark:border-white/20 text-[#1D2327] dark:text-white font-semibold'
-                    : 'bg-transparent border-transparent text-[#646970] dark:text-[#A0A5AA] hover:text-[#1D2327] dark:hover:text-white'
+                    ? 'bg-[#171717] border-[#171717] text-[#9DFC03] font-bold dark:bg-[#262626] dark:border-[#9DFC03]/50'
+                    : 'bg-transparent border-transparent text-[#666666] dark:text-[#A3A3A3] hover:text-[#171717] hover:bg-[#F3F5F2] dark:hover:text-white dark:hover:bg-[#222222]'
                 }`}
               >
                 {st.label}
                 {typeof st.count === 'number' && (
-                  <span className="ml-1.5 text-[12px] text-[#646970] dark:text-[#8C8F94] tabular-nums">
+                  <span
+                    className={`ml-1.5 text-[12px] tabular-nums ${
+                      active ? 'text-[#9DFC03]/85' : 'text-[#666666] dark:text-[#A3A3A3]'
+                    }`}
+                  >
                     ({st.count})
                   </span>
                 )}

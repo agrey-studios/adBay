@@ -14,7 +14,7 @@ import { checkSimilarOrRegisteredContacts, registerContactHashes } from '../serv
 import { slugify } from '../utils/format';
 
 export function SellOnboardingPage() {
-  const { user, userProfile, sellerProfile, settings, showToast } = useMarketplace();
+  const { user, userProfile, sellerProfile, isAdmin, openBecomePartnerModal, settings, showToast } = useMarketplace();
   const { confirmAction } = useConfirmAction();
   const navigate = useNavigate();
 
@@ -91,6 +91,28 @@ export function SellOnboardingPage() {
           <Link to="/seller" className="inline-block px-5 py-2 bg-[#1DB954] hover:bg-[#1ED760] text-black text-[13px] font-bold rounded-[6px]">
             Open Seller Dashboard
           </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12">
+        <SeoHead title="Become a Seller | adBay" description="Apply to sell on adBay through our guided partner application." />
+        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 text-center space-y-4 shadow-xs dark:shadow-none">
+          <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#9dfc03] mx-auto" />
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Apply to Sell on adBay</h1>
+          <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
+            Only adBay administrators register seller accounts directly. Submit your details through the guided Become Partner form for review.
+          </p>
+          <button
+            type="button"
+            onClick={() => openBecomePartnerModal('seller')}
+            className="inline-flex items-center justify-center px-5 py-2.5 bg-[#9dfc03] hover:bg-[#8de600] text-[#171717] text-[13px] font-bold rounded-full cursor-pointer"
+          >
+            Become Partner
+          </button>
         </div>
       </div>
     );
@@ -371,7 +393,14 @@ export function SellOnboardingPage() {
                 Default marketplace commission is <strong className="text-slate-900 dark:text-white">{settings.defaultCommissionRate}%</strong> ({(settings.defaultCommissionRate / 100).toFixed(2)}) applied to actual product selling prices after applicable discounts. Delivery charges are excluded from commission.
               </li>
               <li>
-                Example: On a <strong className="text-slate-900 dark:text-white">KSh 10,000</strong> product order, adBay retains <strong className="text-slate-900 dark:text-white">KSh 700</strong> ({settings.defaultCommissionRate}%) and your net earnings are <strong className="text-[#15803D] dark:text-[#1DB954]">KSh 9,300</strong>.
+                Example: On a <strong className="text-slate-900 dark:text-white">KSh 10,000</strong> product order, adBay retains{' '}
+                <strong className="text-slate-900 dark:text-white">
+                  KSh {Math.round((10000 * settings.defaultCommissionRate) / 100).toLocaleString()}
+                </strong>{' '}
+                ({settings.defaultCommissionRate}%) and your net earnings are{' '}
+                <strong className="text-[#15803D] dark:text-[#1DB954]">
+                  KSh {(10000 - Math.round((10000 * settings.defaultCommissionRate) / 100)).toLocaleString()}
+                </strong>.
               </li>
               <li>
                 Weekly settlements run every <strong className="text-slate-900 dark:text-white">{settings.settlementDay || 'Monday'}</strong> for eligible completed orders. Disputed orders and open refund requests are withheld until resolved.

@@ -15,7 +15,6 @@ import type {
   PickupStation,
   Shipment,
 } from '../../types/logistics';
-import { formatKES } from '../../utils/format';
 
 interface LogisticsNetworkMapProps {
   branches: LogisticsBranch[];
@@ -161,7 +160,7 @@ export function LogisticsNetworkMap({
           kind: 'station',
           title: st.name,
           subtitle: `${st.town}, ${st.county} · ${st.companyName}`,
-          detail: `Load ${st.activeParcelsCount}/${st.capacityParcels} · Collection ${formatKES(st.feeKES)}`,
+          detail: `Load ${st.activeParcelsCount}/${st.capacityParcels} · No collection fee (prepaid)`,
           lat: st.lat,
           lng: st.lng,
           badge: 'Pickup Station',

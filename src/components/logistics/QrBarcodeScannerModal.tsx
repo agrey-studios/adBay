@@ -219,7 +219,7 @@ export function QrBarcodeScannerModal({
     }
     if (!matched.paymentVerified || !matched.releasedForFulfilment) {
       setStatusFeedback(
-        'Payment-Before-Fulfilment Lock: This shipment is awaiting payment verification and cannot be scanned into custody.'
+        'Payment verification is required before this shipment can be scanned into custody.'
       );
       return;
     }
@@ -291,7 +291,7 @@ export function QrBarcodeScannerModal({
   const handleSyncQueue = async () => {
     const ok = await confirmAction({
       title: 'Sync Offline Custody Scans',
-      message: `Upload ${offlineQueue.length} queued offline custody scan(s) to Firestore now?`,
+      message: `Upload ${offlineQueue.length} queued offline custody scan(s) now?`,
       confirmLabel: 'Sync Scans',
     });
     if (!ok) return;
@@ -354,7 +354,7 @@ export function QrBarcodeScannerModal({
               <span>{cameraActive ? 'Stop Camera' : 'Open Camera Scanner'}</span>
             </button>
             <span className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3]">
-              Supports QR labels, Code-128 barcodes, or manual tracking lookup.
+              Supports QR labels, barcodes, or manual tracking lookup.
             </span>
           </div>
 

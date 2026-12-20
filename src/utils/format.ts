@@ -100,6 +100,7 @@ export interface OrderModeSummary {
 
 export function getOrderModeSummary(params: {
   deliveryMethod?: string;
+  deliveryMethodCode?: string;
   fulfilmentMethod?: string;
   pickupPointName?: string;
   pickupPointId?: string;
@@ -108,6 +109,7 @@ export function getOrderModeSummary(params: {
 }): OrderModeSummary {
   const {
     deliveryMethod,
+    deliveryMethodCode,
     fulfilmentMethod,
     pickupPointName,
     pickupPointId,
@@ -117,22 +119,29 @@ export function getOrderModeSummary(params: {
 
   const isPickupStation =
     deliveryMethod === 'pickup' ||
+    deliveryMethodCode === 'pickup_station' ||
     fulfilmentMethod === 'pickup_station' ||
     Boolean(pickupPointName) ||
     Boolean(pickupPointId);
+
+  const isOfficeDelivery = !isPickupStation && deliveryMethodCode === 'office_delivery';
 
   const shippingModeLabel =
     deliveryMethod === 'express'
       ? 'Express Dispatch'
       : isPickupStation || deliveryMethod === 'pickup'
         ? 'Pick Up Station'
-        : 'Home Delivery';
+        : isOfficeDelivery
+          ? 'Office Delivery'
+          : 'Home Delivery';
 
   const pickupCollectionLabel = isPickupStation
     ? pickupPointName
       ? `Pick Up Station: ${pickupPointName}`
       : 'Pick Up Station Collection'
-    : 'Doorstep Delivery';
+    : isOfficeDelivery
+      ? 'Office / Reception Delivery'
+      : 'Doorstep Delivery';
 
   let carrierLabel = 'adBay Fulfilment';
   if (fulfilmentMethod === 'logistics_partner' || logisticsCompanyName) {

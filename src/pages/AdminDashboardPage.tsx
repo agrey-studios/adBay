@@ -30,6 +30,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
   SlidersHorizontal,
   Store as StoreIcon,
   Sun,
@@ -42,6 +43,7 @@ import {
   addDoc,
   collection,
   doc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -50,7 +52,7 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType, uploadMarketplaceFile } from '../lib/firebase';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useConfirmAction } from '../context/ConfirmActionContext';
 import { AdminModuleKey, SYSTEM_ROLE_LABELS } from '../lib/rbac';
@@ -88,10 +90,22 @@ import type {
   LogisticsBranch,
   LogisticsCompany,
   LogisticsTransaction,
+  PartnerApplication,
   PickupStation,
   Shipment,
+  TrackingEvent,
 } from '../types/logistics';
+import {
+  approveAndRegisterPartnerApplication,
+  rejectPartnerApplication,
+} from '../services/logisticsService';
 import { SeoHead } from '../components/common/SeoHead';
+import { KenyaFlagIcon } from '../components/common/KenyaFlagIcon';
+import { RoleSwitcher } from '../components/common/RoleSwitcher';
+import {
+  getStoredDashboardAvatar,
+  setStoredDashboardAvatar,
+} from '../utils/dashboardBranding';
 import { formatKES, formatTimestamp } from '../utils/format';
 import { maskEmail } from '../utils/privacy';
 import {
@@ -131,6 +145,7 @@ type AdminPageId =
   | 'audit'
   | 'users'
   | 'sellers'
+  | 'partner_applications'
   | 'stores'
   | 'products'
   | 'categories'
@@ -177,6 +192,7 @@ const ADMIN_NAV_ITEMS: NavItemConfig[] = [
   // MARKETPLACE
   { id: 'users', label: 'Users', group: 'MARKETPLACE', icon: Users, iconColor: 'text-blue-600 dark:text-blue-400', permissionCheck: (p) => p('users') },
   { id: 'sellers', label: 'Sellers', group: 'MARKETPLACE', icon: ShieldCheck, iconColor: 'text-teal-600 dark:text-teal-400', permissionCheck: (p) => p('sellers') },
+  { id: 'partner_applications', label: 'Partner Applications', group: 'MARKETPLACE', icon: FileText, iconColor: 'text-emerald-600 dark:text-emerald-400', permissionCheck: (p) => p('sellers') || p('logistics') },
   { id: 'stores', label: 'Stores', group: 'MARKETPLACE', icon: StoreIcon, iconColor: 'text-indigo-600 dark:text-indigo-400', permissionCheck: (p) => p('stores') },
   { id: 'products', label: 'Products', group: 'MARKETPLACE', icon: Package, iconColor: 'text-amber-600 dark:text-amber-400', permissionCheck: (p) => p('products') },
   { id: 'categories', label: 'Categories', group: 'MARKETPLACE', icon: FolderTree, iconColor: 'text-orange-600 dark:text-orange-400', permissionCheck: (p) => p('categories') },
@@ -243,7 +259,7 @@ export function AdminDashboardPage() {
     seedCatalogNow,
     showToast,
   } = useMarketplace();
-  const { confirmAction, confirmEnabled, setConfirmEnabled } = useConfirmAction();
+  const { confirmAction } = useConfirmAction();
 
   const visibleNavItems = useMemo(
     () => ADMIN_NAV_ITEMS.filter((item) => item.permissionCheck((m) => hasPermission(m))),
@@ -355,6 +371,12 @@ export function AdminDashboardPage() {
   const [logisticsExceptions, setLogisticsExceptions] = useState<DeliveryException[]>([]);
   const [logisticsTransactions, setLogisticsTransactions] = useState<LogisticsTransaction[]>([]);
   const [logisticsArchives, setLogisticsArchives] = useState<LogisticsArchive[]>([]);
+  const [trackingEvents, setTrackingEvents] = useState<TrackingEvent[]>([]);
+  const [partnerApps, setPartnerApps] = useState<PartnerApplication[]>([]);
+  const [partnerAppSearch, setPartnerAppSearch] = useState('');
+  const [processingAppId, setProcessingAppId] = useState<string | null>(null);
+  const [adminAvatarUrl, setAdminAvatarUrl] = useState('');
+  const [uploadingAdminAvatar, setUploadingAdminAvatar] = useState(false);
 
   // Audit & Settings state
   const [auditSearch, setAuditSearch] = useState('');
@@ -387,6 +409,14 @@ export function AdminDashboardPage() {
     setCatShippingRates(nextCat);
     setSupportEmail(settings.supportEmail);
   }, [settings]);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setAdminAvatarUrl('');
+      return;
+    }
+    setAdminAvatarUrl(getStoredDashboardAvatar(user.uid, 'admin'));
+  }, [user?.uid]);
 
   useEffect(() => {
     if (!user || !isAdmin) return;
@@ -424,6 +454,8 @@ export function AdminDashboardPage() {
       onSnapshot(collection(db, 'delivery_exceptions'), (s) => setLogisticsExceptions(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DeliveryException, 'id'>) }))), () => {}),
       onSnapshot(collection(db, 'logistics_transactions'), (s) => setLogisticsTransactions(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LogisticsTransaction, 'id'>) }))), () => {}),
       onSnapshot(collection(db, 'logistics_archives'), (s) => setLogisticsArchives(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LogisticsArchive, 'id'>) }))), () => {}),
+      onSnapshot(query(collection(db, 'tracking_events'), orderBy('createdAt', 'desc'), limit(120)), (s) => setTrackingEvents(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TrackingEvent, 'id'>) }))), () => {}),
+      onSnapshot(query(collection(db, 'partner_applications'), orderBy('createdAt', 'desc'), limit(100)), (s) => setPartnerApps(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PartnerApplication, 'id'>) }))), () => {}),
     ];
     return () => subs.forEach((u) => u());
   }, [user, isAdmin]);
@@ -719,13 +751,13 @@ export function AdminDashboardPage() {
                     type="button"
                     title={item.label}
                     onClick={() => selectPage(item.id)}
-                    className={`w-full h-9 rounded-[4px] flex items-center justify-center transition-colors cursor-pointer ${
+                    className={`w-full h-9 rounded-[7px] flex items-center justify-center transition-colors cursor-pointer ${
                       active
-                        ? 'bg-white dark:bg-[#26292C] ring-1 ring-[#1DB954] shadow-2xs'
-                        : 'hover:bg-white/80 dark:hover:bg-[#26292C]'
+                        ? 'bg-[#171717] dark:bg-[#262626] ring-1 ring-[#9DFC03] shadow-2xs'
+                        : 'hover:bg-white dark:hover:bg-[#242424]'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 ${item.iconColor}`} />
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#9DFC03]' : item.iconColor}`} />
                   </button>
                 );
               })}
@@ -735,11 +767,11 @@ export function AdminDashboardPage() {
 
         const isGroupOpen = openGroup === groupName || items.some((i) => i.id === tab);
         return (
-          <div key={groupName} className="border-b border-[#DCDCDE] dark:border-white/10 last:border-b-0 pb-1">
+          <div key={groupName} className="border-b border-[#D4D9D1] dark:border-white/10 last:border-b-0 pb-1">
             <button
               type="button"
               onClick={() => setOpenGroup((prev) => (prev === groupName ? null : groupName))}
-              className="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-bold tracking-wider uppercase text-[#646970] dark:text-[#8C8F94] hover:text-[#1D2327] dark:hover:text-white cursor-pointer"
+              className="w-full px-3 py-1.5 flex items-center justify-between text-[10.5px] font-bold tracking-wider uppercase text-[#666666] dark:text-[#A3A3A3] hover:text-[#171717] dark:hover:text-white cursor-pointer"
             >
               <span className="truncate">{groupName}</span>
               <ChevronDown
@@ -758,13 +790,13 @@ export function AdminDashboardPage() {
                       key={item.id}
                       type="button"
                       onClick={() => selectPage(item.id)}
-                      className={`w-full h-[34px] px-2.5 rounded-[4px] flex items-center gap-2.5 text-[13px] text-left transition-colors cursor-pointer ${
+                      className={`w-full h-[35px] px-2.5 rounded-[7px] flex items-center gap-2.5 text-[12.5px] text-left transition-colors cursor-pointer ${
                         active
-                          ? 'bg-white dark:bg-[#26292C] text-[#1D2327] dark:text-white font-bold border-l-[3px] border-[#1DB954] shadow-2xs'
-                          : 'border-l-[3px] border-transparent text-[#2C3338] dark:text-[#D4D4D4] hover:bg-white/80 dark:hover:bg-[#26292C] hover:text-[#1D2327] dark:hover:text-white font-medium'
+                          ? 'bg-[#171717] dark:bg-[#262626] text-white font-bold border-l-[3px] border-[#9DFC03] shadow-xs'
+                          : 'border-l-[3px] border-transparent text-[#171717] dark:text-[#D4D4D4] hover:bg-white dark:hover:bg-[#242424] hover:text-[#171717] dark:hover:text-white font-medium'
                       }`}
                     >
-                      <Icon className={`w-4 h-4 shrink-0 ${item.iconColor}`} />
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#9DFC03]' : item.iconColor}`} />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -784,17 +816,17 @@ export function AdminDashboardPage() {
         description="WordPress-inspired administration console for adBay."
       />
 
-      {/* TOP ADMINISTRATION BAR (~52px) */}
+      {/* TOP ADMINISTRATION BAR */}
       <header
         ref={topBarRef}
-        className="h-[52px] sticky top-0 z-40 bg-white dark:bg-[#181818] border-b border-[#C3C4C7] dark:border-white/10 px-3 sm:px-4 flex items-center justify-between gap-3"
+        className="h-[58px] sticky top-0 z-40 bg-white dark:bg-[#141414] border-b border-[#E5E8E3] dark:border-white/10 px-3 sm:px-5 flex items-center justify-between gap-3 shadow-2xs"
       >
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open navigation menu"
-            className="lg:hidden w-8 h-8 rounded-[4px] border border-[#C3C4C7] dark:border-white/15 flex items-center justify-center text-[#1D2327] dark:text-white hover:bg-[#F0F0F1] dark:hover:bg-[#242424] cursor-pointer"
+            className="lg:hidden w-9 h-9 rounded-[8px] border border-[#171717]/70 dark:border-white/25 bg-[#F3F5F2] dark:bg-[#222222] flex items-center justify-center text-[#171717] dark:text-white hover:bg-[#E7EBE5] dark:hover:bg-[#2C2C2C] cursor-pointer"
           >
             <Menu className="w-4 h-4" />
           </button>
@@ -802,7 +834,7 @@ export function AdminDashboardPage() {
             type="button"
             onClick={() => setSidebarCollapsed((c) => !c)}
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden lg:inline-flex w-8 h-8 rounded-[4px] border border-[#C3C4C7] dark:border-white/15 items-center justify-center text-[#50575E] dark:text-[#D4D4D4] hover:bg-[#F0F0F1] dark:hover:bg-[#242424] cursor-pointer"
+            className="hidden lg:inline-flex w-8 h-8 rounded-[7px] border border-[#171717]/60 dark:border-white/25 bg-[#F3F5F2] dark:bg-[#222222] items-center justify-center text-[#171717] dark:text-white hover:bg-[#E7EBE5] dark:hover:bg-[#2C2C2C] cursor-pointer"
           >
             {sidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
@@ -810,16 +842,21 @@ export function AdminDashboardPage() {
           <button
             type="button"
             onClick={() => selectPage('overview')}
-            className="flex items-center gap-1.5 font-bold text-[15px] tracking-tight text-[#1D2327] dark:text-white cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            <span className="w-6 h-6 rounded-[4px] bg-[#1DB954] text-[#051B0C] font-extrabold text-[12px] inline-flex items-center justify-center">
-              aB
+            <span className="font-display font-black text-[20px] sm:text-[22px] tracking-tight text-[#171717] dark:text-white leading-none">
+              adBay
             </span>
-            <span className="hidden sm:inline">adBay Admin</span>
+            <KenyaFlagIcon className="w-4 h-4 shrink-0" />
           </button>
 
-          <span className="hidden md:inline text-[#C3C4C7] dark:text-white/20">/</span>
-          <span className="text-[13.5px] font-semibold text-[#50575E] dark:text-[#B3B3B3] truncate">
+          <span className="hidden sm:inline-block h-5 w-px bg-[#171717]/20 dark:bg-white/20 mx-0.5 shrink-0" />
+          <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-[6px] bg-[#171717] text-[#9DFC03] text-[11px] font-bold whitespace-nowrap shrink-0 dark:bg-[#9DFC03]/15 dark:border dark:border-[#9DFC03]/30">
+            Admin Console
+          </span>
+
+          <span className="hidden md:inline text-[#171717]/25 dark:text-white/20">/</span>
+          <span className="text-[13px] font-semibold text-[#666666] dark:text-[#A3A3A3] truncate">
             {activeNavItem.label}
           </span>
         </div>
@@ -955,13 +992,23 @@ export function AdminDashboardPage() {
             )}
           </div>
 
+          {/* Go to Shop Link */}
+          <Link
+            to="/shop"
+            className="h-9 px-2.5 sm:px-3 rounded-[8px] border border-[#171717] bg-[#171717] hover:bg-[#262626] text-[12px] font-bold text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 dark:border-white/25 dark:bg-[#222222] dark:hover:bg-[#2E2E2E]"
+          >
+            <ShoppingBag className="w-3.5 h-3.5 text-[#9DFC03]" />
+            <span className="hidden md:inline">Go to Shop</span>
+          </Link>
+
           {/* View Website Link */}
           <Link
             to="/"
-            className="h-[32px] px-2.5 rounded-[4px] border border-[#C3C4C7] dark:border-white/15 bg-white dark:bg-[#1E1E1E] text-[12.5px] font-medium text-[#1D2327] dark:text-white hover:bg-[#F6F7F7] dark:hover:bg-[#262626] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            title="View Website"
+            className="hidden xl:inline-flex h-9 px-2.5 rounded-[8px] border border-[#171717]/70 dark:border-white/25 bg-[#F3F5F2] dark:bg-[#222222] text-[12px] font-semibold text-[#171717] dark:text-white hover:bg-[#E7EBE5] dark:hover:bg-[#2C2C2C] items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <ExternalLink className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">View Website</span>
+            <span>Home</span>
           </Link>
 
           {/* Admin Profile Dropdown */}
@@ -973,17 +1020,75 @@ export function AdminDashboardPage() {
                 setNotifOpen(false);
                 setSearchOpen(false);
               }}
-              className="h-[32px] px-2.5 rounded-[4px] border border-[#C3C4C7] dark:border-white/15 bg-[#F6F7F7] dark:bg-[#222222] text-[12.5px] font-medium text-[#1D2327] dark:text-white inline-flex items-center gap-1.5 cursor-pointer"
+              className={`h-9 pl-0.5 pr-2 rounded-full border text-[12px] font-bold inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                profileOpen
+                  ? 'bg-[#171717] border-[#171717] text-white'
+                  : 'border-[#171717]/70 dark:border-white/25 bg-[#F3F5F2]/70 dark:bg-[#222222] text-[#171717] dark:text-white hover:bg-[#E7EBE5] dark:hover:bg-[#2C2C2C]'
+              }`}
             >
-              <span className="max-w-[110px] truncate">{userProfile?.displayName || actorRoleLabel}</span>
-              <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+              {adminAvatarUrl || userProfile?.photoUrl || user.photoURL ? (
+                <img
+                  src={adminAvatarUrl || userProfile?.photoUrl || user.photoURL || ''}
+                  alt={userProfile?.displayName || 'Admin avatar'}
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-full object-cover ring-2 ring-[#9DFC03]/70 shrink-0"
+                />
+              ) : (
+                <span className="w-8 h-8 rounded-full bg-[#9DFC03] text-[#171717] text-[12px] font-extrabold flex items-center justify-center shrink-0">
+                  {(userProfile?.displayName || actorRoleLabel).slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="hidden md:inline max-w-[100px] truncate">{userProfile?.displayName || actorRoleLabel}</span>
+              <ChevronDown className={`w-3.5 h-3.5 opacity-75 ${profileOpen ? 'rotate-180 text-[#9DFC03]' : ''}`} />
             </button>
             {profileOpen && (
-              <div className="absolute right-0 mt-1.5 w-60 bg-white dark:bg-[#1E1E1E] border border-[#C3C4C7] dark:border-white/15 rounded-[4px] shadow-lg overflow-hidden z-50 text-[12.5px]">
-                <div className="px-3.5 py-2.5 border-b border-[#EAEAEA] dark:border-white/10 bg-[#F6F7F7] dark:bg-[#252526]">
-                  <p className="font-bold text-[#1D2327] dark:text-white truncate">{userProfile?.displayName || 'Administrator'}</p>
-                  <p className="text-[11.5px] text-[#646970] dark:text-[#A0A5AA] truncate">{maskEmail(user.email || '')}</p>
-                  <p className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954] mt-0.5">{actorRoleLabel}</p>
+              <div className="absolute right-0 mt-2 w-60 bg-white dark:bg-[#1E1E1E] border border-[#E2E6E0] dark:border-white/10 rounded-[10px] shadow-2xl overflow-hidden z-50 text-[12.5px]">
+                <div className="px-3.5 py-2.5 bg-[#171717] text-white space-y-2">
+                  <div className="flex items-center gap-2.5">
+                    {adminAvatarUrl || userProfile?.photoUrl || user.photoURL ? (
+                      <img
+                        src={adminAvatarUrl || userProfile?.photoUrl || user.photoURL || ''}
+                        alt={userProfile?.displayName || 'Admin avatar'}
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover ring-2 ring-[#9DFC03]/70 shrink-0"
+                      />
+                    ) : (
+                      <span className="w-9 h-9 rounded-full bg-[#9DFC03] text-[#171717] text-[12px] font-extrabold flex items-center justify-center shrink-0">
+                        {(userProfile?.displayName || actorRoleLabel).slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-bold text-white truncate">{userProfile?.displayName || 'Administrator'}</p>
+                      <p className="text-[11.5px] text-white/70 truncate">{maskEmail(user.email || '')}</p>
+                      <p className="text-[11px] font-bold text-[#9DFC03] mt-0.5">{actorRoleLabel}</p>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#9DFC03] hover:underline cursor-pointer">
+                    <ImageIcon className="w-3 h-3" />
+                    <span>{uploadingAdminAvatar ? 'Uploading...' : 'Change Admin Logo / Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingAdminAvatar}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file || !user?.uid) return;
+                        setUploadingAdminAvatar(true);
+                        try {
+                          const url = await uploadMarketplaceFile(`dashboard-avatars/${user.uid}/admin`, file);
+                          setStoredDashboardAvatar(user.uid, 'admin', url);
+                          setAdminAvatarUrl(url);
+                          showToast('Admin dashboard photo updated');
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : 'Upload failed', 'error');
+                        } finally {
+                          setUploadingAdminAvatar(false);
+                        }
+                      }}
+                    />
+                  </label>
                 </div>
                 <div className="py-1">
                   <button
@@ -999,25 +1104,16 @@ export function AdminDashboardPage() {
                       <span>{theme === 'dark' ? 'Dark' : 'Light'}</span>
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmEnabled(!confirmEnabled)}
-                    className="w-full px-3.5 py-2 text-left hover:bg-[#F6F7F7] dark:hover:bg-[#262626] flex items-center justify-between cursor-pointer"
-                  >
+                  <div className="w-full px-3.5 py-2 flex items-center justify-between">
                     <span className="inline-flex items-center gap-2">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-[#9DFC03]" />
                       <span>Confirm Actions</span>
                     </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                        confirmEnabled
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
-                          : 'bg-gray-200 text-gray-700 dark:bg-white/10 dark:text-white/60'
-                      }`}
-                    >
-                      {confirmEnabled ? 'ON' : 'OFF'}
+                    <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#9DFC03] text-[#171717]">
+                      Always ON
                     </span>
-                  </button>
+                  </div>
+                  <RoleSwitcher currentRoleId="admin" onSwitched={() => setProfileOpen(false)} />
                   {hasPermission('database') && (
                     <button
                       type="button"
@@ -1064,11 +1160,11 @@ export function AdminDashboardPage() {
       <div className="flex flex-1 min-h-0">
         {/* Desktop Collapsible Sidebar */}
         <aside
-          className={`hidden lg:block shrink-0 bg-[#F0F0F1] dark:bg-[#1B1D1F] border-r border-[#C3C4C7] dark:border-white/10 transition-[width] duration-150 ${
-            sidebarCollapsed ? 'w-[56px]' : 'w-[220px]'
+          className={`hidden lg:block shrink-0 bg-[#F3F5F2] dark:bg-[#1A1A1A] border-r border-[#D4D9D1] dark:border-white/10 transition-[width] duration-150 ${
+            sidebarCollapsed ? 'w-[60px]' : 'w-[228px]'
           }`}
         >
-          <div className="sticky top-[52px] max-h-[calc(100vh-52px)] overflow-y-auto">
+          <div className="sticky top-[58px] max-h-[calc(100vh-58px)] overflow-y-auto dark-scrollbar">
             {renderSidebarNav(sidebarCollapsed)}
           </div>
         </aside>
@@ -1077,22 +1173,26 @@ export function AdminDashboardPage() {
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 lg:hidden flex">
             <div
-              className="fixed inset-0 bg-black/45"
+              className="fixed inset-0 bg-black/50"
               onClick={() => setMobileMenuOpen(false)}
             />
-            <aside className="relative z-10 w-[240px] max-w-[82vw] h-full bg-[#F0F0F1] dark:bg-[#1B1D1F] border-r border-[#C3C4C7] dark:border-white/10 flex flex-col">
-              <div className="h-[52px] px-3 border-b border-[#C3C4C7] dark:border-white/10 flex items-center justify-between">
-                <span className="font-bold text-[14px]">adBay Admin Menu</span>
+            <aside className="relative z-10 w-[256px] max-w-[82vw] h-full bg-[#F3F5F2] dark:bg-[#1A1A1A] border-r border-[#D4D9D1] dark:border-white/10 flex flex-col">
+              <div className="h-[58px] px-3.5 bg-white dark:bg-[#141414] border-b border-[#D4D9D1] dark:border-white/10 flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-display font-black text-[18px] text-[#171717] dark:text-white">adBay</span>
+                  <KenyaFlagIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="ml-1 rounded bg-[#171717] px-1.5 py-0.5 text-[10px] font-bold text-[#9DFC03]">Admin</span>
+                </div>
                 <button
                   type="button"
                   aria-label="Close navigation menu"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-8 h-8 rounded-[4px] flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-[6px] border border-[#171717]/40 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto">{renderSidebarNav(false)}</div>
+              <div className="flex-1 overflow-y-auto dark-scrollbar">{renderSidebarNav(false)}</div>
             </aside>
           </div>
         )}
@@ -1112,8 +1212,8 @@ export function AdminDashboardPage() {
                         type="button"
                         onClick={async () => {
                           const ok = await confirmAction({
-                            title: 'Sync Demo Catalog',
-                            message: 'Synchronize demo categories, brands, and catalog items into Firestore?',
+                            title: 'Sync Default Catalog',
+                            message: 'Synchronize default categories, brands, and catalog items?',
                             confirmLabel: 'Sync Catalog',
                           });
                           if (!ok) return;
@@ -1121,7 +1221,7 @@ export function AdminDashboardPage() {
                         }}
                         className="h-[34px] px-3 bg-white dark:bg-[#1E1E1E] border border-[#C3C4C7] dark:border-white/15 rounded-[4px] text-[12.5px] font-medium hover:bg-[#F6F7F7] dark:hover:bg-[#262626] cursor-pointer"
                       >
-                        Sync Demo Catalog
+                        Sync Default Catalog
                       </button>
                     ) : undefined
                   }
@@ -1424,6 +1524,192 @@ export function AdminDashboardPage() {
               />
             )}
 
+            {/* 4B. PARTNER APPLICATIONS (ADMIN-ONLY REGISTRATION QUEUE) */}
+            {tab === 'partner_applications' && (hasPermission('sellers') || hasPermission('logistics')) && (
+              <div className="space-y-4">
+                <WpPageHeader
+                  title="Partner Applications"
+                  description="Review submitted Seller, Courier, and Logistics Partner applications. Only administrators can approve and register partner accounts."
+                />
+                <WpDataTable
+                  rows={
+                    partnerAppSearch.trim()
+                      ? partnerApps.filter((a) =>
+                          [a.businessName, a.applicantName, a.county, a.town, a.category, a.orgType, a.status]
+                            .join(' ')
+                            .toLowerCase()
+                            .includes(partnerAppSearch.trim().toLowerCase())
+                        )
+                      : partnerApps
+                  }
+                  getRowId={(a) => a.id}
+                  searchValue={partnerAppSearch}
+                  onSearchChange={setPartnerAppSearch}
+                  searchPlaceholder="Search applicant, business, county..."
+                  columns={[
+                    {
+                      key: 'business',
+                      label: 'Applicant / Business',
+                      sortValue: (a) => a.businessName,
+                      render: (a) => (
+                        <div>
+                          <div className="font-semibold text-[#1D2327] dark:text-white">{a.businessName}</div>
+                          <div className="text-[11.5px] text-[#646970] dark:text-[#A0A5AA]">
+                            {a.applicantName} · {maskEmail(a.applicantEmail)}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'category',
+                      label: 'Category',
+                      sortValue: (a) => a.category,
+                      render: (a) => (
+                        <div>
+                          <div className="font-medium capitalize">
+                            {a.category.replace('_', ' ')}
+                          </div>
+                          <div className="text-[11px] text-[#646970] dark:text-[#A0A5AA]">
+                            {a.orgType.replace(/_/g, ' ')}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'location',
+                      label: 'Location & Phone',
+                      render: (a) => (
+                        <div className="text-[12px]">
+                          <div>{a.town}, {a.county}</div>
+                          <div className="text-[#646970] dark:text-[#A0A5AA]">{a.phone}</div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'docs',
+                      label: 'Documents',
+                      render: (a) =>
+                        a.documentUrls && a.documentUrls.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {a.documentUrls.slice(0, 3).map((url, idx) => (
+                              <a
+                                key={`${a.id}-doc-${idx}`}
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[11px] text-[#15803D] dark:text-[#9DFC03] underline font-medium"
+                              >
+                                Doc {idx + 1}
+                              </a>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[11.5px] text-[#646970] dark:text-[#A0A5AA]">None</span>
+                        ),
+                    },
+                    {
+                      key: 'status',
+                      label: 'Status',
+                      sortValue: (a) => a.status,
+                      render: (a) => <WpStatusText status={a.status} />,
+                    },
+                    {
+                      key: 'submitted',
+                      label: 'Submitted',
+                      render: (a) => (
+                        <span className="text-[12px] text-[#646970] dark:text-[#A0A5AA] tabular-nums whitespace-nowrap">
+                          {formatTimestamp(a.createdAt)}
+                        </span>
+                      ),
+                    },
+                  ]}
+                  renderRowActions={(a) =>
+                    a.status === 'pending' ? (
+                      <div className="flex items-center gap-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={processingAppId === a.id}
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'Approve & Register Partner',
+                              message: `Register "${a.businessName}" as an approved ${a.category.replace('_', ' ')} partner?`,
+                              confirmLabel: 'Approve & Register',
+                            });
+                            if (!ok) return;
+                            setProcessingAppId(a.id);
+                            try {
+                              const { entityId } = await approveAndRegisterPartnerApplication({
+                                app: a,
+                                adminUid: user.uid,
+                              });
+                              await logAudit(
+                                'partner.register_approved',
+                                'partner_applications',
+                                a.id,
+                                `Approved & registered ${a.businessName} (${a.orgType}) -> ${entityId}`
+                              );
+                              showToast(`${a.businessName} registered as an approved partner.`);
+                            } catch (err) {
+                              showToast(
+                                err instanceof Error ? err.message : 'Unable to register partner.',
+                                'error'
+                              );
+                            } finally {
+                              setProcessingAppId(null);
+                            }
+                          }}
+                          className="text-[12px] font-semibold text-[#15803D] dark:text-[#9DFC03] hover:underline disabled:opacity-50 cursor-pointer"
+                        >
+                          Approve &amp; Register
+                        </button>
+                        <button
+                          type="button"
+                          disabled={processingAppId === a.id}
+                          onClick={async () => {
+                            const ok = await confirmAction({
+                              title: 'Reject Partner Application',
+                              message: `Reject "${a.businessName}" application?`,
+                              confirmLabel: 'Reject',
+                              destructive: true,
+                            });
+                            if (!ok) return;
+                            setProcessingAppId(a.id);
+                            try {
+                              await rejectPartnerApplication({
+                                applicationId: a.id,
+                                adminUid: user.uid,
+                              });
+                              await logAudit(
+                                'partner.application_rejected',
+                                'partner_applications',
+                                a.id,
+                                `Rejected application for ${a.businessName}`
+                              );
+                              showToast(`Rejected application for ${a.businessName}.`, 'info');
+                            } catch (err) {
+                              showToast(
+                                err instanceof Error ? err.message : 'Unable to reject application.',
+                                'error'
+                              );
+                            } finally {
+                              setProcessingAppId(null);
+                            }
+                          }}
+                          className="text-[12px] font-semibold text-red-600 dark:text-red-400 hover:underline disabled:opacity-50 cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[11.5px] text-[#646970] dark:text-[#A0A5AA]">
+                        {a.status === 'approved' ? 'Registered' : 'Reviewed'}
+                      </span>
+                    )
+                  }
+                />
+              </div>
+            )}
+
             {/* 5. STORES */}
             {tab === 'stores' && hasPermission('stores') && (
               <WpStoresPage
@@ -1633,6 +1919,15 @@ export function AdminDashboardPage() {
                   exceptions={logisticsExceptions}
                   transactions={logisticsTransactions}
                   archives={logisticsArchives}
+                  trackingEvents={trackingEvents}
+                  adminNotifications={adminNotifications}
+                  onMarkNotificationRead={async (notifId) => {
+                    try {
+                      await updateDoc(doc(db, 'adminNotifications', notifId), { read: true });
+                    } catch {
+                      // non-fatal
+                    }
+                  }}
                   logAudit={logAudit}
                   showToast={showToast}
                 />

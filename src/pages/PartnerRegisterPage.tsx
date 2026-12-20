@@ -22,6 +22,7 @@ import type {
 } from '../types/logistics';
 import type { VehicleKind } from '../types/marketplace';
 import { SeoHead } from '../components/common/SeoHead';
+import { PresetPickupAddressPicker } from '../components/common/PresetPickupAddressPicker';
 
 const PARTNER_TYPE_CARDS: Array<{
   type: Exclude<PartnerOrgType, 'adbay_internal'>;
@@ -70,7 +71,7 @@ const PARTNER_TYPE_CARDS: Array<{
 ];
 
 export function PartnerRegisterPage() {
-  const { user, userProfile, myLogisticsCompany, myCourierProfile, showToast } = useMarketplace();
+  const { user, userProfile, isAdmin, openBecomePartnerModal, myLogisticsCompany, myCourierProfile, pickupStations, showToast } = useMarketplace();
   const { confirmAction } = useConfirmAction();
 
   const [orgType, setOrgType] = useState<Exclude<PartnerOrgType, 'adbay_internal'>>('logistics_company');
@@ -105,7 +106,7 @@ export function PartnerRegisterPage() {
 
   // Pickup station specifics
   const [stationName, setStationName] = useState('');
-  const [stationFeeKES, setStationFeeKES] = useState('150');
+  const [stationPriceKES, setStationPriceKES] = useState('0');
   const [storageRacksCount, setStorageRacksCount] = useState('10');
 
   // Document uploads
@@ -228,7 +229,7 @@ export function PartnerRegisterPage() {
         vehicleType,
         vehiclePlate: vehiclePlate.trim() || undefined,
         nationalIdLast4: nationalIdLast4.trim() || undefined,
-        stationFeeKES: Number(stationFeeKES) || 150,
+        stationFeeKES: Math.max(0, Math.round(Number(stationPriceKES) || 0)),
         storageRacksCount: Number(storageRacksCount) || 10,
         documents: uploadedDocs,
       });
@@ -273,6 +274,33 @@ export function PartnerRegisterPage() {
           >
             Sign In to Continue
           </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12 text-center">
+        <SeoHead
+          title="Become Partner | adBay"
+          description="Submit your partner application to join adBay as a Seller, Courier, or Logistics Partner."
+        />
+        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 space-y-4">
+          <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#9dfc03] mx-auto" />
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+            Admin-Only Partner Registration
+          </h1>
+          <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
+            Only adBay administrators register partner accounts directly. Apply through the multistep partner application form and our team will review and activate your account.
+          </p>
+          <button
+            type="button"
+            onClick={() => openBecomePartnerModal('logistics_partner')}
+            className="inline-flex items-center justify-center px-5 py-2.5 bg-[#9dfc03] hover:bg-[#8de600] text-[#171717] font-bold rounded-full text-[13px] cursor-pointer"
+          >
+            Become Partner
+          </button>
         </div>
       </div>
     );
@@ -326,7 +354,7 @@ export function PartnerRegisterPage() {
                 Application Submitted — Pending Admin Approval
               </p>
               <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
-                Your partner record, compliance documents, and portal permissions have been provisioned (Status: Pending Admin Approval).
+                Your application and compliance documents have been received and are awaiting review.
               </p>
             </div>
           </div>
@@ -487,19 +515,21 @@ export function PartnerRegisterPage() {
             <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
               Headquarters Town *
             </label>
-            <input
-              type="text"
+            <select
               required
-              list="partner-hq-towns"
               value={town}
               onChange={(e) => setTown(e.target.value)}
               className={inputCls}
-            />
-            <datalist id="partner-hq-towns">
-              {(KENYA_COUNTY_TOWNS[county] || []).map((t) => (
-                <option key={t} value={t} />
+            >
+              {!(KENYA_COUNTY_TOWNS[county] || []).includes(town) && town.trim() && (
+                <option value={town}>{town}</option>
+              )}
+              {(KENYA_COUNTY_TOWNS[county] || [county]).map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
               ))}
-            </datalist>
+            </select>
           </div>
           <div>
             <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
@@ -564,43 +594,112 @@ export function PartnerRegisterPage() {
         )}
 
         {orgType === 'pickup_station_operator' && (
-          <div className="p-3 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-                Primary Pickup Station Display Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={stationName}
-                onChange={(e) => setStationName(e.target.value)}
-                placeholder="e.g. Kilimani Argwings Collection Point"
-                className={inputCls}
+          <div className="p-3 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] space-y-3">
+            {pickupStations.some((s) => s.active !== false && s.status === 'approved') && (
+              <PresetPickupAddressPicker
+                stations={pickupStations}
+                selectedStationId=""
+                onSelectStation={(st) => {
+                  if (st) {
+                    setCounty(st.county);
+                    setTown(st.town);
+                    setStationName(st.name);
+                    setStationPriceKES(String(Math.max(0, Number(st.feeKES) || 0)));
+                    setBusinessAddress(st.address);
+                  }
+                }}
+                title="Use Preset Pickup Address (Optional)"
+                subtitle="Select an existing approved station address to pre-fill County, Town, Station Name, Price, and Address."
+                showNoneOption
+                noneLabel="-- Choose a preset pickup address to pre-fill --"
+                inputClassName={inputCls}
               />
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                  1. County *
+                </label>
+                <select
+                  value={county}
+                  onChange={(e) => {
+                    const nextCounty = e.target.value;
+                    setCounty(nextCounty);
+                    setTown((KENYA_COUNTY_TOWNS[nextCounty] || [])[0] || nextCounty);
+                  }}
+                  className={inputCls}
+                >
+                  {KENYA_COUNTIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                  2. Town *
+                </label>
+                <select
+                  required
+                  value={town}
+                  onChange={(e) => setTown(e.target.value)}
+                  className={inputCls}
+                >
+                  {!(KENYA_COUNTY_TOWNS[county] || []).includes(town) && town.trim() && (
+                    <option value={town}>{town}</option>
+                  )}
+                  {(KENYA_COUNTY_TOWNS[county] || [county]).map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                  3. Pickup Station *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={stationName}
+                  onChange={(e) => setStationName(e.target.value)}
+                  placeholder="e.g. Kilimani Argwings Point"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                  4. Price (Prepaid Shipping KES)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={stationPriceKES}
+                  onChange={(e) => setStationPriceKES(e.target.value)}
+                  placeholder="0 = default rate"
+                  className={`${inputCls} tabular-nums`}
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-                Station Collection Tariff (KES)
-              </label>
-              <input
-                type="number"
-                min={50}
-                value={stationFeeKES}
-                onChange={(e) => setStationFeeKES(e.target.value)}
-                className={`${inputCls} tabular-nums`}
-              />
-            </div>
-            <div>
-              <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-                Storage Racks / Bins Count
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={storageRacksCount}
-                onChange={(e) => setStorageRacksCount(e.target.value)}
-                className={`${inputCls} tabular-nums`}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <p className="text-[11.5px] font-medium text-[#15803D] dark:text-[#1DB954]">
+                Buyer collection fee at station: KES 0 (Price + shipping prepaid online)
+              </p>
+              <div>
+                <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                  Storage Racks / Bins Count
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={storageRacksCount}
+                  onChange={(e) => setStorageRacksCount(e.target.value)}
+                  className={`${inputCls} tabular-nums`}
+                />
+              </div>
             </div>
           </div>
         )}

@@ -8,7 +8,7 @@ export function Footer() {
 
   return (
     <footer className="hidden lg:block bg-white dark:bg-[#000000] text-slate-600 dark:text-[#B3B3B3] border-t border-slate-200 dark:border-white/10 mt-6">
-      <div className="px-5 py-6">
+      <div className="max-w-[1280px] mx-auto w-full px-5 py-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pb-6 border-b border-slate-200 dark:border-white/10">
           <div>
             <div className="mb-3 inline-flex items-center gap-1.5">
@@ -98,7 +98,7 @@ export function Footer() {
               </div>
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-                <span>Escrow-style Seller Settlement (7% Standard Fee)</span>
+                <span>Buyer Protection &amp; Verified Sellers</span>
               </div>
             </div>
           </div>

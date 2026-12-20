@@ -164,7 +164,7 @@ export function LogisticsCompanyEngineTabs({
 
   const handleAssign = async (sh: Shipment) => {
     if (!sh.paymentVerified || !sh.releasedForFulfilment) {
-      showToast('Payment-Before-Fulfilment Lock: Order payment must verify first.', 'error');
+      showToast('Payment pending: Order payment must be verified before dispatch.', 'error');
       return;
     }
     const selectedDriverId = assignDriverByShipment[sh.id];
@@ -379,7 +379,7 @@ export function LogisticsCompanyEngineTabs({
                 <span>Shipments &amp; Dispatch Allocation ({shipments.length})</span>
               </h2>
               <p className="text-[12px] text-slate-500 dark:text-[#B3B3B3]">
-                Print Zero-PII Code-128 &amp; QR labels, scan parcel handovers, and assign approved drivers once payment is verified.
+                Print barcode &amp; QR shipping labels, scan parcel handovers, and assign approved drivers once payment is verified.
               </p>
             </div>
             <button

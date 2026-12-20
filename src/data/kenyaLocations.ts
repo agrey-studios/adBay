@@ -1145,7 +1145,6 @@ export const DEFAULT_DELIVERY_RATES = [
 
 export const DEFAULT_PICKUP_STATIONS = RAW_PICKUP_STATION_SEEDS.map((pt, index) => {
   const coords = getCountyCoordinates(pt.county, index + 1);
-  const feeKES = pt.feeKES ?? 140;
   return {
     id: pt.id,
     companyId: DEFAULT_ADBAY_COMPANY_ID,
@@ -1161,8 +1160,8 @@ export const DEFAULT_PICKUP_STATIONS = RAW_PICKUP_STATION_SEEDS.map((pt, index) 
     lat: coords.lat,
     lng: coords.lng,
     operatingHours: pt.operatingHours || 'Mon–Sat 8:30 AM – 6:00 PM',
-    feeKES,
-    handlingFeeKES: Math.round(feeKES * 0.25),
+    feeKES: 0,
+    handlingFeeKES: 0,
     capacityParcels: 250,
     activeParcelsCount: 0,
     storageRacksCount: 12,

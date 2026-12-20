@@ -31,6 +31,7 @@ export type OrgStaffRole =
   | 'operations_manager'
   | 'branch_manager'
   | 'dispatch_officer'
+  | 'warehouse_officer'
   | 'fleet_manager'
   | 'driver_rider'
   | 'finance_officer'
@@ -155,6 +156,7 @@ export interface Courier {
   courierType: 'independent' | 'company_driver';
   fullName: string;
   phone: string;
+  photoUrl?: string;
   nationalIdLast4?: string;
   licenseNumber?: string;
   vehicleType: VehicleKind;
@@ -211,6 +213,7 @@ export interface PickupStation {
   isIndependent: boolean;
   name: string;
   stationCode: string;
+  logoUrl?: string;
   county: string;
   town: string;
   areaNote?: string;
@@ -714,3 +717,41 @@ export interface OfflineScanQueueItem {
   queuedAtMs: number;
   errorMessage?: string;
 }
+
+export type PartnerApplicationCategory = 'seller' | 'courier' | 'logistics_partner';
+
+export interface PartnerApplication {
+  id: string;
+  applicantUid: string;
+  applicantEmail: string;
+  applicantName: string;
+  category: PartnerApplicationCategory;
+  orgType: Exclude<PartnerOrgType, 'adbay_internal'> | 'seller_individual' | 'seller_company' | 'seller_brand';
+  businessName: string;
+  phone: string;
+  county: string;
+  town: string;
+  address: string;
+  description: string;
+  registrationNumber?: string;
+  taxPin?: string;
+  licenseNumber?: string;
+  vehicleType?: VehicleKind;
+  vehiclePlate?: string;
+  nationalIdLast4?: string;
+  payoutMethod?: 'mpesa' | 'bank';
+  payoutAccountMasked?: string;
+  capacityParcelsPerDay?: number;
+  serviceCounties?: string[];
+  serviceTowns?: string[];
+  stationFeeKES?: number;
+  storageRacksCount?: number;
+  documentUrls?: string[];
+  status: 'pending' | 'approved' | 'rejected';
+  adminNotes?: string;
+  reviewedByUid?: string;
+  registeredEntityId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+

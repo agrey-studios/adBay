@@ -39,6 +39,13 @@ service cloud.firestore {
       return isVerified() && request.auth.token.email == 'oumameshack@yahoo.com';
     }
 
+    function isSignedInActiveUser() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status != 'suspended'
+      );
+    }
+
     function isActiveUser() {
       return isBootstrappedAdmin() || (
         isVerified() && (
@@ -146,7 +153,7 @@ service cloud.firestore {
 
     function portalAccessExists(entityId) {
       return isValidId(entityId)
-        && isSignedIn()
+        && isActiveUser()
         && exists(/databases/$(database)/documents/portalAccess/$(entityId + '_' + request.auth.uid))
         && portalAccessDoc(entityId).status == 'active'
         && portalAccessDoc(entityId).memberUid == request.auth.uid
@@ -213,7 +220,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/stores/$(data.sellerId))
         && 'commissionRate' in get(/databases/$(database)/documents/stores/$(data.sellerId)).data
         && get(/databases/$(database)/documents/stores/$(data.sellerId)).data.commissionRate is number
-        && get(/databases/$(database)/documents/stores/$(data.sellerId)).data.commissionRate >= 1
+        && get(/databases/$(database)/documents/stores/$(data.sellerId)).data.commissionRate >= 0
         && get(/databases/$(database)/documents/stores/$(data.sellerId)).data.commissionRate <= 50
       )
         ? data.commissionRate == get(/databases/$(database)/documents/stores/$(data.sellerId)).data.commissionRate
@@ -237,6 +244,7 @@ service cloud.firestore {
 
     function isActiveLogisticsStaff(companyId) {
       return isValidId(companyId)
+        && isActiveUser()
         && exists(/databases/$(database)/documents/logistics_staff/$(companyId + '_' + request.auth.uid))
         && logisticsStaffDoc(companyId).status == 'active'
         && logisticsStaffDoc(companyId).memberUid == request.auth.uid;
@@ -244,6 +252,7 @@ service cloud.firestore {
 
     function isCompanyOwner(companyId) {
       return isValidId(companyId)
+        && isActiveUser()
         && exists(/databases/$(database)/documents/logistics_companies/$(companyId))
         && companyDoc(companyId).ownerUid == request.auth.uid;
     }
@@ -263,6 +272,7 @@ service cloud.firestore {
 
     function isStationOperator(stationId) {
       return isValidId(stationId)
+        && isActiveUser()
         && exists(/databases/$(database)/documents/pickup_stations/$(stationId))
         && stationDoc(stationId).status == 'approved'
         && (
@@ -1002,6 +1012,58 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPartnerApplication(data) {
+      return data.keys().hasAll([
+        'applicantUid', 'applicantEmail', 'applicantName', 'category', 'orgType',
+        'businessName', 'phone', 'county', 'town', 'address', 'description',
+        'documentUrls', 'status', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'applicantUid', 'applicantEmail', 'applicantName', 'category', 'orgType',
+          'businessName', 'phone', 'county', 'town', 'address', 'description',
+          'registrationNumber', 'taxPin', 'licenseNumber', 'vehicleType', 'vehiclePlate',
+          'nationalIdLast4', 'payoutMethod', 'payoutAccountMasked',
+          'capacityParcelsPerDay', 'serviceCounties', 'serviceTowns',
+          'stationFeeKES', 'storageRacksCount', 'documentUrls',
+          'status', 'adminNotes', 'reviewedByUid', 'registeredEntityId',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.applicantUid)
+        && data.applicantEmail is string && data.applicantEmail.size() >= 3 && data.applicantEmail.size() <= 200
+        && data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 120
+        && data.category in ['seller', 'courier', 'logistics_partner']
+        && data.orgType in [
+          'seller_individual', 'seller_company', 'seller_brand',
+          'independent_courier', 'courier_company', 'logistics_company', 'pickup_station_operator'
+        ]
+        && data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 160
+        && data.phone is string && data.phone.size() >= 9 && data.phone.size() <= 24
+        && data.county is string && data.county.size() >= 2 && data.county.size() <= 60
+        && data.town is string && data.town.size() >= 2 && data.town.size() <= 80
+        && data.address is string && data.address.size() >= 2 && data.address.size() <= 260
+        && data.description is string && data.description.size() <= 1000
+        && (!('registrationNumber' in data) || (data.registrationNumber is string && data.registrationNumber.size() <= 80))
+        && (!('taxPin' in data) || (data.taxPin is string && data.taxPin.size() <= 40))
+        && (!('licenseNumber' in data) || (data.licenseNumber is string && data.licenseNumber.size() <= 80))
+        && (!('vehicleType' in data) || data.vehicleType in ['boda', 'motorcycle', 'bicycle', 'van', 'pickup', 'truck', 'walking'])
+        && (!('vehiclePlate' in data) || (data.vehiclePlate is string && data.vehiclePlate.size() <= 24))
+        && (!('nationalIdLast4' in data) || (data.nationalIdLast4 is string && data.nationalIdLast4.size() <= 8))
+        && (!('payoutMethod' in data) || data.payoutMethod in ['mpesa', 'bank'])
+        && (!('payoutAccountMasked' in data) || (data.payoutAccountMasked is string && data.payoutAccountMasked.size() <= 60))
+        && (!('capacityParcelsPerDay' in data) || (data.capacityParcelsPerDay is number && data.capacityParcelsPerDay >= 1 && data.capacityParcelsPerDay <= 100000))
+        && (!('serviceCounties' in data) || (data.serviceCounties is list && data.serviceCounties.size() <= 47))
+        && (!('serviceTowns' in data) || (data.serviceTowns is list && data.serviceTowns.size() <= 60))
+        && (!('stationFeeKES' in data) || (data.stationFeeKES is number && data.stationFeeKES >= 0 && data.stationFeeKES <= 50000))
+        && (!('storageRacksCount' in data) || (data.storageRacksCount is number && data.storageRacksCount >= 1 && data.storageRacksCount <= 5000))
+        && data.documentUrls is list && data.documentUrls.size() <= 12
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 500))
+        && (!('reviewedByUid' in data) || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128))
+        && (!('registeredEntityId' in data) || (data.registeredEntityId is string && data.registeredEntityId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidPortalMembership(data) {
       return data.keys().hasAll([
         'portalType', 'entityId', 'entityName', 'ownerId',
@@ -1050,7 +1112,7 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || hasAdminDoc() || isBootstrappedAdmin());
-      allow list: if isBootstrappedAdmin() || hasPerm('users:view');
+      allow list: if isBootstrappedAdmin() || hasAnyPerm(['users:view', 'roles:view']);
       allow create: if isValidId(userId)
         && isSuperAdmin()
         && isValidAdminRecord(incoming())
@@ -1081,7 +1143,12 @@ service cloud.firestore {
       allow delete: if isValidId(roleId)
         && hasPerm('roles:delete')
         && existing().isSystem == false
-        && !(roleId in ['super_admin', 'admin', 'support_staff', 'seller', 'courier', 'logistics', 'customer']);
+        && !(roleId in [
+          'super_admin', 'admin', 'finance_manager', 'marketplace_manager',
+          'order_manager', 'logistics_manager', 'customer_support',
+          'content_manager', 'compliance_manager', 'support_staff',
+          'seller', 'courier', 'logistics', 'customer'
+        ]);
     }
 
     // -------------------------------------------------------------------------
@@ -1114,11 +1181,19 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // Users & Scoped Subcollections (PII Isolated)
     // -------------------------------------------------------------------------
+    function hasNoElevatedRoleInList(data) {
+      return !('roles' in data) || !data.roles.hasAny(['super_admin', 'admin']);
+    }
+
+    function hasNoWildcardCustomPerm(data) {
+      return !('customPermissions' in data) || !('*:*' in data.customPermissions);
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || hasPerm('users:view'));
       allow list: if isBootstrappedAdmin() || hasPerm('users:view');
       allow create: if isValidId(userId)
-        && isVerified()
+        && isSignedIn()
         && isValidUser(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -1126,14 +1201,21 @@ service cloud.firestore {
           (
             isOwner(userId)
             && incoming().uid == request.auth.uid
-            && (incoming().role == 'customer' || (isBootstrappedAdmin() && incoming().role == 'super_admin'))
+            && (
+              (incoming().role == 'customer' && hasNoElevatedRoleInList(incoming()) && hasNoWildcardCustomPerm(incoming()))
+              || (isBootstrappedAdmin() && incoming().role == 'super_admin')
+            )
           ) || (
-            hasPerm('users:create')
-            && (isSuperAdmin() || !(incoming().role in ['super_admin', 'admin']))
+            isVerified()
+            && hasPerm('users:create')
+            && (
+              isSuperAdmin()
+              || (!(incoming().role in ['super_admin', 'admin']) && hasNoElevatedRoleInList(incoming()) && hasNoWildcardCustomPerm(incoming()))
+            )
           )
         );
       allow update: if isValidId(userId)
-        && isVerified()
+        && isSignedIn()
         && isValidUser(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -1142,15 +1224,21 @@ service cloud.firestore {
         && (
           isSuperAdmin()
           || (
-            hasPerm('users:edit')
+            isVerified()
+            && hasPerm('users:edit')
             && existing().role != 'super_admin'
+            && !('roles' in existing() && 'super_admin' in existing().roles)
             && !(incoming().role in ['super_admin', 'admin'])
+            && hasNoElevatedRoleInList(incoming())
+            && hasNoWildcardCustomPerm(incoming())
           ) || (
             isOwner(userId)
-            && isActiveUser()
+            && isSignedInActiveUser()
             && incoming().role == existing().role
             && (!('roles' in incoming()) || incoming().roles == existing().roles)
             && (!('status' in incoming()) || incoming().status == existing().status)
+            && (!('customPermissions' in incoming()) || incoming().customPermissions == existing().customPermissions)
+            && (!('revokedPermissions' in incoming()) || incoming().revokedPermissions == existing().revokedPermissions)
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'photoUrl', 'preferredPayment', 'emailVerified', 'lastLoginAt', 'updatedAt'])
           )
         );
@@ -1163,84 +1251,84 @@ service cloud.firestore {
         allow get: if isValidId(userId) && isValidId(addressId) && (isOwner(userId) || hasPerm('users:view'));
         allow list: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
         allow create: if isValidId(userId) && isValidId(addressId)
-          && isActiveUser() && isOwner(userId)
+          && isSignedInActiveUser() && isOwner(userId)
           && isValidAddress(incoming())
           && incoming().userId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(addressId)
-          && isActiveUser() && isOwner(userId)
+          && isSignedInActiveUser() && isOwner(userId)
           && isValidAddress(incoming())
           && incoming().userId == existing().userId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'recipientName', 'phone', 'county', 'town', 'street', 'isDefault', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(addressId) && isActiveUser() && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(addressId) && isSignedInActiveUser() && isOwner(userId);
       }
 
       match /wishlist/{productId} {
         allow get: if isValidId(userId) && isValidId(productId) && isOwner(userId);
         allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId) && isValidId(productId)
-          && isActiveUser() && isOwner(userId)
+          && isSignedInActiveUser() && isOwner(userId)
           && isValidWishlistItem(incoming())
           && incoming().userId == request.auth.uid
           && incoming().productId == productId
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/products/$(productId));
-        allow delete: if isValidId(userId) && isValidId(productId) && isActiveUser() && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(productId) && isSignedInActiveUser() && isOwner(userId);
       }
 
       match /cart/{cartItemId} {
         allow get: if isValidId(userId) && isValidId(cartItemId) && isOwner(userId);
         allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId) && isValidId(cartItemId)
-          && isActiveUser() && isOwner(userId)
+          && isSignedInActiveUser() && isOwner(userId)
           && isValidCartItem(incoming())
           && incoming().userId == request.auth.uid
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/products/$(incoming().productId));
         allow update: if isValidId(userId) && isValidId(cartItemId)
-          && isActiveUser() && isOwner(userId)
+          && isSignedInActiveUser() && isOwner(userId)
           && isValidCartItem(incoming())
           && incoming().userId == existing().userId
           && incoming().productId == existing().productId
           && incoming().sellerId == existing().sellerId
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'selectedVariation', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(cartItemId) && isActiveUser() && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(cartItemId) && isSignedInActiveUser() && isOwner(userId);
       }
 
       match /notifications/{notificationId} {
         allow get: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || hasPerm('support:view'));
         allow list: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
         allow create: if isValidId(userId) && isValidId(notificationId)
-          && isActiveUser()
+          && isSignedInActiveUser()
           && isValidNotification(incoming())
           && incoming().userId == userId
           && incoming().read == false
           && incoming().createdAt == request.time
           && (isOwner(userId) || isAdmin() || isApprovedSeller(request.auth.uid) || isApprovedCourier(request.auth.uid) || isApprovedLogistics(request.auth.uid) || isPortalOperator());
         allow update: if isValidId(userId) && isValidId(notificationId)
-          && isActiveUser() && (isOwner(userId) || isAdmin())
+          && isSignedInActiveUser() && (isOwner(userId) || isAdmin())
           && isValidNotification(incoming())
           && incoming().userId == existing().userId
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
-        allow delete: if isValidId(userId) && isValidId(notificationId) && isActiveUser() && (isOwner(userId) || isAdmin());
+        allow delete: if isValidId(userId) && isValidId(notificationId) && isSignedInActiveUser() && (isOwner(userId) || isAdmin());
       }
 
       match /pickupCodes/{suborderId} {
         allow get, list: if isValidId(userId) && isOwner(userId);
         allow create, update: if isValidId(userId) && isValidId(suborderId)
-          && isActiveUser()
+          && isSignedInActiveUser()
           && isOwner(userId)
           && incoming().keys().hasAll(['codes', 'nationalIdLast4', 'updatedAt'])
           && incoming().keys().hasOnly(['codes', 'nationalIdLast4', 'updatedAt'])
           && incoming().codes is map
           && incoming().nationalIdLast4 is string && incoming().nationalIdLast4.size() <= 8
           && incoming().updatedAt is timestamp;
-        allow delete: if isValidId(userId) && isValidId(suborderId) && isActiveUser() && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(suborderId) && isSignedInActiveUser() && isOwner(userId);
       }
     }
 
@@ -1251,45 +1339,45 @@ service cloud.firestore {
       allow get: if isValidId(addressId) && isSignedIn() && (existing().userId == request.auth.uid || hasPerm('users:view'));
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(addressId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidAddress(incoming())
         && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(addressId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidAddress(incoming())
         && existing().userId == request.auth.uid
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'recipientName', 'phone', 'county', 'town', 'street', 'isDefault', 'updatedAt']);
-      allow delete: if isValidId(addressId) && isActiveUser() && (existing().userId == request.auth.uid || hasPerm('users:edit'));
+      allow delete: if isValidId(addressId) && isSignedInActiveUser() && (existing().userId == request.auth.uid || hasPerm('users:edit'));
     }
 
     match /wishlists/{wishlistId} {
       allow get: if isValidId(wishlistId) && isSignedIn() && existing().userId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isValidId(wishlistId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidWishlistItem(incoming())
         && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/products/$(incoming().productId));
-      allow delete: if isValidId(wishlistId) && isActiveUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(wishlistId) && isSignedInActiveUser() && existing().userId == request.auth.uid;
     }
 
     match /carts/{cartItemId} {
       allow get: if isValidId(cartItemId) && isSignedIn() && existing().userId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isValidId(cartItemId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidCartItem(incoming())
         && incoming().userId == request.auth.uid
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/products/$(incoming().productId));
       allow update: if isValidId(cartItemId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidCartItem(incoming())
         && existing().userId == request.auth.uid
         && incoming().userId == existing().userId
@@ -1297,25 +1385,25 @@ service cloud.firestore {
         && incoming().sellerId == existing().sellerId
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'selectedVariation', 'updatedAt']);
-      allow delete: if isValidId(cartItemId) && isActiveUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(cartItemId) && isSignedInActiveUser() && existing().userId == request.auth.uid;
     }
 
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || hasPerm('support:view'));
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(notificationId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidNotification(incoming())
         && incoming().read == false
         && incoming().createdAt == request.time
         && (incoming().userId == request.auth.uid || isAdmin() || isApprovedSeller(request.auth.uid) || isApprovedCourier(request.auth.uid) || isApprovedLogistics(request.auth.uid) || isPortalOperator());
       allow update: if isValidId(notificationId)
-        && isActiveUser() && (existing().userId == request.auth.uid || isAdmin())
+        && isSignedInActiveUser() && (existing().userId == request.auth.uid || isAdmin())
         && isValidNotification(incoming())
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
-      allow delete: if isValidId(notificationId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow delete: if isValidId(notificationId) && isSignedInActiveUser() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     // -------------------------------------------------------------------------
@@ -1329,18 +1417,7 @@ service cloud.firestore {
         && isValidSeller(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (
-          hasAnyPerm(['stores:create', 'sellers:approve']) || (
-            isOwner(sellerId)
-            && incoming().ownerId == request.auth.uid
-            && incoming().status == 'pending'
-            && incoming().verified == false
-            && (!('isOfficial' in incoming()) || incoming().isOfficial == false)
-            && (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'unsubmitted')
-            && (!('documentReviewStatus' in incoming()) || incoming().documentReviewStatus in ['none', 'awaiting_review'])
-            && !('commissionRate' in incoming())
-          )
-        );
+        && hasAnyPerm(['stores:create', 'sellers:approve']);
       allow update: if isValidId(sellerId)
         && isActiveUser()
         && isValidSeller(incoming())
@@ -1384,16 +1461,7 @@ service cloud.firestore {
         && isActiveUser()
         && isValidStore(incoming())
         && incoming().updatedAt == request.time
-        && (
-          hasAnyPerm(['stores:create', 'sellers:approve']) || (
-            isOwner(storeId)
-            && incoming().ownerId == request.auth.uid
-            && incoming().status == 'pending'
-            && incoming().verified == false
-            && (!('isOfficial' in incoming()) || incoming().isOfficial == false)
-            && !('commissionRate' in incoming())
-          )
-        );
+        && hasAnyPerm(['stores:create', 'sellers:approve']);
       allow update: if isValidId(storeId)
         && isActiveUser()
         && isValidStore(incoming())
@@ -1512,21 +1580,22 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(productId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && incoming().sellerId == existing().sellerId
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
         && (
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'salesCount', 'updatedAt'])
+            && existing().stock is number
             && incoming().stock is number
             && incoming().stock >= 0
-            && incoming().stock <= existing().stock
+            && incoming().stock < existing().stock
             && incoming().stock <= 100000
             && (!('salesCount' in incoming()) || (
               incoming().salesCount is number
               && incoming().salesCount >= 0
-              && (!('salesCount' in existing()) || incoming().salesCount >= existing().salesCount)
+              && (!('salesCount' in existing()) || !(existing().salesCount is number) || incoming().salesCount >= existing().salesCount)
             ))
           ) || (
             isValidProduct(incoming())
@@ -1558,12 +1627,21 @@ service cloud.firestore {
       allow get: if isValidId(inventoryId) && isSignedIn() && (existing().sellerId == request.auth.uid || hasStaffUid(existing()) || portalAccessExists(existing().sellerId) || hasPerm('products:view'));
       allow list: if isSignedIn() && (resource.data.sellerId == request.auth.uid || hasStaffUid(resource.data) || hasPerm('products:view'));
       allow create: if isValidId(inventoryId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidInventoryEntry(incoming())
         && incoming().actorId == request.auth.uid
         && incoming().createdAt == request.time
         && (
-          (incoming().reason == 'sale' && incoming().changeQty < 0 && incoming().newStock >= 0)
+          (
+            incoming().reason == 'sale'
+            && incoming().changeQty < 0
+            && incoming().newStock >= 0
+            && incoming().newStock == incoming().previousStock + incoming().changeQty
+            && ('referenceId' in incoming())
+            && isValidId(incoming().referenceId)
+            && existsAfter(/databases/$(database)/documents/orders/$(incoming().referenceId))
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().referenceId)).data.customerId == request.auth.uid
+          )
           || isApprovedSellerWithPerm(incoming().sellerId, 'seller:inventory')
           || isApprovedSellerWithPerm(incoming().sellerId, 'seller:products')
           || hasPerm('products:edit')
@@ -1582,7 +1660,7 @@ service cloud.firestore {
         resource.data.customerId == request.auth.uid || hasPerm('orders:view')
       );
       allow create: if isValidId(orderId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidOrder(incoming())
         && incoming().customerId == request.auth.uid
         && incoming().paymentMethod in ['mpesa_stk', 'mpesa_paybill', 'card']
@@ -1593,7 +1671,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(orderId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidOrder(incoming())
         && incoming().customerId == existing().customerId
         && incoming().createdAt == existing().createdAt
@@ -1641,7 +1719,7 @@ service cloud.firestore {
         || hasPerm('orders:view')
       );
       allow create: if isValidId(suborderId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidSuborder(incoming())
         && incoming().customerId == request.auth.uid
         && incoming().status == 'Pending'
@@ -1650,6 +1728,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId))
+        && getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.customerId == request.auth.uid
         && (
           (
             hasValidNonAdminSuborderRate(incoming())
@@ -1659,7 +1738,7 @@ service cloud.firestore {
           ) || isSuperAdmin()
         );
       allow update: if isValidId(suborderId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidSuborder(incoming())
         && incoming().orderId == existing().orderId
         && incoming().sellerId == existing().sellerId
@@ -1791,16 +1870,19 @@ service cloud.firestore {
       allow get: if isValidId(paymentId) && isSignedIn() && (existing().userId == request.auth.uid || hasPerm('payments:view'));
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || hasPerm('payments:view'));
       allow create: if isValidId(paymentId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidPayment(incoming())
         && incoming().userId == request.auth.uid
         && incoming().method in ['mpesa_stk', 'mpesa_paybill', 'card']
         && incoming().status in ['pending', 'awaiting_verification']
+        && (!('gatewayVerified' in incoming()) || incoming().gatewayVerified == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId));
+        && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId))
+        && getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.customerId == request.auth.uid
+        && incoming().amountKES == getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.totalKES;
       allow update: if isValidId(paymentId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidPayment(incoming())
         && incoming().orderId == existing().orderId
         && incoming().userId == existing().userId
@@ -1827,11 +1909,18 @@ service cloud.firestore {
         resource.data.userId == request.auth.uid || resource.data.sellerId == request.auth.uid || hasPerm('payments:view')
       );
       allow create: if isValidId(transactionId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidTransaction(incoming())
         && incoming().createdAt == request.time
         && (
-          (incoming().userId == request.auth.uid && incoming().status in ['pending', 'held'] && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId)))
+          (
+            incoming().type == 'payment'
+            && incoming().userId == request.auth.uid
+            && incoming().status in ['pending', 'held']
+            && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId))
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.customerId == request.auth.uid
+            && incoming().netAmountKES == getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.totalKES
+          )
           || hasAnyPerm(['payments:manage', 'payouts:approve', 'refunds:approve'])
           || (isApprovedSeller(incoming().sellerId) && incoming().type == 'refund' && incoming().status == 'refunded')
           || (
@@ -1854,7 +1943,7 @@ service cloud.firestore {
         resource.data.sellerId == request.auth.uid || hasStaffUid(resource.data) || hasPerm('commissions:view')
       );
       allow create: if isValidId(commissionId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidCommission(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -2145,8 +2234,8 @@ service cloud.firestore {
     }
 
     match /auditLogs/{logId} {
-      allow get: if isValidId(logId) && hasPerm('audit:view');
-      allow list: if isBootstrappedAdmin() || hasPerm('audit:view');
+      allow get: if isValidId(logId) && hasAnyPerm(['audit:view', 'roles:view']);
+      allow list: if isBootstrappedAdmin() || hasAnyPerm(['audit:view', 'roles:view']);
       allow create: if isValidId(logId)
         && isActiveUser()
         && isValidAuditLog(incoming())
@@ -2177,7 +2266,7 @@ service cloud.firestore {
       allow get: if isValidId(notifId) && isAdmin();
       allow list: if isAdmin();
       allow create: if isValidId(notifId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidAdminNotification(incoming())
         && incoming().actorId == request.auth.uid
         && incoming().read == false
@@ -2340,17 +2429,9 @@ service cloud.firestore {
         || (isSignedIn() && (resource.data.ownerUid == request.auth.uid || hasStaffUid(resource.data)))
         || isAdmin();
       allow create: if isValidId(companyId)
-        && isActiveUser()
+        && isAdmin()
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin() || (
-            incoming().ownerUid == request.auth.uid
-            && incoming().status == 'pending'
-            && incoming().verified == false
-            && (!('isOfficial' in incoming()) || incoming().isOfficial == false)
-          )
-        );
+        && incoming().updatedAt == request.time;
       allow update: if isValidId(companyId)
         && isActiveUser()
         && incoming().ownerUid == existing().ownerUid
@@ -2430,14 +2511,9 @@ service cloud.firestore {
         || isAdmin()
       );
       allow create: if isValidId(courierId)
-        && isActiveUser()
+        && isAdmin()
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || (incoming().userId == request.auth.uid && incoming().status == 'pending' && incoming().online == false)
-          || (('companyId' in incoming()) && incoming().companyId != null && isCompanyOwnerOrStaff(incoming().companyId) && incoming().status == 'pending')
-        );
+        && incoming().updatedAt == request.time;
       allow update: if isValidId(courierId)
         && isActiveUser()
         && incoming().userId == existing().userId
@@ -2446,7 +2522,7 @@ service cloud.firestore {
           isAdmin() || (
             existing().userId == request.auth.uid
             && incoming().status == existing().status
-            && incoming().diff(existing()).affectedKeys().hasOnly(['online', 'lastGpsLat', 'lastGpsLng', 'lastGpsAccuracyMeters', 'lastGpsAtMs', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['online', 'lastGpsLat', 'lastGpsLng', 'lastGpsAccuracyMeters', 'lastGpsAtMs', 'photoUrl', 'updatedAt'])
           ) || (
             existing().userId == request.auth.uid
             && incoming().status == 'pending'
@@ -2485,16 +2561,9 @@ service cloud.firestore {
         || (isSignedIn() && (resource.data.ownerUid == request.auth.uid || hasStaffUid(resource.data)))
         || isAdmin();
       allow create: if isValidId(stationId)
-        && isActiveUser()
+        && isAdmin()
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          isAdmin() || (
-            incoming().ownerUid == request.auth.uid
-            && incoming().status == 'pending'
-            && incoming().active == false
-          )
-        );
+        && incoming().updatedAt == request.time;
       allow update: if isValidId(stationId)
         && isActiveUser()
         && incoming().ownerUid == existing().ownerUid
@@ -2502,7 +2571,7 @@ service cloud.firestore {
         && (
           isAdmin() || (
             isStationOperator(stationId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['activeParcelsCount', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeParcelsCount', 'logoUrl', 'updatedAt'])
           ) || (
             existing().ownerUid == request.auth.uid
             && incoming().status == 'pending'
@@ -2560,7 +2629,7 @@ service cloud.firestore {
         || isAdmin()
       );
       allow create: if isValidId(shipmentId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
@@ -2573,10 +2642,11 @@ service cloud.firestore {
             && !('customerPhone' in incoming())
             && !('customerEmail' in incoming())
             && existsAfter(/databases/$(database)/documents/orders/$(incoming().parentOrderId))
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().parentOrderId)).data.customerId == request.auth.uid
           )
         );
       allow update: if isValidId(shipmentId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && incoming().parentOrderId == existing().parentOrderId
         && incoming().suborderId == existing().suborderId
         && incoming().sellerId == existing().sellerId
@@ -2635,8 +2705,12 @@ service cloud.firestore {
         || resource.data.sellerId == request.auth.uid
         || isAdmin()
       );
-      allow create: if isValidId(itemId) && isActiveUser() && (
-        isAdmin() || (incoming().customerId == request.auth.uid && existsAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId)))
+      allow create: if isValidId(itemId) && isSignedInActiveUser() && (
+        isAdmin() || (
+          incoming().customerId == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId))
+          && getAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId)).data.customerId == request.auth.uid
+        )
       );
       allow update, delete: if isValidId(itemId) && isAdmin();
     }
@@ -2656,9 +2730,13 @@ service cloud.firestore {
         || hasStaffUid(resource.data)
         || isAdmin()
       );
-      allow create: if isValidId(parcelId) && isActiveUser() && (
+      allow create: if isValidId(parcelId) && isSignedInActiveUser() && (
         isAdmin()
-        || (incoming().customerId == request.auth.uid && existsAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId)))
+        || (
+          incoming().customerId == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId))
+          && getAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId)).data.customerId == request.auth.uid
+        )
         || (isApprovedSellerWithPerm(incoming().sellerId, 'seller:orders') && shipmentDoc(incoming().shipmentId).paymentVerified == true)
       );
       allow update: if isValidId(parcelId)
@@ -2727,9 +2805,13 @@ service cloud.firestore {
         || resource.data.actorUid == request.auth.uid
         || isAdmin()
       );
-      allow create: if isValidId(eventId) && isActiveUser() && incoming().actorUid == request.auth.uid && incoming().createdAt == request.time && (
+      allow create: if isValidId(eventId) && isSignedInActiveUser() && incoming().actorUid == request.auth.uid && incoming().createdAt == request.time && (
         isAdmin()
-        || (incoming().customerId == request.auth.uid && existsAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId)))
+        || (
+          incoming().customerId == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId))
+          && getAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId)).data.customerId == request.auth.uid
+        )
         || (shipmentDoc(incoming().shipmentId).paymentVerified == true && canReadShipmentById(incoming().shipmentId))
       );
       allow update, delete: if false;
@@ -2853,8 +2935,13 @@ service cloud.firestore {
         || resource.data.sellerId == request.auth.uid
         || isAdmin()
       );
-      allow create: if isValidId(txId) && isActiveUser() && incoming().createdAt == request.time && (
-        isAdmin() || (incoming().status == 'held' && existsAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId)))
+      allow create: if isValidId(txId) && isSignedInActiveUser() && incoming().createdAt == request.time && (
+        isAdmin() || (
+          incoming().status == 'held'
+          && (!('eligibleForSettlement' in incoming()) || incoming().eligibleForSettlement == false)
+          && existsAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId))
+          && getAfter(/databases/$(database)/documents/shipments/$(incoming().shipmentId)).data.customerId == request.auth.uid
+        )
       );
       allow update: if isValidId(txId) && isAdmin();
       allow delete: if isValidId(txId) && isSuperAdmin();
@@ -2888,6 +2975,30 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(archiveId) && isAdmin() && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Partner Applications Queue (Applicants submit; Admins register partners)
+    // -------------------------------------------------------------------------
+    match /partner_applications/{appId} {
+      allow get: if isValidId(appId) && isSignedIn() && (existing().applicantUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.applicantUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(appId)
+        && isSignedInActiveUser()
+        && isValidPartnerApplication(incoming())
+        && incoming().applicantUid == request.auth.uid
+        && incoming().status == 'pending'
+        && !('reviewedByUid' in incoming())
+        && !('registeredEntityId' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(appId)
+        && isAdmin()
+        && isValidPartnerApplication(incoming())
+        && incoming().applicantUid == existing().applicantUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(appId) && isAdmin();
     }
   }
 }
