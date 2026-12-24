@@ -49,9 +49,16 @@ const PARTNER_CHOICES: Array<{
   {
     id: 'logistics_partner',
     title: 'Logistics Partner',
-    description: 'Register a fleet operator, courier company, or pickup station collection point across Kenya.',
+    description: 'Register a fleet operator or courier company moving parcels across Kenya.',
     icon: Building2,
     accentCls: 'text-indigo-600 dark:text-indigo-400',
+  },
+  {
+    id: 'pickup_store',
+    title: 'Pick Up Store',
+    description: 'Operate a secure, lockable, staffed physical store for parcel custody and buyer pickup.',
+    icon: MapPin,
+    accentCls: 'text-teal-600 dark:text-teal-400',
   },
 ];
 
@@ -88,6 +95,9 @@ export function BecomePartnerModal({
   const [serviceTownsText, setServiceTownsText] = useState('CBD / City Centre, Westlands');
   const [stationFeeKES, setStationFeeKES] = useState('0');
   const [storageRacksCount, setStorageRacksCount] = useState('10');
+  const [operatingHours, setOperatingHours] = useState('Mon–Sat, 8:00 AM – 7:00 PM');
+  const [storeSecurityNotes, setStoreSecurityNotes] = useState('');
+  const [hasSecurePhysicalStore, setHasSecurePhysicalStore] = useState(false);
 
   // Courier specifics
   const [vehicleType, setVehicleType] = useState<VehicleKind>('boda');
@@ -151,6 +161,10 @@ export function BecomePartnerModal({
     }
   };
 
+  const isPickupStoreFlow =
+    category === 'pickup_store' ||
+    (category === 'logistics_partner' && logisticsSubType === 'pickup_station_operator');
+
   const validateStep2 = (): boolean => {
     setFormError('');
     if (!contactName.trim() || !phone.trim()) {
@@ -161,9 +175,27 @@ export function BecomePartnerModal({
       setFormError('Please enter your store or business name.');
       return false;
     }
-    if (category === 'logistics_partner' && !businessName.trim()) {
-      setFormError('Please enter your company or pickup station name.');
+    if ((category === 'logistics_partner' || category === 'pickup_store') && !businessName.trim()) {
+      setFormError(
+        category === 'pickup_store'
+          ? 'Please enter your physical pick up store name.'
+          : 'Please enter your company or pickup station name.'
+      );
       return false;
+    }
+    if (isPickupStoreFlow) {
+      if (address.trim().length < 5) {
+        setFormError('Please enter the exact physical building, shop number, and street address of your store.');
+        return false;
+      }
+      if (!operatingHours.trim()) {
+        setFormError('Please specify your store operating hours.');
+        return false;
+      }
+      if (!hasSecurePhysicalStore) {
+        setFormError('Pick Up Store partners must confirm they operate a secure, lockable, staffed physical store.');
+        return false;
+      }
     }
     if (category === 'courier' && !vehiclePlate.trim()) {
       setFormError('Please enter your vehicle registration plate (or BIKE if using a bicycle).');
@@ -192,7 +224,9 @@ export function BecomePartnerModal({
           ? sellerType
           : category === 'courier'
             ? 'independent_courier'
-            : logisticsSubType;
+            : category === 'pickup_store'
+              ? 'pickup_station_operator'
+              : logisticsSubType;
 
       const resolvedBusinessName =
         category === 'courier'
@@ -208,6 +242,15 @@ export function BecomePartnerModal({
         )
       );
 
+      const categoryLabel =
+        category === 'seller'
+          ? 'Seller'
+          : category === 'courier'
+            ? 'Courier'
+            : category === 'pickup_store'
+              ? 'Pick Up Store'
+              : 'Logistics Partner';
+
       const res = await submitPartnerApplication({
         applicantUid: user.uid,
         applicantEmail: email.trim() || user.email || '',
@@ -221,7 +264,7 @@ export function BecomePartnerModal({
         address: address.trim() || `${town}, ${county}`,
         description:
           description.trim() ||
-          `${category === 'seller' ? 'Seller' : category === 'courier' ? 'Courier' : 'Logistics Partner'} application in ${county}`,
+          `${categoryLabel} application in ${county}`,
         registrationNumber: registrationNumber.trim() || undefined,
         taxPin: taxPin.trim() || undefined,
         licenseNumber: licenseNumber.trim() || undefined,
@@ -231,22 +274,24 @@ export function BecomePartnerModal({
         payoutMethod: category !== 'courier' ? payoutMethod : undefined,
         payoutAccountMasked: category !== 'courier' ? maskedPayout : undefined,
         capacityParcelsPerDay:
-          category === 'logistics_partner' ? Number(capacityParcelsPerDay) || 100 : undefined,
-        serviceCounties: category === 'logistics_partner' ? [county] : undefined,
+          category === 'logistics_partner' && !isPickupStoreFlow ? Number(capacityParcelsPerDay) || 100 : undefined,
+        serviceCounties: category === 'logistics_partner' && !isPickupStoreFlow ? [county] : undefined,
         serviceTowns:
-          category === 'logistics_partner'
+          category === 'logistics_partner' && !isPickupStoreFlow
             ? parsedTowns.length
               ? parsedTowns
               : [town]
             : undefined,
-        stationFeeKES:
-          category === 'logistics_partner' && logisticsSubType === 'pickup_station_operator'
-            ? Math.max(0, Math.round(Number(stationFeeKES) || 0))
-            : undefined,
-        storageRacksCount:
-          category === 'logistics_partner' && logisticsSubType === 'pickup_station_operator'
-            ? Math.max(1, Math.round(Number(storageRacksCount) || 10))
-            : undefined,
+        stationFeeKES: isPickupStoreFlow
+          ? Math.max(0, Math.round(Number(stationFeeKES) || 0))
+          : undefined,
+        storageRacksCount: isPickupStoreFlow
+          ? Math.max(1, Math.round(Number(storageRacksCount) || 10))
+          : undefined,
+        hasSecurePhysicalStore: isPickupStoreFlow ? hasSecurePhysicalStore : undefined,
+        physicalStoreAddress: isPickupStoreFlow ? address.trim() : undefined,
+        operatingHours: isPickupStoreFlow ? operatingHours.trim() : undefined,
+        storeSecurityNotes: isPickupStoreFlow ? storeSecurityNotes.trim() || undefined : undefined,
         documentUrls,
       });
 
@@ -265,21 +310,23 @@ export function BecomePartnerModal({
       ? 'Seller'
       : category === 'courier'
         ? 'Courier'
-        : 'Logistics Partner';
+        : category === 'pickup_store'
+          ? 'Pick Up Store'
+          : 'Logistics Partner';
 
   const inputCls =
     'w-full h-9 px-3 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-[#737373] text-[13px] focus:outline-none focus:border-[#171717] dark:focus:border-[#9DFC03]';
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="become-partner-modal-title"
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[12px] w-full max-w-2xl max-h-[92vh] overflow-hidden flex flex-col shadow-2xl"
+        className="bg-white dark:bg-[#181818] border-0 sm:border border-slate-200 dark:border-white/10 rounded-none sm:rounded-[12px] w-full sm:max-w-2xl h-full sm:h-auto sm:max-h-[92vh] overflow-hidden flex flex-col shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -356,7 +403,7 @@ export function BecomePartnerModal({
               <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
                 Select the partner program you would like to apply for. Official partner accounts are registered and activated by adBay administrators after review.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
                 {PARTNER_CHOICES.map((choice) => {
                   const Icon = choice.icon;
                   const active = category === choice.id;
@@ -365,21 +412,21 @@ export function BecomePartnerModal({
                       key={choice.id}
                       type="button"
                       onClick={() => setCategory(choice.id)}
-                      className={`h-full text-left p-4 rounded-[10px] border flex flex-col gap-2.5 transition-all cursor-pointer ${
+                      className={`h-full text-left p-4 rounded-[10px] border flex flex-col gap-2 transition-all cursor-pointer ${
                         active
                           ? 'border-[#171717] dark:border-[#9DFC03] bg-[#F3F5F2] dark:bg-[#242424] ring-1 ring-[#171717] dark:ring-[#9DFC03]'
                           : 'border-slate-200 dark:border-white/10 hover:border-slate-400 dark:hover:border-white/25 bg-white dark:bg-[#1E1E1E]'
                       }`}
                     >
-                      <Icon className={`w-6 h-6 ${choice.accentCls}`} />
-                      <div className="space-y-1">
-                        <p className="font-extrabold text-[14px] text-slate-900 dark:text-white">
+                      <div className="flex items-center gap-2.5">
+                        <Icon className={`w-5 h-5 shrink-0 ${choice.accentCls}`} />
+                        <p className="font-extrabold text-[14px] text-slate-900 dark:text-white leading-none">
                           {choice.title}
                         </p>
-                        <p className="text-[11.5px] leading-relaxed text-slate-600 dark:text-[#B3B3B3]">
-                          {choice.description}
-                        </p>
                       </div>
+                      <p className="text-[11.5px] leading-relaxed text-slate-600 dark:text-[#B3B3B3]">
+                        {choice.description}
+                      </p>
                     </button>
                   );
                 })}
@@ -427,8 +474,8 @@ export function BecomePartnerModal({
                     <label className="block text-[11.5px] font-semibold text-slate-600 dark:text-[#B3B3B3] mb-1">
                       {category === 'seller'
                         ? 'Store / Business Name *'
-                        : logisticsSubType === 'pickup_station_operator'
-                          ? 'Pickup Station Name *'
+                        : isPickupStoreFlow
+                          ? 'Physical Pick Up Store Name *'
                           : 'Company Name *'}
                     </label>
                     <input
@@ -438,7 +485,7 @@ export function BecomePartnerModal({
                       placeholder={
                         category === 'seller'
                           ? 'e.g. RiftTech Electronics'
-                          : logisticsSubType === 'pickup_station_operator'
+                          : isPickupStoreFlow
                             ? 'e.g. Westlands Arcade Collection Desk'
                             : 'e.g. SwiftLink Express Ltd'
                       }
@@ -560,13 +607,20 @@ export function BecomePartnerModal({
                   <>
                     <div className="sm:col-span-2">
                       <label className="block text-[11.5px] font-semibold text-slate-600 dark:text-[#B3B3B3] mb-1">
-                        Street / Building Address
+                        {isPickupStoreFlow
+                          ? 'Physical Store Address (Building, Shop No. & Street) *'
+                          : 'Street / Building Address'}
                       </label>
                       <input
                         type="text"
+                        required={isPickupStoreFlow}
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
-                        placeholder="Building, floor, or landmark"
+                        placeholder={
+                          isPickupStoreFlow
+                            ? 'e.g. Ground Floor, Shop B4, Sarit Arcade, Karuna Rd'
+                            : 'Building, floor, or landmark'
+                        }
                         className={inputCls}
                       />
                     </div>
@@ -620,33 +674,75 @@ export function BecomePartnerModal({
                       />
                     </div>
 
-                    {category === 'logistics_partner' && logisticsSubType === 'pickup_station_operator' && (
-                      <>
+                    {isPickupStoreFlow && (
+                      <div className="sm:col-span-2 p-3.5 rounded-[8px] bg-teal-50/70 dark:bg-teal-950/25 border border-teal-200 dark:border-teal-500/30 space-y-3">
+                        <p className="inline-flex items-center gap-2 text-[12.5px] font-bold text-teal-900 dark:text-teal-200">
+                          <Store className="w-4 h-4 shrink-0" />
+                          <span>Secure Physical Store Requirement</span>
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                              Prepaid Shipping Price (KES)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={stationFeeKES}
+                              onChange={(e) => setStationFeeKES(e.target.value)}
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                              Storage Racks / Bins
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={storageRacksCount}
+                              onChange={(e) => setStorageRacksCount(e.target.value)}
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                              Operating Hours *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={operatingHours}
+                              onChange={(e) => setOperatingHours(e.target.value)}
+                              placeholder="Mon–Sat, 8AM–7PM"
+                              className={inputCls}
+                            />
+                          </div>
+                        </div>
                         <div>
-                          <label className="block text-[11.5px] font-semibold text-slate-600 dark:text-[#B3B3B3] mb-1">
-                            Prepaid Station Shipping Price (KES)
+                          <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                            Store Security Features (Optional)
                           </label>
                           <input
-                            type="number"
-                            min={0}
-                            value={stationFeeKES}
-                            onChange={(e) => setStationFeeKES(e.target.value)}
+                            type="text"
+                            value={storeSecurityNotes}
+                            onChange={(e) => setStoreSecurityNotes(e.target.value)}
+                            placeholder="e.g. Lockable steel cabinet, CCTV, full-time attendant, mall security"
                             className={inputCls}
                           />
                         </div>
-                        <div>
-                          <label className="block text-[11.5px] font-semibold text-slate-600 dark:text-[#B3B3B3] mb-1">
-                            Storage Racks / Bins
-                          </label>
+                        <label className="flex items-start gap-2 text-[12px] text-teal-950 dark:text-teal-100 cursor-pointer font-medium">
                           <input
-                            type="number"
-                            min={1}
-                            value={storageRacksCount}
-                            onChange={(e) => setStorageRacksCount(e.target.value)}
-                            className={inputCls}
+                            type="checkbox"
+                            checked={hasSecurePhysicalStore}
+                            onChange={(e) => setHasSecurePhysicalStore(e.target.checked)}
+                            className="mt-0.5 accent-[#15803D]"
                           />
-                        </div>
-                      </>
+                          <span>
+                            I confirm this is a secure, lockable, staffed physical store suitable for parcel custody and buyer pickup. *
+                          </span>
+                        </label>
+                      </div>
                     )}
 
                     {category === 'logistics_partner' && logisticsSubType !== 'pickup_station_operator' && (
@@ -709,6 +805,19 @@ export function BecomePartnerModal({
                 <p className="text-slate-700 dark:text-[#D4D4D4]">
                   <strong>Location:</strong> {town}, {county}
                 </p>
+                {isPickupStoreFlow && (
+                  <>
+                    <p className="text-slate-700 dark:text-[#D4D4D4]">
+                      <strong>Physical Store Address:</strong> {address}
+                    </p>
+                    <p className="text-slate-700 dark:text-[#D4D4D4]">
+                      <strong>Operating Hours:</strong> {operatingHours}
+                    </p>
+                    <p className="text-[#15803D] dark:text-[#9DFC03] font-semibold">
+                      Secure physical store confirmed
+                    </p>
+                  </>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -772,7 +881,7 @@ export function BecomePartnerModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-6 py-2 bg-[#171717] dark:bg-[#9DFC03] text-white dark:text-[#171717] font-bold rounded-[6px] text-[13px] cursor-pointer"
+                  className="h-[32px] px-3.5 bg-[#171717] dark:bg-[#9DFC03] text-white dark:text-[#171717] font-bold rounded-[6px] text-[12px] cursor-pointer"
                 >
                   Done
                 </button>
@@ -789,7 +898,7 @@ export function BecomePartnerModal({
 
         {/* Footer Actions */}
         {user && step < 4 && (
-          <div className="px-5 py-3 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#141414] flex items-center justify-between gap-2">
+          <div className="px-4 py-2.5 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#141414] flex items-center justify-between gap-2">
             {step > 1 ? (
               <button
                 type="button"
@@ -797,7 +906,7 @@ export function BecomePartnerModal({
                   setFormError('');
                   setStep((prev) => (prev === 3 ? 2 : 1));
                 }}
-                className="px-4 py-2 rounded-[6px] border border-slate-300 dark:border-white/15 bg-white dark:bg-[#242424] text-slate-800 dark:text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-[32px] px-3 rounded-[6px] border border-slate-300 dark:border-white/15 bg-white dark:bg-[#242424] text-slate-800 dark:text-white text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Back</span>
@@ -806,7 +915,7 @@ export function BecomePartnerModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-[6px] text-slate-600 dark:text-[#B3B3B3] hover:text-slate-900 dark:hover:text-white text-[12.5px] font-semibold cursor-pointer"
+                className="h-[32px] px-3 rounded-[6px] text-slate-600 dark:text-[#B3B3B3] hover:text-slate-900 dark:hover:text-white text-[12px] font-semibold cursor-pointer"
               >
                 Cancel
               </button>
@@ -816,9 +925,9 @@ export function BecomePartnerModal({
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                className="px-5 py-2 rounded-[6px] bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-[32px] px-3.5 rounded-[6px] bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>Continue as {selectedLabel}</span>
+                <span>Continue</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
@@ -828,7 +937,7 @@ export function BecomePartnerModal({
                 onClick={() => {
                   if (validateStep2()) setStep(3);
                 }}
-                className="px-5 py-2 rounded-[6px] bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-[32px] px-3.5 rounded-[6px] bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
               >
                 <span>Review &amp; Continue</span>
                 <ArrowRight className="w-3.5 h-3.5" />

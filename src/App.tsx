@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AlertTriangle, LogOut } from 'lucide-react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { ToastContainer } from './components/common/ToastContainer';
+import { OfflineIndicator, PWAInstallBanner } from './components/common/PWAInstallButton';
 import { BecomePartnerModal } from './components/common/BecomePartnerModal';
 import { getSidebarVariantForPath, LeftSidebar } from './components/layout/LeftSidebar';
 import { Header } from './components/layout/Header';
@@ -12,6 +13,7 @@ import { ConfirmActionProvider } from './context/ConfirmActionContext';
 import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
 import { HomePage } from './pages/HomePage';
 import { ListingPage } from './pages/ListingPage';
+import { FlashSalesPage } from './pages/FlashSalesPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { StoresPage } from './pages/StoresPage';
 import { CmsPageView } from './pages/CmsPageView';
@@ -130,7 +132,7 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F7F9] dark:bg-[#121212] text-slate-900 dark:text-white pb-14 lg:pb-0">
+    <div className="min-h-screen flex flex-col bg-[#F6F7F9] dark:bg-[#121212] text-slate-900 dark:text-white pb-[88px] lg:pb-0">
       {mapsQuotaExceeded && (
         <div
           role="alert"
@@ -168,11 +170,12 @@ function AppShell() {
           />
         )}
 
-        <main className="flex-1 min-w-0">
+        <main className="flex-1 min-w-0 w-full overflow-x-clip">
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/shop" element={<ListingPage />} />
-            <Route path="/deals" element={<ListingPage />} />
+            <Route path="/deals" element={<FlashSalesPage />} />
+            <Route path="/flash-sales" element={<FlashSalesPage />} />
             <Route path="/search" element={<ListingPage />} />
             <Route path="/category/:slug" element={<ListingPage />} />
             <Route path="/categories" element={<CategoriesPage />} />
@@ -210,6 +213,8 @@ function AppShell() {
         initialCategory={partnerModalInitialCategory}
         onClose={closeBecomePartnerModal}
       />
+      <PWAInstallBanner />
+      <OfflineIndicator />
       <ToastContainer />
     </div>
   );

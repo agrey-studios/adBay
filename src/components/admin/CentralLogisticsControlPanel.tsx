@@ -540,10 +540,10 @@ export function CentralLogisticsControlPanel({
           <div>
             <h2 className="text-[16px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Compass className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
-              <span>Central Logistics Control Engine &amp; 24-Table Relational Network</span>
+              <span>Central Logistics Control — Dispatch, Track &amp; Settle Deliveries</span>
             </h2>
             <p className="text-[12px] text-slate-500 dark:text-[#B3B3B3]">
-              Orchestration across logistics companies, courier companies, independent riders, pickup stations, dynamic 47-county rates, and real device GPS.
+              Manage logistics companies, couriers, pickup stations, 47-county delivery rates, and live tracking updates.
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5 text-[11.5px]">
@@ -617,17 +617,23 @@ export function CentralLogisticsControlPanel({
           ))}
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[12px] items-stretch">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-[10px] text-[12px] items-stretch">
           <div className="h-full flex flex-col justify-between p-3 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
-            <span className="text-slate-500 dark:text-[#B3B3B3]">Approved Carriers</span>
+            <span className="text-slate-500 dark:text-[#B3B3B3]">Approved Carrier Networks</span>
             <span className="text-[19px] font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
               {approvedCompanies.length} / {companies.length}
             </span>
+            <span className="text-[10.5px] text-slate-500 dark:text-[#8E8E8E] mt-0.5">
+              Registered fleets (riders tracked separately)
+            </span>
           </div>
           <div className="h-full flex flex-col justify-between p-3 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
-            <span className="text-slate-500 dark:text-[#B3B3B3]">Pending Partner KYC</span>
+            <span className="text-slate-500 dark:text-[#B3B3B3]">Pending Logistics Partner KYC</span>
             <span className="text-[19px] font-extrabold text-amber-600 dark:text-amber-400 tabular-nums mt-1">
               {pendingCount}
+            </span>
+            <span className="text-[10.5px] text-slate-500 dark:text-[#8E8E8E] mt-0.5">
+              Carriers &amp; riders awaiting review
             </span>
           </div>
           <div className="h-full flex flex-col justify-between p-3 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
@@ -640,6 +646,9 @@ export function CentralLogisticsControlPanel({
             <span className="text-slate-500 dark:text-[#B3B3B3]">Logistics Ledger Pool</span>
             <span className="text-[19px] font-extrabold text-[#15803D] dark:text-[#1DB954] tabular-nums mt-1">
               {formatKES(transactions.reduce((s, x) => s + (x.netKES || 0), 0))}
+            </span>
+            <span className="text-[10.5px] text-slate-500 dark:text-[#8E8E8E] mt-0.5">
+              Pending partner settlements
             </span>
           </div>
         </div>

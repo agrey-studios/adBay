@@ -17,7 +17,7 @@ interface StarRatingProps {
 }
 
 const SIZE_CLASSES: Record<'xs' | 'sm' | 'md', string> = {
-  xs: 'w-3.5 h-3.5',
+  xs: 'w-3 h-3',
   sm: 'w-4 h-4',
   md: 'w-5 h-5',
 };

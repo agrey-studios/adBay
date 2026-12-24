@@ -278,152 +278,202 @@ export function AdminPricingZonesPanel({
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                <select value={rateCompanyId} onChange={(e) => setRateCompanyId(e.target.value)} className={inputClass}>
-                  <option value={DEFAULT_ADBAY_COMPANY_ID}>adBay Express Network</option>
-                  {companies
-                    .filter((c) => c.id !== DEFAULT_ADBAY_COMPANY_ID)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.companyName}
-                      </option>
-                    ))}
-                </select>
-                <input
-                  type="text"
-                  value={rateName}
-                  onChange={(e) => setRateName(e.target.value)}
-                  placeholder="Rate Card Name"
-                  className={inputClass}
-                />
-                <select
-                  value={rateMethod}
-                  onChange={(e) => setRateMethod(e.target.value as DeliveryMethodCode)}
-                  className={inputClass}
-                >
-                  <option value="home_delivery">Home Delivery</option>
-                  <option value="office_delivery">Office Delivery</option>
-                  <option value="pickup_station">Pickup Station</option>
-                  <option value="seller_direct">Seller Direct</option>
-                  <option value="intercounty_hub">Intercounty Hub</option>
-                </select>
-                <select
-                  value={rateSpeed}
-                  onChange={(e) => setRateSpeed(e.target.value as DeliverySpeedTier)}
-                  className={inputClass}
-                >
-                  <option value="standard">Regular</option>
-                  <option value="next_day">Next Day</option>
-                  <option value="same_day">Same Day</option>
-                  <option value="express">Express</option>
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12px]">
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Carrier / Network</span>
+                  <select value={rateCompanyId} onChange={(e) => setRateCompanyId(e.target.value)} className={`w-full ${inputClass}`}>
+                    <option value={DEFAULT_ADBAY_COMPANY_ID}>adBay Express Network</option>
+                    {companies
+                      .filter((c) => c.id !== DEFAULT_ADBAY_COMPANY_ID)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.companyName}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Rate Card Name *</span>
+                  <input
+                    type="text"
+                    required
+                    value={rateName}
+                    onChange={(e) => setRateName(e.target.value)}
+                    placeholder="e.g. Nairobi Same-Day Standard"
+                    className={`w-full ${inputClass}`}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Delivery Method</span>
+                  <select
+                    value={rateMethod}
+                    onChange={(e) => setRateMethod(e.target.value as DeliveryMethodCode)}
+                    className={`w-full ${inputClass}`}
+                  >
+                    <option value="home_delivery">Home Delivery</option>
+                    <option value="office_delivery">Office Delivery</option>
+                    <option value="pickup_station">Pickup Station</option>
+                    <option value="seller_direct">Seller Direct</option>
+                    <option value="intercounty_hub">Intercounty Hub</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Speed Tier</span>
+                  <select
+                    value={rateSpeed}
+                    onChange={(e) => setRateSpeed(e.target.value as DeliverySpeedTier)}
+                    className={`w-full ${inputClass}`}
+                  >
+                    <option value="standard">Regular</option>
+                    <option value="next_day">Next Day</option>
+                    <option value="same_day">Same Day</option>
+                    <option value="express">Express</option>
+                  </select>
+                </label>
 
-                <select value={rateOriginCounty} onChange={(e) => setRateOriginCounty(e.target.value)} className={inputClass}>
-                  <option value="*">Origin: Any County (*)</option>
-                  {KENYA_COUNTIES.map((c) => (
-                    <option key={c} value={c}>
-                      Origin: {c}
-                    </option>
-                  ))}
-                </select>
-                <select value={rateDestCounty} onChange={(e) => setRateDestCounty(e.target.value)} className={inputClass}>
-                  <option value="*">Destination: Any County (*)</option>
-                  {KENYA_COUNTIES.map((c) => (
-                    <option key={c} value={c}>
-                      Dest: {c}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={rateZoneTier}
-                  onChange={(e) => setRateZoneTier(e.target.value as typeof rateZoneTier)}
-                  className={inputClass}
-                >
-                  <option value="all">Zone Tier: All</option>
-                  <option value="urban">Urban</option>
-                  <option value="peri_urban">Peri-Urban</option>
-                  <option value="upcountry">Upcountry</option>
-                  <option value="remote">Remote</option>
-                </select>
-                <input
-                  type="number"
-                  min={0}
-                  value={baseFee}
-                  onChange={(e) => setBaseFee(e.target.value)}
-                  placeholder="Base Fee (KES)"
-                  className={`tabular-nums ${inputClass}`}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  value={perKgFee}
-                  onChange={(e) => setPerKgFee(e.target.value)}
-                  placeholder="Per Extra Kg (KES)"
-                  className={`tabular-nums ${inputClass}`}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  step="0.5"
-                  value={perKmFee}
-                  onChange={(e) => setPerKmFee(e.target.value)}
-                  placeholder="Per Km (KES)"
-                  className={`tabular-nums ${inputClass}`}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  value={stationHandlingFee}
-                  onChange={(e) => setStationHandlingFee(e.target.value)}
-                  placeholder="Station Handling (KES)"
-                  className={`tabular-nums ${inputClass}`}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  value={fragileFee}
-                  onChange={(e) => setFragileFee(e.target.value)}
-                  placeholder="Fragile Surcharge (KES)"
-                  className={`tabular-nums ${inputClass}`}
-                />
-                <input
-                  type="number"
-                  min={20}
-                  max={90}
-                  value={courierPct}
-                  onChange={(e) => setCourierPct(e.target.value)}
-                  placeholder="Courier Payout %"
-                  className={`tabular-nums ${inputClass}`}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={40}
-                  value={platformPct}
-                  onChange={(e) => setPlatformPct(e.target.value)}
-                  placeholder="Platform Comm %"
-                  className={`tabular-nums ${inputClass}`}
-                />
-                <input
-                  type="number"
-                  min={1}
-                  value={etaMin}
-                  onChange={(e) => setEtaMin(e.target.value)}
-                  placeholder="ETA Min Hours"
-                  className={`tabular-nums ${inputClass}`}
-                />
-                <input
-                  type="number"
-                  min={2}
-                  value={etaMax}
-                  onChange={(e) => setEtaMax(e.target.value)}
-                  placeholder="ETA Max Hours"
-                  className={`tabular-nums ${inputClass}`}
-                />
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Origin County</span>
+                  <select value={rateOriginCounty} onChange={(e) => setRateOriginCounty(e.target.value)} className={`w-full ${inputClass}`}>
+                    <option value="*">Any County (*)</option>
+                    {KENYA_COUNTIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Destination County</span>
+                  <select value={rateDestCounty} onChange={(e) => setRateDestCounty(e.target.value)} className={`w-full ${inputClass}`}>
+                    <option value="*">Any County (*)</option>
+                    {KENYA_COUNTIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Zone Tier</span>
+                  <select
+                    value={rateZoneTier}
+                    onChange={(e) => setRateZoneTier(e.target.value as typeof rateZoneTier)}
+                    className={`w-full ${inputClass}`}
+                  >
+                    <option value="all">All Zones</option>
+                    <option value="urban">Urban</option>
+                    <option value="peri_urban">Peri-Urban</option>
+                    <option value="upcountry">Upcountry</option>
+                    <option value="remote">Remote</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Base Fee (KES)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={baseFee}
+                    onChange={(e) => setBaseFee(e.target.value)}
+                    placeholder="e.g. 250"
+                    className={`w-full tabular-nums ${inputClass}`}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Per Extra Kg (KES)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={perKgFee}
+                    onChange={(e) => setPerKgFee(e.target.value)}
+                    placeholder="e.g. 50"
+                    className={`w-full tabular-nums ${inputClass}`}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Per Km (KES)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={perKmFee}
+                    onChange={(e) => setPerKmFee(e.target.value)}
+                    placeholder="e.g. 10"
+                    className={`w-full tabular-nums ${inputClass}`}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Station Handling (KES)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={stationHandlingFee}
+                    onChange={(e) => setStationHandlingFee(e.target.value)}
+                    placeholder="0 for free pickup"
+                    className={`w-full tabular-nums ${inputClass}`}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Fragile Surcharge (KES)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={fragileFee}
+                    onChange={(e) => setFragileFee(e.target.value)}
+                    placeholder="e.g. 100"
+                    className={`w-full tabular-nums ${inputClass}`}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Courier Payout (%)</span>
+                  <input
+                    type="number"
+                    min={20}
+                    max={90}
+                    value={courierPct}
+                    onChange={(e) => setCourierPct(e.target.value)}
+                    placeholder="e.g. 75"
+                    className={`w-full tabular-nums ${inputClass}`}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Platform Fee (%)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={40}
+                    value={platformPct}
+                    onChange={(e) => setPlatformPct(e.target.value)}
+                    placeholder="e.g. 7"
+                    className={`w-full tabular-nums ${inputClass}`}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">ETA Min (Hours)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={etaMin}
+                    onChange={(e) => setEtaMin(e.target.value)}
+                    placeholder="e.g. 2"
+                    className={`w-full tabular-nums ${inputClass}`}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">ETA Max (Hours)</span>
+                  <input
+                    type="number"
+                    min={2}
+                    value={etaMax}
+                    onChange={(e) => setEtaMax(e.target.value)}
+                    placeholder="e.g. 24"
+                    className={`w-full tabular-nums ${inputClass}`}
+                  />
+                </label>
               </div>
+              {rateOriginCounty === '*' && rateDestCounty === '*' && (
+                <p className="text-[11.5px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 rounded-[6px] px-3 py-1.5">
+                  Fallback rate (Any → Any): This card applies only when no county-specific route matches.
+                </p>
+              )}
               <button
                 type="submit"
-                className="px-4 py-2 rounded-[6px] bg-[#9dfc03] hover:bg-[#8de600] text-[#0F172A] font-bold text-[12.5px]"
+                className="px-4 py-2 rounded-[6px] bg-[#9dfc03] hover:bg-[#8de600] text-[#0F172A] font-bold text-[12.5px] cursor-pointer"
               >
                 Save Delivery Rate
               </button>

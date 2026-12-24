@@ -1,65 +1,21 @@
-export const KENYA_COUNTY_TOWNS: Record<string, string[]> = {
-  Nairobi: [
-    'CBD / City Centre',
-    'Westlands',
-    'Kilimani',
-    'Kasarani',
-    'Embakasi',
-    'South B / South C',
-    'Langata',
-    'Kileleshwa',
-    'Roysambu',
-    'Karen',
-  ],
-  Mombasa: ['Mombasa CBD', 'Nyali', 'Bamburi', 'Changamwe', 'Likoni', 'Kisauni'],
-  Kisumu: ['Kisumu CBD', 'Milimani', 'Kondele', 'Mamboleo', 'Nyalenda', 'Ahero'],
-  Nakuru: ['Nakuru CBD', 'Naivasha', 'Milimani', 'Gilgil', 'Molo', 'Lanet'],
-  Kiambu: ['Thika', 'Ruiru', 'Kikuyu', 'Kiambu Town', 'Juja', 'Limuru'],
-  'Uasin Gishu (Eldoret)': ['Eldoret CBD', 'Langas', 'Kimumu', 'Kapseret', 'Huruma', 'Turbo'],
-  Machakos: ['Machakos Town', 'Mlolongo', 'Syokimau', 'Athi River', 'Kangundo'],
-  Kajiado: ['Kitengela', 'Ongata Rongai', 'Ngong', 'Kiserian', 'Kajiado Town'],
-  Kilifi: ['Kilifi Town', 'Mtwapa', 'Malindi', 'Watamu', 'Mariakani'],
-  Nyeri: ['Nyeri CBD', 'Karatina', 'Othaya', 'Naro Moru'],
-  Meru: ['Meru CBD', 'Makutano', 'Maua', 'Nkubu'],
-  Kakamega: ['Kakamega CBD', 'Mumias', 'Lurambi', 'Malava'],
-  Kisii: ['Kisii CBD', 'Nyanchwa', 'Ogembo', 'Suneka'],
-  Kericho: ['Kericho CBD', 'Litein', 'Kipkelion', 'Londiani'],
-  Laikipia: ['Nanyuki', 'Nyahururu', 'Rumuruti'],
-  Nandi: ['Kapsabet', 'Nandi Hills', 'Mosoriot'],
-  Baringo: ['Kabarnet', 'Eldama Ravine', 'Marigat'],
-  Bomet: ['Bomet Town', 'Sotik', 'Silibwet'],
-  Bungoma: ['Bungoma Town', 'Webuye', 'Kimilili', 'Chwele'],
-  Busia: ['Busia Town', 'Malaba', 'Nambale'],
-  'Elgeyo Marakwet': ['Iten', 'Kapsowar', 'Chepkorio'],
-  Embu: ['Embu Town', 'Runyenjes', 'Siakago'],
-  Garissa: ['Garissa Town', 'Dadaab', 'Masalani'],
-  'Homa Bay': ['Homa Bay Town', 'Mbita', 'Oyugis', 'Kendu Bay'],
-  Isiolo: ['Isiolo Town', 'Garbatulla', 'Merti'],
-  Kirinyaga: ['Kerugoya', 'Sagana', 'Kutus', 'Wanguru (Mwea)'],
-  Kitui: ['Kitui Town', 'Mwingi', 'Mutomo'],
-  Kwale: ['Ukunda / Diani', 'Kwale Town', 'Msambweni', 'Lunga Lunga'],
-  Lamu: ['Lamu Town', 'Mpeketoni', 'Mokowe'],
-  Makueni: ['Wote', 'Mtito Andei', 'Emali', 'Makindu'],
-  Mandera: ['Mandera Town', 'Elwak', 'Rhamu'],
-  Marsabit: ['Marsabit Town', 'Moyale', 'Laisamis'],
-  Migori: ['Migori Town', 'Awendo', 'Rongo', 'Isebania'],
-  "Murang'a": ["Murang'a Town", 'Kenol', 'Kangema', 'Maragua'],
-  Narok: ['Narok Town', 'Kilgoris', "Ololulung'a"],
-  Nyamira: ['Nyamira Town', 'Keroka', 'Nyansiongo'],
-  Nyandarua: ['Ol Kalou', 'Engineer', 'Ndaragwa'],
-  Samburu: ['Maralal', 'Baragoi', "Archer's Post"],
-  Siaya: ['Siaya Town', 'Bondo', 'Ugunja', 'Yala'],
-  'Taita Taveta': ['Voi', 'Wundanyi', 'Taveta', 'Mwatate'],
-  'Tana River': ['Hola', 'Garsen', 'Bura'],
-  'Tharaka-Nithi': ['Chuka', 'Chogoria', 'Kathwana'],
-  'Trans Nzoia': ['Kitale CBD', 'Kiminini', 'Endebess'],
-  Turkana: ['Lodwar', 'Kakuma', 'Lokichogio'],
-  Vihiga: ['Mbale', 'Luanda', 'Chavakali'],
-  Wajir: ['Wajir Town', 'Habaswein', 'Buna'],
-  'West Pokot': ['Kapenguria', 'Makutano (West Pokot)', 'Sigor'],
-};
+import {
+  DELIVERY_COUNTY_NAMES,
+  DELIVERY_LOCATIONS,
+  normalizeDeliveryCounty,
+} from './deliveryLocations.js';
 
-export const KENYA_COUNTIES: string[] = Object.keys(KENYA_COUNTY_TOWNS);
+export {
+  DELIVERY_LOCATIONS,
+  DELIVERY_COUNTY_NAMES,
+  getTownsForDeliveryCounty,
+  isValidDeliveryLocation,
+  normalizeDeliveryCounty,
+  getCanonicalTown,
+} from './deliveryLocations.js';
+
+export const KENYA_COUNTY_TOWNS: Record<string, string[]> = DELIVERY_LOCATIONS;
+
+export const KENYA_COUNTIES: string[] = DELIVERY_COUNTY_NAMES;
 
 // Physical collection station blueprints across all 47 Kenyan counties.
 // Seeded strictly into the canonical `pickup_stations` collection.
@@ -80,7 +36,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-nrb-cbd-moi',
     name: 'adBay Nairobi CBD Moi Avenue Hub',
     county: 'Nairobi',
-    town: 'CBD / City Centre',
+    town: 'CBD',
     areaNote: 'Bazaar Plaza, 1st Floor Room 104, Moi Avenue',
     operatingHours: 'Mon–Sat 8:00 AM – 7:00 PM',
     feeKES: 100,
@@ -89,7 +45,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-nrb-cbd-archive',
     name: 'adBay Tom Mboya Parcel Desk',
     county: 'Nairobi',
-    town: 'CBD / City Centre',
+    town: 'CBD',
     areaNote: 'Opposite National Archives, Ground Floor Wing B',
     operatingHours: 'Mon–Sat 8:30 AM – 6:00 PM',
   },
@@ -141,7 +97,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-nrb-southb',
     name: 'adBay South B Capital Hub',
     county: 'Nairobi',
-    town: 'South B / South C',
+    town: 'South B',
     areaNote: 'Mombasa Rd, Capital Centre Mezzanine',
     operatingHours: 'Mon–Sat 8:30 AM – 6:30 PM',
     feeKES: 120,
@@ -174,7 +130,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-nrb-roysambu',
     name: 'adBay Roysambu Mirema Point',
     county: 'Nairobi',
-    town: 'Roysambu',
+    town: 'Kasarani',
     areaNote: 'Mirema Drive, Roysambu Stage Arcade',
     operatingHours: 'Mon–Sat 9:00 AM – 6:30 PM',
     feeKES: 120,
@@ -355,11 +311,11 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     active: true,
   },
 
-  // Uasin Gishu (Eldoret)
+  // Uasin Gishu
   {
     id: 'pp-eld-cbd',
     name: 'adBay Eldoret Zion Mall Hub',
-    county: 'Uasin Gishu (Eldoret)',
+    county: 'Uasin Gishu',
     town: 'Eldoret CBD',
     areaNote: 'Uganda Rd, Zion Mall Mezzanine',
     operatingHours: 'Mon–Sat 8:00 AM – 6:00 PM',
@@ -370,7 +326,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   {
     id: 'pp-eld-langas',
     name: 'adBay Langas Kisumu Rd Point',
-    county: 'Uasin Gishu (Eldoret)',
+    county: 'Uasin Gishu',
     town: 'Langas',
     areaNote: 'Eldoret–Kisumu Rd, Langas Kona Mbaya',
     operatingHours: 'Mon–Sat 8:30 AM – 5:30 PM',
@@ -489,7 +445,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-nyr-cbd',
     name: 'adBay Nyeri Kimathi Way Hub',
     county: 'Nyeri',
-    town: 'Nyeri CBD',
+    town: 'Nyeri Town',
     areaNote: 'Kimathi Way, Ruringu Plaza Shop 5',
     operatingHours: 'Mon–Sat 8:30 AM – 5:30 PM',
     feeKES: 150,
@@ -513,7 +469,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-mru-cbd',
     name: 'adBay Meru CBD Harambee St Hub',
     county: 'Meru',
-    town: 'Meru CBD',
+    town: 'Meru Town',
     areaNote: 'Harambee St, Greenwood City Mall Desk',
     operatingHours: 'Mon–Sat 8:30 AM – 5:30 PM',
     feeKES: 160,
@@ -524,7 +480,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-mru-makutano',
     name: 'adBay Meru Makutano Junction Point',
     county: 'Meru',
-    town: 'Makutano',
+    town: 'Meru Town',
     areaNote: 'Meru–Nanyuki Hwy, Makutano Stage Plaza',
     operatingHours: 'Mon–Sat 8:30 AM – 5:30 PM',
     feeKES: 160,
@@ -537,7 +493,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-kkm-cbd',
     name: 'adBay Kakamega CBD Kenyatta St Hub',
     county: 'Kakamega',
-    town: 'Kakamega CBD',
+    town: 'Kakamega Town',
     areaNote: 'Kenyatta Ave, Holden Mall Ground Wing',
     operatingHours: 'Mon–Sat 8:30 AM – 5:30 PM',
     feeKES: 160,
@@ -561,7 +517,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-ksi-cbd',
     name: 'adBay Kisii CBD Sansora Plaza Hub',
     county: 'Kisii',
-    town: 'Kisii CBD',
+    town: 'Kisii Town',
     areaNote: 'Hospital Rd, Ouru Towers Ground Floor',
     operatingHours: 'Mon–Sat 8:30 AM – 5:30 PM',
     feeKES: 160,
@@ -574,7 +530,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     id: 'pp-krc-cbd',
     name: 'adBay Kericho CBD Isaac Salat Rd Hub',
     county: 'Kericho',
-    town: 'Kericho CBD',
+    town: 'Kericho Town',
     areaNote: 'Moi Hwy, Green Square Mall Wing B',
     operatingHours: 'Mon–Sat 8:30 AM – 5:30 PM',
     feeKES: 160,
@@ -629,14 +585,14 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     { id: 'pp-bmt-bomet', county: 'Bomet', town: 'Bomet Town', area: 'Bomet Highway Plaza, Shop 4', fee: 170 },
     { id: 'pp-bgm-town', county: 'Bungoma', town: 'Bungoma Town', area: 'Moi Ave, Bungoma Business Centre', fee: 170 },
     { id: 'pp-bsa-town', county: 'Busia', town: 'Busia Town', area: 'Kisumu–Busia Rd, Bordergate Arcade', fee: 180 },
-    { id: 'pp-egm-iten', county: 'Elgeyo Marakwet', town: 'Iten', area: 'Iten View Plaza, Main St', fee: 180 },
+    { id: 'pp-egm-iten', county: 'Elgeyo-Marakwet', town: 'Iten', area: 'Iten View Plaza, Main St', fee: 180 },
     { id: 'pp-emb-town', county: 'Embu', town: 'Embu Town', area: 'Kenyatta Hwy, Kamuketha Arcade', fee: 150 },
     { id: 'pp-grs-town', county: 'Garissa', town: 'Garissa Town', area: 'Kismayu Rd, Nomad Commercial Desk', fee: 220 },
     { id: 'pp-hmb-town', county: 'Homa Bay', town: 'Homa Bay Town', area: 'Homa Bay Pier Rd, Lakeview Mall', fee: 180 },
     { id: 'pp-isl-town', county: 'Isiolo', town: 'Isiolo Town', area: 'Isiolo Highway Plaza, Ground Floor', fee: 190 },
     { id: 'pp-kry-kerugoya', county: 'Kirinyaga', town: 'Kerugoya', area: 'Kerugoya–Karatina Rd, Uhuru Arcade', fee: 150 },
     { id: 'pp-kti-town', county: 'Kitui', town: 'Kitui Town', area: 'Kilungya St, Kitui Central Point', fee: 170 },
-    { id: 'pp-kwl-ukunda', county: 'Kwale', town: 'Ukunda / Diani', area: 'Diani Beach Rd, Ukunda Plaza', fee: 170 },
+    { id: 'pp-kwl-ukunda', county: 'Kwale', town: 'Ukunda', area: 'Diani Beach Rd, Ukunda Plaza', fee: 170 },
     { id: 'pp-lmu-town', county: 'Lamu', town: 'Lamu Town', area: 'Harambee Ave, Mokowe & Lamu Pier Desk', fee: 240 },
     { id: 'pp-mkn-wote', county: 'Makueni', town: 'Wote', area: 'Wote Market St, Unoa Arcade', fee: 160 },
     { id: 'pp-mnd-town', county: 'Mandera', town: 'Mandera Town', area: 'Mandera Bulla Mpya Dispatch Hub', fee: 280 },
@@ -648,10 +604,10 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
     { id: 'pp-nyd-olkalou', county: 'Nyandarua', town: 'Ol Kalou', area: 'Ol Kalou Commercial St Hub', fee: 160 },
     { id: 'pp-smb-maralal', county: 'Samburu', town: 'Maralal', area: 'Maralal Town Kenyatta Way Hub', fee: 220 },
     { id: 'pp-sya-town', county: 'Siaya', town: 'Siaya Town', area: 'Siaya Stage Arcade, Ground Floor', fee: 170 },
-    { id: 'pp-ttv-voi', county: 'Taita Taveta', town: 'Voi', area: 'Mombasa–Nairobi Hwy, Voi Finefair Hub', fee: 180 },
+    { id: 'pp-ttv-voi', county: 'Taita-Taveta', town: 'Voi', area: 'Mombasa–Nairobi Hwy, Voi Finefair Hub', fee: 180 },
     { id: 'pp-trv-hola', county: 'Tana River', town: 'Hola', area: 'Hola Town Main Commercial St', fee: 230 },
     { id: 'pp-thn-chuka', county: 'Tharaka-Nithi', town: 'Chuka', area: 'Meru–Nairobi Hwy, Chuka Central', fee: 160 },
-    { id: 'pp-tnz-kitale', county: 'Trans Nzoia', town: 'Kitale CBD', area: 'Kenyatta St, Mega Centre Kitale', fee: 170 },
+    { id: 'pp-tnz-kitale', county: 'Trans Nzoia', town: 'Kitale', area: 'Kenyatta St, Mega Centre Kitale', fee: 170 },
     { id: 'pp-tur-lodwar', county: 'Turkana', town: 'Lodwar', area: 'Lodwar Town Highway Parcel Desk', fee: 260 },
     { id: 'pp-vhg-mbale', county: 'Vihiga', town: 'Mbale', area: 'Kisumu–Kakamega Hwy, Mbale Market', fee: 170 },
     { id: 'pp-wjr-town', county: 'Wajir', town: 'Wajir Town', area: 'Wajir Central Bazaar Collection Point', fee: 260 },
@@ -680,41 +636,11 @@ export interface RouteZoneCountySource {
 
 export function getTownsForCounty(
   county: string,
-  pickupPoints: Array<{ county: string; town: string; active?: boolean }> = [],
-  logisticsRates: RouteZoneCountySource[] = []
+  _pickupPoints: Array<{ county: string; town: string; active?: boolean }> = [],
+  _logisticsRates: RouteZoneCountySource[] = []
 ): string[] {
-  const seen = new Map<string, string>();
-  const addTown = (raw: string) => {
-    const clean = raw.trim();
-    const tn = norm(clean);
-    if (!clean || tn === '*' || tn === 'all' || tn === 'all towns') return;
-    if (!seen.has(tn)) seen.set(tn, clean);
-  };
-
-  for (const t of KENYA_COUNTY_TOWNS[county] || []) {
-    addTown(t);
-  }
-
-  for (const pt of pickupPoints) {
-    if (pt.active === false) continue;
-    if (norm(pt.county) === norm(county)) {
-      addTown(pt.town);
-    }
-  }
-
-  for (const lr of logisticsRates) {
-    if (lr.status && lr.status !== 'approved') continue;
-    for (const z of lr.routeZones || []) {
-      if (z.active === false) continue;
-      if (norm(z.county) === norm(county)) {
-        for (const t of z.towns || []) {
-          addTown(t);
-        }
-      }
-    }
-  }
-
-  return Array.from(seen.values());
+  const canonical = normalizeDeliveryCounty(county);
+  return [...(KENYA_COUNTY_TOWNS[canonical] || [])];
 }
 
 export const KENYA_COUNTY_COORDINATES: Record<string, { lat: number; lng: number }> = {
@@ -723,7 +649,7 @@ export const KENYA_COUNTY_COORDINATES: Record<string, { lat: number; lng: number
   Kisumu: { lat: -0.0917, lng: 34.768 },
   Nakuru: { lat: -0.3031, lng: 36.08 },
   Kiambu: { lat: -1.1714, lng: 36.8356 },
-  'Uasin Gishu (Eldoret)': { lat: 0.5143, lng: 35.2698 },
+  'Uasin Gishu': { lat: 0.5143, lng: 35.2698 },
   Machakos: { lat: -1.5177, lng: 37.2634 },
   Kajiado: { lat: -1.8524, lng: 36.7768 },
   Kilifi: { lat: -3.6305, lng: 39.8499 },
@@ -738,7 +664,7 @@ export const KENYA_COUNTY_COORDINATES: Record<string, { lat: number; lng: number
   Bomet: { lat: -0.7813, lng: 35.3416 },
   Bungoma: { lat: 0.5635, lng: 34.5606 },
   Busia: { lat: 0.4608, lng: 34.1115 },
-  'Elgeyo Marakwet': { lat: 0.6703, lng: 35.5081 },
+  'Elgeyo-Marakwet': { lat: 0.6703, lng: 35.5081 },
   Embu: { lat: -0.5389, lng: 37.4574 },
   Garissa: { lat: -0.4532, lng: 39.6461 },
   'Homa Bay': { lat: -0.5273, lng: 34.4571 },
@@ -757,7 +683,7 @@ export const KENYA_COUNTY_COORDINATES: Record<string, { lat: number; lng: number
   Nyandarua: { lat: -0.2643, lng: 36.3788 },
   Samburu: { lat: 1.0967, lng: 36.698 },
   Siaya: { lat: 0.0607, lng: 34.2881 },
-  'Taita Taveta': { lat: -3.3961, lng: 38.5561 },
+  'Taita-Taveta': { lat: -3.3961, lng: 38.5561 },
   'Tana River': { lat: -1.4998, lng: 40.0334 },
   'Tharaka-Nithi': { lat: -0.3335, lng: 37.6459 },
   'Trans Nzoia': { lat: 1.0157, lng: 35.0062 },
@@ -793,7 +719,7 @@ export const DEFAULT_ADBAY_COMPANY = {
   registrationNumber: 'ADB-LOG-001',
   businessAddress: 'Bazaar Plaza & Embakasi Central Hub, Nairobi',
   county: 'Nairobi',
-  town: 'CBD / City Centre',
+  town: 'CBD',
   contactName: 'adBay Central Dispatch',
   email: 'dispatch@adbay.co.ke',
   phone: '+254700123456',
@@ -897,7 +823,7 @@ export const DEFAULT_LOGISTICS_BRANCHES = [
     name: 'Eldoret North Rift Hub',
     code: 'HUB-ELD-01',
     branchType: 'sorting_hub' as const,
-    county: 'Uasin Gishu (Eldoret)',
+    county: 'Uasin Gishu',
     town: 'Eldoret CBD',
     address: 'Uganda Rd Freight Wing, Eldoret',
     lat: 0.5179,
@@ -917,7 +843,7 @@ export const DEFAULT_LOGISTICS_BRANCHES = [
     code: 'HUB-NYR-01',
     branchType: 'sorting_hub' as const,
     county: 'Nyeri',
-    town: 'Nyeri CBD',
+    town: 'Nyeri Town',
     address: 'Kimathi Way Dispatch Annex, Nyeri',
     lat: -0.4215,
     lng: 36.9512,
@@ -930,7 +856,7 @@ export const DEFAULT_LOGISTICS_BRANCHES = [
   },
 ];
 
-const URBAN_COUNTIES = new Set(['Nairobi', 'Mombasa', 'Kisumu', 'Nakuru', 'Kiambu', 'Uasin Gishu (Eldoret)']);
+const URBAN_COUNTIES = new Set(['Nairobi', 'Mombasa', 'Kisumu', 'Nakuru', 'Kiambu', 'Uasin Gishu']);
 const PERI_URBAN_COUNTIES = new Set(['Machakos', 'Kajiado', 'Kilifi', 'Nyeri', 'Meru', 'Kakamega', 'Kisii', 'Kericho', "Murang'a", 'Kirinyaga', 'Embu', 'Laikipia']);
 const REMOTE_COUNTIES = new Set(['Garissa', 'Mandera', 'Marsabit', 'Turkana', 'Wajir', 'Lamu', 'Tana River', 'Samburu', 'West Pokot', 'Isiolo']);
 

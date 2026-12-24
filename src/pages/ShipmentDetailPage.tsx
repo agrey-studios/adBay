@@ -266,7 +266,7 @@ export function ShipmentDetailPage() {
 
   if (!authReady) {
     return (
-      <div className="px-4 sm:px-6 py-12 text-center text-[14px] text-slate-500 dark:text-[#B3B3B3]">
+      <div className="w-full px-1.5 sm:px-6 py-8 sm:py-12 text-center text-[14px] text-slate-500 dark:text-[#B3B3B3]">
         Loading shipment dossier...
       </div>
     );
@@ -274,7 +274,7 @@ export function ShipmentDetailPage() {
 
   if (!user) {
     return (
-      <div className="px-4 sm:px-6 py-12 max-w-lg mx-auto text-center space-y-3">
+      <div className="w-full sm:max-w-lg sm:mx-auto px-1.5 sm:px-6 py-8 sm:py-12 text-center space-y-3">
         <SeoHead title="Sign In Required | Shipment Dossier | adBay" description="Sign in to view shipment dossier and live GPS telemetry." />
         <h1 className="text-[20px] font-bold text-slate-900 dark:text-white">Sign in to view shipment dossier</h1>
         <Link
@@ -289,7 +289,7 @@ export function ShipmentDetailPage() {
 
   if (loading) {
     return (
-      <div className="px-4 sm:px-6 py-12 text-center text-[14px] text-slate-500 dark:text-[#B3B3B3]">
+      <div className="w-full px-1.5 sm:px-6 py-8 sm:py-12 text-center text-[14px] text-slate-500 dark:text-[#B3B3B3]">
         Loading live shipment dossier &amp; custody chain...
       </div>
     );
@@ -297,7 +297,7 @@ export function ShipmentDetailPage() {
 
   if (errorMsg || !shipment || !isAuthorized) {
     return (
-      <div className="px-4 sm:px-6 py-10 max-w-xl mx-auto space-y-4">
+      <div className="w-full sm:max-w-xl sm:mx-auto px-1.5 sm:px-6 py-6 sm:py-10 space-y-4">
         <SeoHead title="Shipment Access Restricted | adBay" description="Protected shipment dossier." />
         <div className="bg-white dark:bg-[#181818] border border-red-300 dark:border-red-500/30 rounded-[8px] p-6 text-center space-y-3">
           <Lock className="w-8 h-8 text-red-600 dark:text-red-400 mx-auto" />
@@ -463,7 +463,7 @@ export function ShipmentDetailPage() {
   };
 
   return (
-    <div className="px-4 sm:px-6 py-5 max-w-6xl mx-auto space-y-5">
+    <div className="w-full sm:max-w-6xl sm:mx-auto px-1.5 sm:px-6 py-2.5 sm:py-5 space-y-3.5 sm:space-y-5">
       <SeoHead
         title={`Shipment ${shipment.trackingNumber} | adBay Central Logistics`}
         description={`Live shipment tracking, delivery timeline, and parcel status for ${shipment.trackingNumber}.`}

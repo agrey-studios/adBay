@@ -1179,6 +1179,32 @@
         "collectionsSnapshotJson": { "type": "string" }
       },
       "required": ["backupLabel", "createdByUid", "collectionsSnapshotJson"]
+    },
+    "FlashSale": {
+      "title": "FlashSale",
+      "description": "Time-boxed flash sale product slot with real stock tracking and atomic soldCount updates.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "slotTime": { "type": "string", "enum": ["06:00", "12:00", "18:00", "20:00", "22:00", "00:00"] },
+        "originalPrice": { "type": "number" },
+        "flashPrice": { "type": "number" },
+        "totalStock": { "type": "number" },
+        "soldCount": { "type": "number" },
+        "category": { "type": "string", "maxLength": 80 },
+        "categoryId": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 180 },
+        "slug": { "type": "string", "maxLength": 180 },
+        "imageUrl": { "type": "string", "maxLength": 600 },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "sellerName": { "type": "string", "maxLength": 120 },
+        "startsAt": { "type": "string", "format": "date-time" },
+        "endsAt": { "type": "string", "format": "date-time" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "slotTime", "originalPrice", "flashPrice", "totalStock", "soldCount", "category", "startsAt", "endsAt"]
     }
   },
   "firestore": {
@@ -1441,6 +1467,10 @@
     "/logistics_archives/{archiveId}": {
       "schema": { "$ref": "#/entities/LogisticsArchive" },
       "description": "Immutable backup snapshots of legacy delivery collections prior to reconstruction."
+    },
+    "/flash_sales/{flashSaleId}": {
+      "schema": { "$ref": "#/entities/FlashSale" },
+      "description": "Time-boxed flash sales with live remaining stock counters and atomic soldCount transactions."
     }
   }
 }

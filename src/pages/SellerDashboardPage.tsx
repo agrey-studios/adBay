@@ -182,6 +182,7 @@ export function SellerDashboardPage() {
     logisticsCompanies,
     liveProductIds,
     settings,
+    siteContent,
     logout,
     showToast,
   } = useMarketplace();
@@ -1514,7 +1515,7 @@ export function SellerDashboardPage() {
               className="h-9 px-3 bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] text-[12px] font-bold rounded-[8px] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
             >
               <PlusCircle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Add Product</span>
+              <span className="hidden sm:inline">{isApproved ? 'Add Product' : 'Add Product (Draft)'}</span>
             </button>
           )}
         </div>
@@ -1537,7 +1538,7 @@ export function SellerDashboardPage() {
               <span className="text-xs font-bold truncate text-[#1D2327] dark:text-white">
                 {activeSeller.storeName}
               </span>
-              {activeSeller.verified && (
+              {isApproved && activeSeller.verified && (
                 <BadgeCheck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
               )}
             </div>
@@ -1550,7 +1551,7 @@ export function SellerDashboardPage() {
     >
       <SeoHead title="Partner Dashboard | adBay" description="Manage your products, official documents, verification, orders, and payouts on adBay." />
 
-      <div className="max-w-6xl mx-auto space-y-4">
+      <div className="max-w-6xl mx-auto space-y-[10px]">
         <WpPageHeader
           title={activeSeller.storeName}
           description={`Status: ${formatApprovalStatusLabel(activeSeller.status)} · Role: ${effectiveRole.roleLabel}`}
@@ -1560,16 +1561,30 @@ export function SellerDashboardPage() {
                 roleKind="seller"
                 accountType={activeSeller.accountType}
                 status={activeSeller.status}
-                verified={activeSeller.verified}
-                isOfficial={activeSeller.isOfficial}
+                verified={isApproved && Boolean(activeSeller.verified)}
+                isOfficial={isApproved && Boolean(activeSeller.isOfficial)}
                 documentReviewStatus={activeSeller.documentReviewStatus}
                 verificationStatus={activeSeller.verificationStatus}
               />
+              {sellerStore?.slug && (
+                <Link
+                  to={`/store/${sellerStore.slug}`}
+                  className="px-3 h-8 border border-[#C3C4C7] dark:border-white/15 bg-white hover:bg-[#F6F7F7] dark:bg-[#26292C] dark:hover:bg-white/10 text-[#1D2327] dark:text-white text-[12px] font-semibold rounded-[4px] inline-flex items-center whitespace-nowrap"
+                >
+                  View My Store
+                </Link>
+              )}
+              <Link
+                to="/shop"
+                className="px-3 h-8 border border-[#C3C4C7] dark:border-white/15 bg-[#F6F7F7] hover:bg-[#EAEBEC] dark:bg-[#26292C] dark:hover:bg-white/10 text-[#1D2327] dark:text-white text-[12px] font-semibold rounded-[4px] inline-flex items-center whitespace-nowrap"
+              >
+                Go to adBay Shop
+              </Link>
               {canEditSettings && (
                 <button
                   type="button"
                   onClick={() => setTab('settings')}
-                  className="px-3 h-8 border border-[#C3C4C7] dark:border-white/15 bg-[#F6F7F7] hover:bg-[#EAEBEC] dark:bg-[#26292C] dark:hover:bg-white/10 text-[#1D2327] dark:text-white text-[12px] font-semibold rounded-[4px] whitespace-nowrap"
+                  className="px-3 h-8 border border-[#C3C4C7] dark:border-white/15 bg-[#F6F7F7] hover:bg-[#EAEBEC] dark:bg-[#26292C] dark:hover:bg-white/10 text-[#1D2327] dark:text-white text-[12px] font-semibold rounded-[4px] whitespace-nowrap cursor-pointer"
                 >
                   Edit Store
                 </button>
@@ -1579,26 +1594,52 @@ export function SellerDashboardPage() {
         />
 
         {!isApproved && (
-          <div className="p-3 bg-amber-50 dark:bg-[#F59E0B]/10 border border-amber-300 dark:border-[#F59E0B]/30 rounded-[4px] text-[13px] text-amber-900 dark:text-[#FDE68A] flex flex-wrap items-center justify-between gap-2">
-            <span>
-              Status: <strong>{formatApprovalStatusLabel(activeSeller.status)}</strong>. An administrator must approve your application and supporting documents before you can publish products or start selling.
-            </span>
-            {canEditDocs && (
-              <button
-                type="button"
-                onClick={() => setTab('documents')}
-                className="px-3 py-1 bg-amber-600 text-white rounded-[4px] text-[12px] font-bold"
-              >
-                Manage Official Documents
-              </button>
-            )}
+          <div className="p-3.5 bg-amber-50 dark:bg-[#F59E0B]/10 border border-amber-300 dark:border-[#F59E0B]/30 rounded-[8px] text-[12.5px] text-amber-900 dark:text-[#FDE68A] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p>
+                  Status: <strong>{formatApprovalStatusLabel(activeSeller.status)}</strong>. Your store is under review — you can prepare draft products now, and they will go live once approved.
+                </p>
+                <p className="text-[11.5px] text-amber-800/90 dark:text-[#FDE68A]/85">
+                  Approval usually takes 1–2 working days after documents are submitted. Need help? Support / WhatsApp:{' '}
+                  <strong>{siteContent.contactPhone || siteContent.whatsappNumber}</strong>
+                </p>
+              </div>
+              {canEditDocs && (
+                <button
+                  type="button"
+                  onClick={() => setTab('documents')}
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-[6px] text-[12px] font-bold cursor-pointer shrink-0"
+                >
+                  Manage Official Documents
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-[10px] pt-1">
+              {[
+                { label: 'Business Registration', done: Boolean(activeSeller.documentUrl || (activeSeller.documentUrls && activeSeller.documentUrls.length > 0)) },
+                { label: 'ID / Passport', done: Boolean(activeSeller.idDocumentRef) },
+                { label: 'Verification Docs', done: Boolean(activeSeller.verificationDocUrls && activeSeller.verificationDocUrls.length > 0) },
+                { label: 'Bank / M-Pesa Details', done: Boolean(activeSeller.payoutAccountMasked) },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="px-2.5 py-1.5 rounded-[6px] bg-white/80 dark:bg-black/25 border border-amber-200 dark:border-amber-500/20 flex items-center justify-between gap-2 text-[11.5px]"
+                >
+                  <span className="font-medium truncate">{item.label}</span>
+                  <span className={`font-bold shrink-0 ${item.done ? 'text-[#15803D] dark:text-[#4ADE80]' : 'text-amber-700 dark:text-amber-300'}`}>
+                    {item.done ? 'Uploaded' : 'Needed'}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
-        <div className="space-y-4">
+        <div className="space-y-[10px]">
           {tab === 'overview' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="space-y-[10px]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-[10px]">
                 <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 shadow-xs dark:shadow-none">
                   <p className="text-[12px] text-slate-600 dark:text-[#B3B3B3]">Total Sales</p>
                   <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatKES(stats.grossSales)}</p>
@@ -1617,7 +1658,7 @@ export function SellerDashboardPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[12.5px]">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-[10px] text-[12.5px]">
                 {[
                   { label: 'Pending', val: stats.pendingOrders },
                   { label: 'Processing', val: stats.processingOrders },
@@ -1635,7 +1676,25 @@ export function SellerDashboardPage() {
               <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-4 space-y-2 shadow-xs dark:shadow-none">
                 <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">Best-Selling Products</h2>
                 {myProducts.length === 0 ? (
-                  <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">No products published yet.</p>
+                  <div className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3] space-y-2">
+                    <p>
+                      {isApproved
+                        ? 'No products published yet. Add your first listing to start receiving orders.'
+                        : 'No products added yet. You can prepare draft products while your store application is reviewed.'}
+                    </p>
+                    {canManageProducts && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingProduct(null);
+                          setTab('add_product');
+                        }}
+                        className="px-3.5 py-1.5 rounded-full border-[1.5px] border-[#15803D] text-[#15803D] hover:bg-[#E6F4EA] text-[12px] font-bold cursor-pointer"
+                      >
+                        {isApproved ? '+ Add First Product' : '+ Add Draft Product'}
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className="divide-y divide-slate-200 dark:divide-white/10 text-[13px]">
                     {[...myProducts]

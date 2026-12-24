@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -13,20 +13,20 @@ import {
   LogOut,
   Menu,
   MessageCircle,
-  Moon,
   Package,
   Search,
   ShoppingCart,
   Store,
-  Sun,
   Truck,
   User as UserIcon,
 } from 'lucide-react';
 import { useMarketplace } from '../../context/MarketplaceContext';
 import { KenyaFlagIcon } from '../common/KenyaFlagIcon';
 import { CategoryIcon } from '../common/CategoryIcon';
-import { RoleSwitcher } from '../common/RoleSwitcher';
+import { RoleActionButton } from '../common/RoleActionButton';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import { formatKES } from '../../utils/format';
+import { maskEmail } from '../../utils/privacy';
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
@@ -49,7 +49,6 @@ export function Header({
     hasLogisticsPortalAccess,
     isAdmin,
     openBecomePartnerModal,
-    availableRoleOptions,
     categories,
     brands,
     products,
@@ -59,8 +58,6 @@ export function Header({
     unreadNotificationCount,
     markNotificationRead,
     markAllNotificationsRead,
-    theme,
-    toggleTheme,
     searchHistory,
     recordSearchQuery,
     siteContent,
@@ -71,13 +68,64 @@ export function Header({
   const [searchFocused, setSearchFocused] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [miniCartOpen, setMiniCartOpen] = useState(false);
+  const catNavRef = useRef<HTMLDivElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!accountOpen && !notifOpen && !miniCartOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      if (accountOpen && accountMenuRef.current && !accountMenuRef.current.contains(target)) {
+        setAccountOpen(false);
+      }
+    };
+    const handleScroll = () => {
+      setAccountOpen(false);
+      setMiniCartOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [accountOpen, notifOpen, miniCartOpen]);
 
   const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
   const wishlistCount = wishlistIds.size;
 
+  const miniCartItems = useMemo(() => {
+    const prodMap = new Map(products.map((p) => [p.id, p]));
+    return cart
+      .map((item) => {
+        const product = prodMap.get(item.productId);
+        return product ? { item, product } : null;
+      })
+      .filter((x): x is { item: (typeof cart)[number]; product: (typeof products)[number] } => Boolean(x));
+  }, [cart, products]);
+
+  const miniCartSubtotal = useMemo(
+    () => miniCartItems.reduce((sum, { item, product }) => sum + product.priceKES * item.quantity, 0),
+    [miniCartItems]
+  );
+
+  const firstName = useMemo(() => {
+    const raw = (userProfile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Account').trim();
+    return raw.split(/\s+/)[0] || 'Account';
+  }, [userProfile?.displayName, user?.displayName, user?.email]);
+
+  const scrollCategoryNav = (dir: 'left' | 'right') => {
+    const el = catNavRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir === 'left' ? -240 : 240, behavior: 'smooth' });
+  };
+
   const phoneDigits = useMemo(
-    () => (siteContent.contactPhone || '+254700123456').replace(/[^\d]/g, ''),
-    [siteContent.contactPhone]
+    () => (siteContent.contactPhone || siteContent.whatsappNumber || '').replace(/[^\d]/g, ''),
+    [siteContent.contactPhone, siteContent.whatsappNumber]
   );
 
   const suggestions = useMemo(() => {
@@ -128,22 +176,20 @@ export function Header({
     suggestions.products.length > 0 ||
     suggestions.categories.length > 0 ||
     suggestions.brands.length > 0 ||
-    suggestions.recent.length > 0;
+    suggestions.recent.length > 0 ||
+    !searchTerm.trim();
 
-  const announcementMessage =
-    siteContent.announcementEnabled && siteContent.announcementText
-      ? siteContent.announcementText
-      : 'Fast nationwide delivery across Kenya · Pay via M-Pesa STK Push & Card';
+  const TRENDING_SEARCHES = ['iPhone', 'Anker', 'Headphones', 'Blender'];
 
   const renderSearchBar = (compact?: boolean) => (
     <div className="relative w-full">
       <form
         onSubmit={handleSearchSubmit}
-        className={`flex items-center bg-[#F3F5F2] dark:bg-[#222222] border border-[#171717]/80 dark:border-white/25 focus-within:border-[#171717] dark:focus-within:border-[#9DFC03] focus-within:bg-white dark:focus-within:bg-[#1E1E1E] rounded-[10px] p-1 transition-all duration-150 ${
-          compact ? 'h-10' : 'h-11'
+        className={`flex items-center bg-[#F3F5F2] dark:bg-[#222222] border border-[#171717]/80 dark:border-white/25 focus-within:border-[#171717] dark:focus-within:border-[#9DFC03] focus-within:bg-white dark:focus-within:bg-[#1E1E1E] rounded-full p-[3px] pl-1 transition-all duration-150 ${
+          compact ? 'h-[38px]' : 'h-[38px] lg:h-[40px]'
         }`}
       >
-        <Search className="w-4 h-4 text-[#666666] dark:text-[#A3A3A3] shrink-0 ml-2.5 mr-2" />
+        <Search className="w-[16px] h-[16px] text-[#666666] dark:text-[#A3A3A3] shrink-0 ml-[6px] mr-[5px]" />
         <input
           type="text"
           value={searchTerm}
@@ -152,15 +198,15 @@ export function Header({
           onChange={(e) => setSearchTerm(e.target.value)}
           placeholder="Search products, brands and categories..."
           aria-label="Search adBay"
-          className="flex-1 min-w-0 bg-transparent text-[13px] text-[#171717] dark:text-white placeholder:text-[#666666] dark:placeholder:text-[#9CA3AF] focus:outline-none"
+          className="flex-1 min-w-0 bg-transparent text-[12px] lg:text-[13px] text-[#171717] dark:text-white placeholder:text-[#666666] dark:placeholder:text-[#9CA3AF] focus:outline-none"
         />
         <button
           type="submit"
-          className={`shrink-0 inline-flex items-center justify-center gap-1.5 rounded-[7px] bg-[#9DFC03] hover:bg-[#8de600] active:scale-[0.98] text-[#171717] font-bold transition-all cursor-pointer whitespace-nowrap ${
-            compact ? 'h-8 px-3.5 text-[12px]' : 'h-[34px] px-4 sm:px-5 text-[12.5px]'
+          className={`shrink-0 inline-flex items-center justify-center gap-1 rounded-full bg-[#9DFC03] hover:bg-[#8de600] active:scale-[0.98] text-[#171717] font-bold transition-all cursor-pointer whitespace-nowrap ${
+            compact ? 'h-[30px] px-[12px] text-[12px]' : 'h-[30px] lg:h-[32px] px-[12px] lg:px-[14px] text-[12px]'
           }`}
         >
-          <Search className="w-3.5 h-3.5 sm:hidden" />
+          <Search className="w-[14px] h-[14px] sm:hidden" />
           <span>Search</span>
         </button>
       </form>
@@ -180,6 +226,29 @@ export function Header({
                     type="button"
                     onMouseDown={() => navigate(`/search?q=${encodeURIComponent(term)}`)}
                     className="text-[11.5px] px-2.5 py-1 bg-[#F3F5F2] hover:bg-[#9DFC03]/30 dark:bg-[#2A2A2A] dark:hover:bg-[#333333] rounded-[6px] text-[#171717] dark:text-white transition-colors"
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!searchTerm.trim() && (
+            <div className="p-2.5 border-b border-[#EEF0EC] dark:border-white/10">
+              <p className="text-[10.5px] font-bold text-[#666666] dark:text-[#A3A3A3] px-2 mb-1.5">
+                Trending
+              </p>
+              <div className="flex flex-wrap gap-1.5 px-2">
+                {TRENDING_SEARCHES.map((term) => (
+                  <button
+                    key={term}
+                    type="button"
+                    onMouseDown={() => {
+                      recordSearchQuery(term);
+                      setSearchTerm(term);
+                      navigate(`/search?q=${encodeURIComponent(term)}`);
+                    }}
+                    className="text-[11.5px] px-2.5 py-1 bg-[#E6F4EA] hover:bg-[#00C853]/20 dark:bg-[#00C853]/15 dark:hover:bg-[#00C853]/25 border border-[#00C853]/25 rounded-full text-[#15803D] dark:text-[#9DFC03] font-semibold transition-colors cursor-pointer"
                   >
                     {term}
                   </button>
@@ -258,16 +327,16 @@ export function Header({
         }}
         aria-label="Notifications"
         title="Notifications"
-        className={`relative w-9 h-9 lg:w-10 lg:h-10 rounded-[8px] border flex items-center justify-center transition-colors cursor-pointer ${
+        className={`relative w-[36px] h-[36px] lg:w-9 lg:h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
           notifOpen
             ? 'bg-[#171717] border-[#171717] text-[#9DFC03]'
-            : 'bg-[#F3F5F2] border-[#171717]/70 hover:bg-[#E7EBE5] dark:bg-[#222222] dark:border-white/25 dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white'
+            : 'bg-white border-[#E5E7EB] hover:bg-[#F3F5F2] dark:bg-[#222222] dark:border-white/25 dark:hover:bg-[#2C2C2C] text-amber-500 dark:text-amber-400'
         }`}
       >
-        <Bell className="w-[18px] h-[18px]" strokeWidth={2} />
+        <Bell className="w-[20px] h-[20px] lg:w-5 lg:h-5" strokeWidth={2} />
         {unreadNotificationCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#9DFC03] text-[#171717] text-[10px] font-extrabold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-[#141414]">
-            {unreadNotificationCount}
+          <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums ring-1 ring-white dark:ring-[#141414]">
+            {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
           </span>
         )}
       </button>
@@ -326,16 +395,16 @@ export function Header({
     <>
       {/* SECTION A: Top Announcement Bar (Light background, dark text, compact) */}
       <div className="bg-[#F3F5F2] dark:bg-[#1E1E1E] text-[#171717] dark:text-white border-b border-[#D4D9D1] dark:border-white/10">
-        <div className="max-w-[1280px] mx-auto w-full px-3.5 sm:px-6 h-8 flex items-center justify-between gap-3 text-[11px] sm:text-[11.5px]">
+        <div className="max-w-[1280px] mx-auto w-full px-[7px] h-8 flex items-center justify-between gap-[5px] text-[12px]">
           <Link
             to={siteContent.announcementLink || '/deals'}
-            className="flex items-center gap-1.5 min-w-0 truncate text-[#171717] dark:text-white/95 hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors font-medium"
+            className="flex items-center gap-[5px] min-w-0 truncate text-[#171717] dark:text-white/95 hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors font-medium"
           >
             <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0" />
-            <span className="truncate">{announcementMessage}</span>
+            <span className="truncate">Same-day Nairobi • 1-3 days nationwide</span>
           </Link>
 
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0 text-[#333333] dark:text-white/85">
+          <div className="flex items-center gap-[7px] sm:gap-4 shrink-0 text-[#333333] dark:text-white/85">
             <a
               href={`https://wa.me/${phoneDigits}`}
               target="_blank"
@@ -369,18 +438,18 @@ export function Header({
       <header className="sticky top-0 z-30 shadow-xs">
         {/* SECTION B: Main Brand & Search Section (White background) */}
         <div className="bg-white dark:bg-[#141414] border-b border-[#E5E8E3] dark:border-white/10">
-          <div className="max-w-[1280px] mx-auto w-full px-3.5 sm:px-6 h-14 lg:h-[68px] flex items-center justify-between gap-2.5 sm:gap-4">
+          <div className="max-w-[1280px] mx-auto w-full px-[7px] h-[56px] lg:h-[68px] flex flex-nowrap items-center justify-between gap-[6px] sm:gap-4 overflow-x-clip">
             {/* Left: Prominent adBay Logo + optional history arrows */}
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-[6px] shrink-0">
               <Link
                 to="/"
-                className="inline-flex items-center gap-1.5 group shrink-0"
+                className="inline-flex items-center gap-[5px] group shrink-0"
                 aria-label="adBay Home"
               >
-                <span className="font-display font-black text-[22px] lg:text-[26px] tracking-tight text-[#171717] dark:text-white leading-none whitespace-nowrap">
+                <span className="font-display font-extrabold lg:font-black text-[22px] lg:text-[26px] tracking-tight text-[#171717] dark:text-white leading-none whitespace-nowrap">
                   adBay
                 </span>
-                <KenyaFlagIcon className="w-4 h-4 shrink-0" />
+                <KenyaFlagIcon className="w-[20px] h-[20px] lg:w-[20px] lg:h-[20px] shrink-0" />
               </Link>
 
               <div className="hidden xl:flex items-center gap-1 ml-1 pl-2.5 border-l border-[#171717]/20 dark:border-white/15">
@@ -408,19 +477,19 @@ export function Header({
               {renderSearchBar(false)}
             </div>
 
-            {/* Right: Wishlist, Notifications, Mobile Menu, Cart, Panel Toggle, Account */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Right: Saved, Bell, User, Menu (close together on mobile) */}
+            <div className="flex flex-nowrap items-center gap-[2px] lg:gap-2 shrink-0">
               {/* Wishlist Icon */}
               <Link
                 to="/account?tab=wishlist"
                 aria-label="Wishlist"
-                title="Saved Items / Wishlist"
-                className="relative w-9 h-9 lg:w-10 lg:h-10 rounded-[8px] border border-[#171717]/70 dark:border-white/25 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors shrink-0"
+                title="Wishlist"
+                className="relative w-[36px] h-[36px] lg:w-9 lg:h-9 rounded-full border border-[#E5E7EB] dark:border-white/25 bg-white hover:bg-[#F3F5F2] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-rose-500 flex items-center justify-center transition-colors shrink-0"
               >
-                <Heart className="w-[18px] h-[18px]" strokeWidth={2} />
+                <Heart className="w-[20px] h-[20px] lg:w-5 lg:h-5" strokeWidth={2} />
                 {wishlistCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#171717] text-[#9DFC03] text-[10px] font-extrabold flex items-center justify-center tabular-nums ring-2 ring-white dark:ring-[#141414]">
-                    {wishlistCount}
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#15803D] text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums ring-1 ring-white dark:ring-[#141414]">
+                    {wishlistCount > 99 ? '99+' : wishlistCount}
                   </span>
                 )}
               </Link>
@@ -428,43 +497,148 @@ export function Header({
               {/* Notifications Bell */}
               {renderNotificationsControl()}
 
-              {/* Mobile Menu Button (right of Notifications) */}
+              {/* Shopping Cart Icon + Green Badge + Mini-Cart Hover/Tap Popover (Desktop only) */}
+              <div
+                className="relative hidden lg:block"
+                onMouseEnter={() => setMiniCartOpen(true)}
+                onMouseLeave={() => setMiniCartOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMiniCartOpen((o) => !o);
+                    setNotifOpen(false);
+                    setAccountOpen(false);
+                  }}
+                  aria-label={`Shopping cart, ${cartCount} items`}
+                  aria-expanded={miniCartOpen}
+                  title="Shopping Cart"
+                  className="relative inline-flex items-center gap-1.5 h-9 lg:h-10 px-2.5 lg:px-3.5 rounded-[8px] border border-[#171717] dark:border-white/25 bg-[#171717] hover:bg-[#262626] dark:bg-[#222222] dark:hover:bg-[#2E2E2E] text-white text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ShoppingCart className="w-[18px] h-[18px] text-[#9DFC03] shrink-0" strokeWidth={2.2} />
+                  <span className="hidden xl:inline">Cart</span>
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#9DFC03] text-[#171717] text-[10.5px] font-extrabold flex items-center justify-center tabular-nums">
+                    {cartCount}
+                  </span>
+                </button>
+
+                {miniCartOpen && (
+                  <div className="absolute right-0 mt-1.5 w-80 max-w-[calc(100vw-1rem)] bg-white dark:bg-[#1E1E1E] border border-[#E2E6E0] dark:border-white/10 rounded-[10px] shadow-2xl z-50 overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-[#171717] text-white flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-bold">Your Cart ({cartCount})</span>
+                      <span className="text-[12px] font-bold text-[#9DFC03] tabular-nums">
+                        {formatKES(miniCartSubtotal)}
+                      </span>
+                    </div>
+                    {miniCartItems.length === 0 ? (
+                      <div className="p-4 text-center space-y-2">
+                        <p className="text-[12px] text-[#666666] dark:text-[#A3A3A3]">
+                          Your cart is empty.
+                        </p>
+                        <Link
+                          to="/shop"
+                          onClick={() => setMiniCartOpen(false)}
+                          className="inline-block text-[12px] font-bold text-[#15803D] dark:text-[#9DFC03] hover:underline"
+                        >
+                          Browse products →
+                        </Link>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="max-h-60 overflow-y-auto divide-y divide-[#EEF0EC] dark:divide-white/10">
+                          {miniCartItems.slice(0, 5).map(({ item, product }) => (
+                            <Link
+                              key={item.id}
+                              to={`/product/${product.slug}`}
+                              onClick={() => setMiniCartOpen(false)}
+                              className="flex items-center gap-2.5 px-3 py-2.5 hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] transition-colors"
+                            >
+                              <img
+                                src={product.images[0]}
+                                alt={product.name}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 object-contain rounded-[6px] bg-[#F3F5F2] dark:bg-[#141414] p-0.5 shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[12px] font-semibold text-[#171717] dark:text-white line-clamp-1">
+                                  {product.name}
+                                </p>
+                                <p className="text-[11px] text-[#666666] dark:text-[#A3A3A3] tabular-nums">
+                                  Qty: {item.quantity} · {formatKES(product.priceKES)}
+                                </p>
+                              </div>
+                            </Link>
+                          ))}
+                        </div>
+                        <div className="p-3 bg-[#F3F5F2] dark:bg-[#161616] border-t border-[#E2E6E0] dark:border-white/10 grid grid-cols-2 gap-2">
+                          <Link
+                            to="/cart"
+                            onClick={() => setMiniCartOpen(false)}
+                            className="h-9 rounded-[7px] border-[1.5px] border-[#15803D] bg-white hover:bg-[#E6F4EA] text-[#15803D] text-[12px] font-bold flex items-center justify-center transition-colors"
+                          >
+                            View Cart
+                          </Link>
+                          <Link
+                            to="/checkout"
+                            onClick={() => setMiniCartOpen(false)}
+                            className="h-9 rounded-[7px] bg-[#171717] hover:bg-[#262626] dark:bg-[#9DFC03] dark:text-[#171717] text-white text-[12px] font-bold flex items-center justify-center transition-colors"
+                          >
+                            Checkout
+                          </Link>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Mobile User Avatar ONLY (34x34px, bg #4C1D95, white text, border 1px #84CC16) */}
+              {user && (
+                <Link
+                  to="/account"
+                  aria-label="My Account"
+                  title={firstName}
+                  className="lg:hidden w-[34px] h-[34px] rounded-full overflow-hidden border border-[#84CC16] shrink-0 flex items-center justify-center bg-[#4C1D95] text-white text-[13px] font-bold"
+                >
+                  {userProfile?.photoUrl || user.photoURL ? (
+                    <img
+                      src={userProfile?.photoUrl || user.photoURL || ''}
+                      alt={firstName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{firstName.slice(0, 1).toUpperCase()}</span>
+                  )}
+                </Link>
+              )}
+
+              {/* Mobile Menu Button (36x36px, icon 20x20px, border 1px #E5E7EB, white bg) */}
               {showLeftSidebarToggle && (
                 <button
                   type="button"
                   onClick={onOpenMobileMenu}
                   aria-label="Open menu"
-                  className="lg:hidden w-9 h-9 rounded-[8px] border border-[#171717]/70 dark:border-white/25 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  className="lg:hidden w-[36px] h-[36px] rounded-full border border-[#E5E7EB] dark:border-white/25 bg-white hover:bg-[#F3F5F2] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-emerald-600 dark:text-[#9DFC03] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 >
-                  <Menu className="w-[18px] h-[18px]" strokeWidth={2.2} />
+                  <Menu className="w-[20px] h-[20px]" strokeWidth={2} />
                 </button>
               )}
 
-              {/* Shopping Cart Icon + Green Badge */}
-              <Link
-                to="/cart"
-                aria-label={`Shopping cart, ${cartCount} items`}
-                title="Shopping Cart"
-                className="relative inline-flex items-center gap-1.5 h-9 lg:h-10 px-2.5 lg:px-3.5 rounded-[8px] border border-[#171717] dark:border-white/25 bg-[#171717] hover:bg-[#262626] dark:bg-[#222222] dark:hover:bg-[#2E2E2E] text-white text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0"
-              >
-                <ShoppingCart className="w-[18px] h-[18px] text-[#9DFC03]" strokeWidth={2.2} />
-                <span className="hidden xl:inline">Cart</span>
-                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#9DFC03] text-[#171717] text-[10.5px] font-extrabold flex items-center justify-center tabular-nums">
-                  {cartCount}
-                </span>
-              </Link>
-
-              {/* User Profile / Account Dropdown (Desktop) */}
+              {/* User Profile / Account Dropdown (Desktop — FIRST NAME ONLY) */}
               {user ? (
-                <div className="relative hidden lg:block">
+                <div ref={accountMenuRef} className="relative hidden lg:block">
                   <button
                     type="button"
                     onClick={() => {
                       setAccountOpen((o) => !o);
                       setNotifOpen(false);
+                      setMiniCartOpen(false);
                     }}
                     aria-label="Open account menu"
-                    className={`inline-flex items-center gap-2.5 h-10 pl-0.5 pr-2.5 rounded-full border transition-colors whitespace-nowrap cursor-pointer ${
+                    title={firstName}
+                    className={`inline-flex items-center gap-2 h-10 pl-0.5 pr-2.5 rounded-full border transition-colors whitespace-nowrap cursor-pointer ${
                       accountOpen
                         ? 'bg-[#171717] border-[#171717] text-white'
                         : 'bg-[#F3F5F2]/60 border-[#171717]/70 hover:bg-[#E7EBE5] dark:bg-[#222222] dark:border-white/25 dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white'
@@ -473,22 +647,20 @@ export function Header({
                     {userProfile?.photoUrl || user.photoURL ? (
                       <img
                         src={userProfile?.photoUrl || user.photoURL || ''}
-                        alt={userProfile?.displayName || 'User avatar'}
+                        alt={firstName}
                         referrerPolicy="no-referrer"
                         className="w-9 h-9 rounded-full object-cover bg-[#F3F5F2] dark:bg-[#242424] ring-2 ring-[#9DFC03]/70 shrink-0"
                       />
                     ) : (
                       <span className="w-9 h-9 rounded-full bg-[#9DFC03] text-[#171717] text-[13px] font-extrabold flex items-center justify-center ring-2 ring-[#171717]/10 dark:ring-white/15 shrink-0">
-                        {(userProfile?.displayName || user.email || 'U').slice(0, 1).toUpperCase()}
+                        {firstName.slice(0, 1).toUpperCase()}
                       </span>
                     )}
-                    <span className="flex flex-col items-start leading-tight text-left">
-                      <span className={`text-[10px] font-medium ${accountOpen ? 'text-white/70' : 'text-[#666666] dark:text-[#A3A3A3]'}`}>
-                        Account
-                      </span>
-                      <span className="max-w-[96px] truncate text-[12px] font-bold">
-                        {userProfile?.displayName || user.email?.split('@')[0]}
-                      </span>
+                    <span
+                      title={firstName}
+                      className="max-w-[84px] truncate text-[12.5px] font-bold"
+                    >
+                      {firstName}
                     </span>
                     <ChevronDown
                       className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
@@ -498,72 +670,51 @@ export function Header({
                   </button>
 
                   {accountOpen && (
-                    <div className="absolute right-0 mt-2 w-60 bg-white dark:bg-[#1E1E1E] border border-[#E2E6E0] dark:border-white/10 rounded-[10px] shadow-2xl z-50 py-1.5 text-[12.5px] overflow-hidden">
-                      <div className="px-3.5 py-2.5 bg-[#171717] text-white -mt-1.5 mb-1">
-                        <p className="font-bold truncate">{userProfile?.displayName || 'adBay User'}</p>
-                        <p className="text-[11px] text-white/70 truncate">{user.email}</p>
+                    <div className="absolute right-0 mt-2 w-[340px] max-w-[calc(100vw-1rem)] bg-white dark:bg-[#1E1E1E] border border-[#E2E6E0] dark:border-white/10 rounded-[10px] shadow-2xl z-50 py-1.5 text-[12.5px] overflow-hidden">
+                      <div className="px-4 py-3 bg-[#171717] text-white -mt-1.5 mb-1">
+                        <p className="font-bold text-[13px] truncate">{userProfile?.displayName || 'adBay User'}</p>
+                        <p className="text-[11px] text-white/75 truncate whitespace-nowrap">
+                          {maskEmail(user.email || undefined)}
+                        </p>
                       </div>
-                      <RoleSwitcher currentRoleId="customer" onSwitched={() => setAccountOpen(false)} />
-                      {availableRoleOptions.length <= 1 && (
+                      <div className="px-3 py-1.5 empty:hidden">
+                        <RoleActionButton currentRoleId="customer" onNavigate={() => setAccountOpen(false)} />
+                      </div>
+                      <div className="flex flex-col gap-[4px] md:gap-0">
                         <Link
                           to="/account"
                           onClick={() => setAccountOpen(false)}
-                          className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
+                          className="flex items-center gap-2.5 h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px] md:h-auto md:min-h-0 md:px-4 md:py-2 md:text-[12.5px] text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
                         >
-                          <Package className="w-4 h-4 text-emerald-600 dark:text-[#9DFC03]" />
+                          <Package className="w-[18px] h-[18px] md:w-4 md:h-4 text-emerald-600 dark:text-[#9DFC03] shrink-0" />
                           <span>My Orders &amp; Account</span>
                         </Link>
-                      )}
-                      <Link
-                        to="/account?tab=wishlist"
-                        onClick={() => setAccountOpen(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
-                      >
-                        <Heart className="w-4 h-4 text-rose-500" />
-                        <span>Saved Items ({wishlistCount})</span>
-                      </Link>
-                      {!isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAccountOpen(false);
-                            openBecomePartnerModal();
-                          }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] cursor-pointer text-left"
+                        <Link
+                          to="/account?tab=wishlist"
+                          onClick={() => setAccountOpen(false)}
+                          className="flex items-center gap-2.5 h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px] md:h-auto md:min-h-0 md:px-4 md:py-2 md:text-[12.5px] text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]"
                         >
-                          <Store className="w-4 h-4 text-emerald-600 dark:text-[#9DFC03]" />
-                          <span>Become Partner</span>
-                        </button>
-                      )}
-                      <div className="border-t border-[#EEF0EC] dark:border-white/10 mt-1 pt-1">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={theme === 'dark'}
-                          aria-label="Toggle light or dark theme"
-                          onClick={toggleTheme}
-                          className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2 text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] transition-colors cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2.5">
-                            {theme === 'dark' ? (
-                              <Moon className="w-4 h-4 text-[#9DFC03]" />
-                            ) : (
-                              <Sun className="w-4 h-4 text-amber-500" />
-                            )}
-                            <span>{theme === 'dark' ? 'Dark Theme' : 'Light Theme'}</span>
-                          </span>
-                          <span
-                            className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
-                              theme === 'dark' ? 'bg-[#9DFC03] justify-end' : 'bg-slate-300 justify-start'
-                            }`}
+                          <Heart className="w-[18px] h-[18px] md:w-4 md:h-4 text-rose-500 shrink-0" />
+                          <span>Wishlist ({wishlistCount})</span>
+                        </Link>
+                        {!isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountOpen(false);
+                              openBecomePartnerModal();
+                            }}
+                            className="w-full flex items-center gap-2.5 h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px] md:h-auto md:min-h-0 md:px-4 md:py-2 md:text-[12.5px] text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] cursor-pointer text-left"
                           >
-                            <span
-                              className={`w-4 h-4 rounded-full shadow-xs ${
-                                theme === 'dark' ? 'bg-[#171717]' : 'bg-white'
-                              }`}
-                            />
-                          </span>
-                        </button>
+                            <Store className="w-[18px] h-[18px] md:w-4 md:h-4 text-emerald-600 dark:text-[#9DFC03] shrink-0" />
+                            <span>Become a Seller</span>
+                          </button>
+                        )}
+                        <PWAInstallButton
+                          variant="menu-item"
+                          label="Install App"
+                          onAction={() => setAccountOpen(false)}
+                        />
                       </div>
                       <div className="border-t border-[#EEF0EC] dark:border-white/10 mt-1 pt-1">
                         <button
@@ -572,9 +723,9 @@ export function Header({
                             setAccountOpen(false);
                             logout();
                           }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-red-600 dark:text-red-400 hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] cursor-pointer"
+                          className="w-full flex items-center gap-2.5 px-4 py-2 text-red-600 dark:text-red-400 font-semibold hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
                         >
-                          <LogOut className="w-4 h-4" />
+                          <LogOut className="w-4 h-4 shrink-0" />
                           <span>Sign Out</span>
                         </button>
                       </div>
@@ -596,7 +747,7 @@ export function Header({
           </div>
 
           {/* Mobile Row 2: Full-width Search Bar */}
-          <div className="lg:hidden max-w-[1280px] mx-auto w-full px-3.5 pb-2.5">
+          <div className="lg:hidden max-w-[1280px] mx-auto w-full px-[7px] pb-[7px]">
             {renderSearchBar(true)}
           </div>
         </div>
@@ -606,109 +757,119 @@ export function Header({
           aria-label="Product categories"
           className="hidden lg:block bg-[#171717] text-white border-b border-white/15"
         >
-          <div className="max-w-[1280px] mx-auto w-full px-6 h-14 flex items-center gap-1 overflow-x-auto no-scrollbar">
-            <Link
-              to="/categories"
-              className={`h-full px-3.5 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                isAllCategoriesActive
-                  ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                  : 'border-transparent text-white font-semibold hover:text-[#9DFC03] hover:bg-white/5'
-              }`}
+          <div className="max-w-[1280px] mx-auto w-full px-[2px] h-12 flex items-center gap-1 relative">
+            <button
+              type="button"
+              onClick={() => scrollCategoryNav('left')}
+              aria-label="Scroll categories left"
+              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
-              <LayoutGrid className="w-4 h-4 text-[#9DFC03]" />
-              <span>All Categories</span>
-            </Link>
-
-            <span className="h-5 w-px bg-white/20 mx-1.5 shrink-0" aria-hidden="true" />
-
-            <Link
-              to="/deals"
-              className={`h-full px-3 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                isDealsActive
-                  ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                  : 'border-transparent text-white/90 font-medium hover:text-[#9DFC03] hover:bg-white/5'
-              }`}
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div
+              ref={catNavRef}
+              className="flex-1 min-w-0 h-full flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth"
             >
-              <Flame className="w-4 h-4 text-[#9DFC03]" />
-              <span>Today&apos;s Deals</span>
-            </Link>
+              <Link
+                to="/categories"
+                className={`h-full px-3 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                  isAllCategoriesActive
+                    ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
+                    : 'border-transparent text-white font-semibold hover:text-[#9DFC03] hover:bg-white/5'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4 text-[#9DFC03] shrink-0" />
+                <span>All Categories</span>
+              </Link>
 
-            <Link
-              to="/shop"
-              className={`h-full px-3 inline-flex items-center text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                isAllProductsActive
-                  ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                  : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03] hover:bg-white/5'
-              }`}
+              <span className="h-5 w-px bg-white/20 mx-1 shrink-0" aria-hidden="true" />
+
+              <Link
+                to="/deals"
+                className={`h-full px-3 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                  isDealsActive
+                    ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
+                    : 'border-transparent text-white/90 font-medium hover:text-[#9DFC03] hover:bg-white/5'
+                }`}
+              >
+                <Flame className="w-4 h-4 text-[#9DFC03] shrink-0" />
+                <span>Today&apos;s Deals</span>
+              </Link>
+
+              <Link
+                to="/shop"
+                className={`h-full px-3 inline-flex items-center text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                  isAllProductsActive
+                    ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
+                    : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03] hover:bg-white/5'
+                }`}
+              >
+                All Products
+              </Link>
+
+              {categories.map((cat) => {
+                const active = activeCategorySlug === cat.slug;
+                return (
+                  <Link
+                    key={cat.id}
+                    to={`/category/${cat.slug}`}
+                    className={`h-full px-3 inline-flex items-center gap-2 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                      active
+                        ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
+                        : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03] hover:bg-white/5'
+                    }`}
+                  >
+                    <CategoryIcon
+                      category={cat}
+                      className="w-5 h-5 ring-1 ring-white/25 bg-white/10 text-[#9DFC03]"
+                      iconClassName="w-3 h-3"
+                      rounded="full"
+                    />
+                    <span>{cat.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => scrollCategoryNav('right')}
+              aria-label="Scroll categories right"
+              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
-              All Products
-            </Link>
-
-            {categories.map((cat) => {
-              const active = activeCategorySlug === cat.slug;
-              return (
-                <Link
-                  key={cat.id}
-                  to={`/category/${cat.slug}`}
-                  className={`h-full px-3 inline-flex items-center gap-2 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                    active
-                      ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                      : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03] hover:bg-white/5'
-                  }`}
-                >
-                  <CategoryIcon
-                    category={cat}
-                    className={`w-5 h-5 ${cat.imageUrl ? 'ring-1 ring-white/20' : 'bg-white/10 text-[#9DFC03]'}`}
-                    iconClassName="w-3 h-3"
-                    rounded="full"
-                  />
-                  <span>{cat.name}</span>
-                </Link>
-              );
-            })}
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         </nav>
       </header>
 
-      {/* Mobile Category Navigation Bar (non-sticky so mobile sticky header stays compact) */}
+      {/* Mobile Category Navigation Bar — Horizontally Scrollable below Search Bar */}
       <nav
         aria-label="Mobile product categories"
         className="lg:hidden bg-[#171717] text-white border-b border-white/15"
       >
-        <div className="max-w-[1280px] mx-auto w-full px-3.5 h-12 flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <div className="max-w-[1280px] mx-auto w-full px-[7px] py-1.5 flex items-center gap-[5px] overflow-x-auto no-scrollbar scroll-smooth">
           <Link
             to="/categories"
-            className={`h-full px-2.5 inline-flex items-center gap-1.5 text-[11.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+            className={`h-[30px] px-2.5 rounded-full border inline-flex items-center gap-1 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
               isAllCategoriesActive
-                ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                : 'border-transparent text-white font-semibold hover:text-[#9DFC03]'
+                ? 'border-[#9DFC03] bg-white/10 text-[#9DFC03] font-bold'
+                : 'border-white/20 bg-white/5 text-white font-semibold hover:text-[#9DFC03]'
             }`}
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-[#9DFC03]" />
-            <span>All Categories</span>
+            <LayoutGrid className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" />
+            <span>All</span>
           </Link>
 
           <Link
             to="/deals"
-            className={`h-full px-2.5 inline-flex items-center gap-1 text-[11.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+            className={`h-[30px] px-2.5 rounded-full border inline-flex items-center gap-1 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
               isDealsActive
-                ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                : 'border-transparent text-white/90 font-medium hover:text-[#9DFC03]'
+                ? 'border-[#9DFC03] bg-white/10 text-[#9DFC03] font-bold'
+                : 'border-white/20 bg-white/5 text-white/90 font-medium hover:text-[#9DFC03]'
             }`}
           >
-            <Flame className="w-3.5 h-3.5 text-[#9DFC03]" />
+            <Flame className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" />
             <span>Deals</span>
-          </Link>
-
-          <Link
-            to="/shop"
-            className={`h-full px-2.5 inline-flex items-center text-[11.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-              isAllProductsActive
-                ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03]'
-            }`}
-          >
-            All
           </Link>
 
           {categories.map((cat) => {
@@ -717,16 +878,16 @@ export function Header({
               <Link
                 key={cat.id}
                 to={`/category/${cat.slug}`}
-                className={`h-full px-2.5 inline-flex items-center gap-1.5 text-[11.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                className={`h-[30px] pl-1 pr-2.5 rounded-full border inline-flex items-center gap-1.5 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
                   active
-                    ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                    : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03]'
+                    ? 'border-[#9DFC03] bg-white/10 text-[#9DFC03] font-bold'
+                    : 'border-white/20 bg-white/5 text-white/90 font-medium hover:text-[#9DFC03]'
                 }`}
               >
                 <CategoryIcon
                   category={cat}
-                  className={`w-4 h-4 ${cat.imageUrl ? 'ring-1 ring-white/20' : 'bg-white/10 text-[#9DFC03]'}`}
-                  iconClassName="w-2.5 h-2.5"
+                  className="w-5 h-5 ring-1 ring-white/25 bg-white/10 text-[#9DFC03]"
+                  iconClassName="w-3 h-3"
                   rounded="full"
                 />
                 <span>{cat.name}</span>

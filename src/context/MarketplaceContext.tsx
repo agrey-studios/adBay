@@ -15,6 +15,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -47,6 +48,7 @@ import {
   CartItem,
   Category,
   CmsPage,
+  FaqItem,
   MarketplaceSettings,
   PortalMembership,
   Product,
@@ -78,6 +80,7 @@ import {
   DEFAULT_PICKUP_STATIONS,
 } from '../data/kenyaLocations';
 import {
+  DEFAULT_FAQS,
   DEFAULT_SITE_CONTENT,
   DEMO_BRANDS,
   DEMO_CATEGORIES,
@@ -96,6 +99,8 @@ export interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'info';
   text: string;
+  actionLabel?: string;
+  actionLink?: string;
 }
 
 interface MarketplaceContextValue {
@@ -141,6 +146,7 @@ interface MarketplaceContextValue {
   pickupStationStaffRecords: PickupStationStaff[];
   promotions: Promotion[];
   cmsPages: CmsPage[];
+  faqs: FaqItem[];
   siteContent: SiteContentConfig;
   settings: MarketplaceSettings;
   liveProductIds: Set<string>;
@@ -152,7 +158,11 @@ interface MarketplaceContextValue {
   recentlyViewedIds: string[];
   searchHistory: string[];
   toasts: ToastMessage[];
-  showToast: (text: string, type?: 'success' | 'error' | 'info') => void;
+  showToast: (
+    text: string,
+    type?: 'success' | 'error' | 'info',
+    action?: { actionLabel?: string; actionLink?: string }
+  ) => void;
   dismissToast: (id: string) => void;
   loginWithGoogle: () => Promise<void>;
   loginWithEmail: (email: string, password: string) => Promise<void>;
@@ -232,6 +242,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [liveStores, setLiveStores] = useState<Store[]>([]);
   const [livePromotions, setLivePromotions] = useState<Promotion[]>([]);
   const [liveCmsPages, setLiveCmsPages] = useState<CmsPage[]>([]);
+  const [liveFaqs, setLiveFaqs] = useState<FaqItem[]>([]);
   const [siteContent, setSiteContent] = useState<SiteContentConfig>(DEFAULT_SITE_CONTENT);
   const [settings, setSettings] = useState<MarketplaceSettings>(INITIAL_SETTINGS);
 
@@ -274,13 +285,23 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const showToast = useCallback((text: string, type: 'success' | 'error' | 'info' = 'success') => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, type, text }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4000);
-  }, []);
+  const showToast = useCallback(
+    (
+      text: string,
+      type: 'success' | 'error' | 'info' = 'success',
+      action?: { actionLabel?: string; actionLink?: string }
+    ) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        { id, type, text, actionLabel: action?.actionLabel, actionLink: action?.actionLink },
+      ]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4000);
+    },
+    []
+  );
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -456,6 +477,17 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       () => {}
     );
 
+    const unsubFaqs = onSnapshot(
+      query(collection(db, 'faqs'), where('active', '==', true), limit(100)),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }))
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+        setLiveFaqs(items);
+      },
+      () => {}
+    );
+
     const unsubSiteContent = onSnapshot(
       doc(db, 'siteContent', 'global'),
       (snap) => {
@@ -525,6 +557,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       unsubStores();
       unsubPromos();
       unsubCms();
+      unsubFaqs();
       unsubSiteContent();
       unsubSettings();
       unsubRoles();
@@ -1035,6 +1068,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const promotions = livePromotions.length > 0 ? livePromotions : DEMO_PROMOTIONS;
   const cmsPages = liveCmsPages.length > 0 ? liveCmsPages : DEMO_CMS_PAGES;
+  const faqs = liveFaqs.length > 0 ? liveFaqs : DEFAULT_FAQS;
 
   const cart = useMemo(() => {
     if (!user) return localCart;
@@ -1186,7 +1220,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
             updatedAt: serverTimestamp(),
           });
         }
-        showToast(`Added "${product.name.slice(0, 32)}..." to cart`);
+        showToast('Added to Cart ✓', 'success', {
+          actionLabel: 'View Cart',
+          actionLink: '/cart',
+        });
         return;
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `${path}/${cartItemId}`);
@@ -1213,7 +1250,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         },
       ];
     });
-    showToast(`Added "${product.name.slice(0, 32)}..." to cart`);
+    showToast('Added to Cart ✓', 'success', {
+      actionLabel: 'View Cart',
+      actionLink: '/cart',
+    });
   };
 
   const updateCartQty = async (cartItemId: string, quantity: number) => {
@@ -1280,7 +1320,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
             productId,
             createdAt: serverTimestamp(),
           });
-          showToast('Saved to wishlist');
+          showToast('Saved to Wishlist');
         }
         return;
       } catch (err) {
@@ -1295,7 +1335,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         showToast('Removed from wishlist', 'info');
       } else {
         next.add(productId);
-        showToast('Saved to wishlist');
+        showToast('Saved to Wishlist');
       }
       return next;
     });
@@ -1410,6 +1450,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         pickupStationStaffRecords,
         promotions,
         cmsPages,
+        faqs,
         siteContent,
         settings,
         liveProductIds,

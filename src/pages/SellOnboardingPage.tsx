@@ -42,7 +42,7 @@ export function SellOnboardingPage() {
 
   if (!user) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-12">
+      <div className="w-full sm:max-w-lg sm:mx-auto px-0 sm:px-4 py-6 sm:py-12">
         <SeoHead title="Sell on adBay | Vendor, Company & Brand Registration" description="Register as an independent seller, registered company, or official brand on adBay and reach shoppers nationwide." />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 text-center space-y-3 shadow-xs dark:shadow-none">
           <Store className="w-10 h-10 text-[#15803D] dark:text-[#1DB954] mx-auto" />
@@ -61,7 +61,7 @@ export function SellOnboardingPage() {
   if (sellerProfile) {
     const isPending = sellerProfile.status === 'pending' || sellerProfile.status === 'under_review';
     return (
-      <div className="max-w-lg mx-auto px-4 py-12">
+      <div className="w-full sm:max-w-lg sm:mx-auto px-0 sm:px-4 py-6 sm:py-12">
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 text-center space-y-3 shadow-xs dark:shadow-none">
           {sellerProfile.status === 'approved' ? (
             <CheckCircle2 className="w-10 h-10 text-[#15803D] dark:text-[#1DB954] mx-auto" />
@@ -98,20 +98,20 @@ export function SellOnboardingPage() {
 
   if (!isAdmin) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-12">
+      <div className="w-full sm:max-w-lg sm:mx-auto px-0 sm:px-4 py-6 sm:py-12">
         <SeoHead title="Become a Seller | adBay" description="Apply to sell on adBay through our guided partner application." />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 text-center space-y-4 shadow-xs dark:shadow-none">
           <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#9dfc03] mx-auto" />
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">Apply to Sell on adBay</h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Only adBay administrators register seller accounts directly. Submit your details through the guided Become Partner form for review.
+            Only adBay administrators register seller accounts directly. Submit your details through the guided Become a Seller form for review.
           </p>
           <button
             type="button"
             onClick={() => openBecomePartnerModal('seller')}
             className="inline-flex items-center justify-center px-5 py-2.5 bg-[#9dfc03] hover:bg-[#8de600] text-[#171717] text-[13px] font-bold rounded-full cursor-pointer"
           >
-            Become Partner
+            Become a Seller
           </button>
         </div>
       </div>
@@ -256,7 +256,7 @@ export function SellOnboardingPage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-6">
+    <div className="w-full sm:max-w-2xl sm:mx-auto px-0 sm:px-4 py-3 sm:py-6">
       <SeoHead title="Register as a Seller, Company or Brand | adBay" description="Apply to open your seller store, registered company, or official brand on adBay." />
       <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-5 sm:p-6 space-y-5 shadow-xs dark:shadow-none">
         <div className="border-b border-slate-200 dark:border-white/10 pb-3">

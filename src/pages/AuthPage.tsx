@@ -23,7 +23,7 @@ export function AuthPage() {
 
   if (user) {
     return (
-      <div className="max-w-md mx-auto px-4 py-10">
+      <div className="w-full sm:max-w-md sm:mx-auto px-0 sm:px-4 py-4 sm:py-10">
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 space-y-4 text-center shadow-xs dark:shadow-none">
           <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#1DB954] mx-auto" />
           <h1 className="text-lg font-bold text-slate-900 dark:text-white">Signed in as {user.displayName || user.email}</h1>
@@ -153,7 +153,7 @@ export function AuthPage() {
   };
 
   return (
-    <div className="max-w-md mx-auto px-4 py-8">
+    <div className="w-full sm:max-w-md sm:mx-auto px-0 sm:px-4 py-4 sm:py-8">
       <SeoHead
         title="Sign In or Create Account | adBay"
         description="Sign in to your adBay account to track orders, save items, message sellers, and checkout with M-Pesa or Mastercard/Visa."

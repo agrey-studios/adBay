@@ -35,6 +35,8 @@ export function SeoHead({ title, description, canonicalPath, product }: SeoHeadP
       kw.setAttribute('content', siteContent.seoKeywords);
     }
 
+    const CANONICAL_ORIGIN = 'https://adbay.co.ke';
+
     if (canonicalPath) {
       let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
       if (!canonical) {
@@ -42,7 +44,8 @@ export function SeoHead({ title, description, canonicalPath, product }: SeoHeadP
         canonical.rel = 'canonical';
         document.head.appendChild(canonical);
       }
-      canonical.href = `${window.location.origin}${canonicalPath}`;
+      const cleanPath = canonicalPath.split('?')[0].split('#')[0];
+      canonical.href = `${CANONICAL_ORIGIN}${cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`}`;
     }
 
     const scriptId = 'adbay-product-jsonld';
@@ -64,7 +67,7 @@ export function SeoHead({ title, description, canonicalPath, product }: SeoHeadP
           priceCurrency: 'KES',
           price: product.priceKES,
           availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-          url: `${window.location.origin}/product/${product.slug}`,
+          url: `${CANONICAL_ORIGIN}/product/${product.slug}`,
         },
         ...(product.ratingAvg
           ? {

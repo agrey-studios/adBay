@@ -4,6 +4,7 @@ import { Filter, SlidersHorizontal, X } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { ProductCard } from '../components/products/ProductCard';
 import { SeoHead } from '../components/common/SeoHead';
+import { FlashSaleCountdown } from '../components/common/FlashSaleCountdown';
 import { StarRating } from '../components/common/StarRating';
 import { DELIVERY_COUNTIES } from '../utils/format';
 
@@ -408,41 +409,14 @@ export function ListingPage() {
   );
 
   return (
-    <div className="px-3 sm:px-5 py-3">
+    <div className="w-full px-[2px] py-[7px]">
       <SeoHead
         title={pageTitle}
         description="Browse verified retail products on adBay with category filters, KES prices, and M-Pesa checkout."
       />
 
-      {/* Horizontal mobile category scroll */}
-      <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2">
-        <Link
-          to="/shop"
-          className={`px-3 py-1.5 rounded-[6px] text-[12px] font-semibold whitespace-nowrap shrink-0 border ${
-            !selectedCategory
-              ? 'bg-[#1DB954] text-black border-[#1DB954]'
-              : 'bg-white dark:bg-[#242424] text-slate-600 dark:text-[#B3B3B3] border-slate-200 dark:border-white/10'
-          }`}
-        >
-          All
-        </Link>
-        {categories.map((cat) => (
-          <Link
-            key={cat.id}
-            to={`/category/${cat.slug}`}
-            className={`px-3 py-1.5 rounded-[6px] text-[12px] font-semibold whitespace-nowrap shrink-0 border ${
-              selectedCategory === cat.slug
-                ? 'bg-[#1DB954] text-black border-[#1DB954]'
-                : 'bg-white dark:bg-[#242424] text-slate-600 dark:text-[#B3B3B3] border-slate-200 dark:border-white/10'
-            }`}
-          >
-            {cat.name}
-          </Link>
-        ))}
-      </div>
-
-      {/* Main Full-Width Listing Content (Sidebar removed) */}
-      <div className="space-y-2.5">
+      {/* Main Full-Width Listing Content (Single black category row lives in Header) */}
+      <div className="space-y-[7px]">
           {activeStoreObj && (
             <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] overflow-hidden shadow-xs dark:shadow-none">
               {activeStoreObj.bannerUrl && (
@@ -484,12 +458,14 @@ export function ListingPage() {
             </div>
           )}
 
+          {isDealsPage && <FlashSaleCountdown variant="banner" />}
+
           {/* Header & Sort Bar */}
           <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-2.5 sm:p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-xs dark:shadow-none">
             <div>
               <h1 className="text-[15.5px] sm:text-[17px] font-bold text-slate-900 dark:text-white">
                 {isDealsPage
-                  ? "Today's Deals"
+                  ? 'Flash Sales & Deals'
                   : queryText
                   ? `Search results for "${queryText}"`
                   : selectedBrand
@@ -552,7 +528,7 @@ export function ListingPage() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-2.5 items-stretch">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-[3px] items-stretch">
               {pagedProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}

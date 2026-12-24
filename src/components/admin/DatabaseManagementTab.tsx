@@ -530,16 +530,26 @@ export function DatabaseManagementTab({
               getRowId={(r) => r.id}
               searchValue={search}
               onSearchChange={setSearch}
-              searchPlaceholder={`Search ${activeMeta.name} documents...`}
+              searchPlaceholder={`Search ${activeMeta.name} by ID, name, or status...`}
               columns={[
                 {
                   key: 'id',
                   label: 'Document ID',
                   sortValue: (r) => r.id,
                   render: (r) => (
-                    <span className="font-mono text-[12.5px] text-[#1D2327] dark:text-white font-medium">
-                      {r.id}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[12.5px] text-[#1D2327] dark:text-white font-medium">
+                        {r.id}
+                      </span>
+                      {r.id.startsWith('demo-prod-') && (
+                        <span
+                          title="Seeded catalog item (preserved in live storefront)"
+                          className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-bold"
+                        >
+                          Seed
+                        </span>
+                      )}
+                    </div>
                   ),
                 },
                 {
@@ -547,7 +557,7 @@ export function DatabaseManagementTab({
                   label: 'Primary Label',
                   sortValue: (r) => summarizeRecord({ id: r.id, ...r.data }),
                   render: (r) => (
-                    <span className="truncate max-w-[220px] block">
+                    <span className="truncate max-w-[380px] block" title={summarizeRecord({ id: r.id, ...r.data })}>
                       {summarizeRecord({ id: r.id, ...r.data })}
                     </span>
                   ),
@@ -560,6 +570,15 @@ export function DatabaseManagementTab({
                     const statusVal = r.data.status ?? (typeof r.data.active === 'boolean' ? (r.data.active ? 'active' : 'inactive') : '—');
                     return <span className="capitalize text-[12.5px]">{String(statusVal)}</span>;
                   },
+                },
+                {
+                  key: 'updatedBy',
+                  label: 'Updated By',
+                  render: (r) => (
+                    <span className="text-[12px] text-[#646970] dark:text-[#A0A5AA] truncate max-w-[140px] block">
+                      {String(r.data.updatedBy || r.data.actorEmail || r.data.ownerEmail || 'System')}
+                    </span>
+                  ),
                 },
                 {
                   key: 'updated',

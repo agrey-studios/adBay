@@ -8,9 +8,9 @@ export function KenyaFlagIcon({ className = 'w-4 h-4', title = 'Kenya' }: KenyaF
     <span
       title={title}
       aria-label={title}
-      className={`inline-flex items-center justify-center rounded-full overflow-hidden shrink-0 ring-1 ring-black/15 dark:ring-white/20 ${className}`}
+      className={`inline-flex items-center justify-center align-middle rounded-full overflow-hidden shrink-0 ring-1 ring-black/15 dark:ring-white/20 ${className}`}
     >
-      <svg viewBox="0 0 24 24" className="w-full h-full block" role="img" aria-hidden="true">
+      <svg viewBox="0 0 24 24" preserveAspectRatio="xMidYMid slice" className="w-full h-full block" role="img" aria-hidden="true">
         <rect x="0" y="0" width="24" height="7" fill="#0F172A" />
         <rect x="0" y="7" width="24" height="1.5" fill="#FFFFFF" />
         <rect x="0" y="8.5" width="24" height="7" fill="#BB0000" />

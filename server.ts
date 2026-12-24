@@ -1377,8 +1377,15 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
 
       const rawBase64 = dataBase64.includes(',') ? dataBase64.split(',').pop() || '' : dataBase64;
       const buffer = Buffer.from(rawBase64, 'base64');
-      if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
-        res.status(400).json({ ok: false, message: 'File must be non-empty and at most 5 MB.' });
+      const isImageMime = mimeType.startsWith('image/');
+      const maxAllowedBytes = isImageMime ? 1024 * 1024 : 5 * 1024 * 1024;
+      if (buffer.length === 0 || buffer.length > maxAllowedBytes) {
+        res.status(400).json({
+          ok: false,
+          message: isImageMime
+            ? 'Image must be 1 MB or less.'
+            : 'PDF must be 5 MB or less.',
+        });
         return;
       }
 
@@ -1934,6 +1941,61 @@ export function createExpressApp(options?: { enableTestRoutes?: boolean }) {
     res
       .type('application/xml')
       .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>`);
+  });
+
+  app.get('/manifest.json', (req, res) => {
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim();
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+      .split(',')[0]
+      .trim();
+    const proto = forwardedProto === 'https' || req.secure ? 'https' : 'http';
+    const isSafeHost = Boolean(rawHost && SAFE_HOST_RE.test(rawHost));
+    const origin = isSafeHost ? `${proto}://${rawHost}` : '';
+    const baseUrl = origin ? `${origin}/` : '/';
+
+    res
+      .setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+      .type('application/manifest+json')
+      .json({
+        id: baseUrl,
+        name: 'adBay',
+        short_name: 'adBay',
+        description: 'Buy and sell on adBay',
+        start_url: baseUrl,
+        scope: baseUrl,
+        display: 'standalone',
+        background_color: '#ffffff',
+        theme_color: '#00C853',
+        orientation: 'portrait',
+        icons: [
+          {
+            src: `${origin}/icons/icon-192.png`,
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: `${origin}/icons/icon-512.png`,
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: `${origin}/icons/icon-512.png`,
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+          {
+            src: `${origin}/icons/badge-96.png`,
+            sizes: '96x96',
+            type: 'image/png',
+            purpose: 'monochrome',
+          },
+        ],
+      });
   });
 
   app.use('/api', createApiRouter(options));

@@ -2,12 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
-  Building2,
   Check,
   CheckCircle2,
   ChevronRight,
   CreditCard,
-  Home,
+  Edit2,
   Lock,
   MapPin,
   ShieldCheck,
@@ -29,12 +28,13 @@ import { DEMO_COUPONS } from '../data/seedCatalog';
 import { Address, Coupon, PaymentMethod, Product } from '../types/marketplace';
 import type { DeliveryMethodCode } from '../types/logistics';
 import { SeoHead } from '../components/common/SeoHead';
+import { DeliverToSelection, DeliverToSelector } from '../components/delivery/DeliverToSelector';
 import {
-  filterPickupStationsByTown,
-  getTownsForCountyWithRoutes,
-  getTownsWithStations,
-} from '../data/kenyaLocations';
-import { DELIVERY_COUNTIES, formatKES, getOrderModeSummary } from '../utils/format';
+  formatOrderDestinationSummary,
+  loadDeliveryPreference,
+} from '../utils/deliveryPreference';
+import { formatKES, getOrderModeSummary } from '../utils/format';
+import { maskEmail, maskPhone } from '../utils/privacy';
 import {
   checkSimilarOrRegisteredContacts,
   placeMultivendorOrderTransaction,
@@ -82,30 +82,25 @@ export function CheckoutPage() {
   const [customerName, setCustomerName] = useState(userProfile?.displayName || user?.displayName || '');
   const [customerEmail, setCustomerEmail] = useState(user?.email || '');
   const [customerPhone, setCustomerPhone] = useState(userProfile?.phone || '0712345678');
+  const [editingContactField, setEditingContactField] = useState<'name' | 'email' | 'phone' | null>(null);
   const [contactWarnings, setContactWarnings] = useState<string[]>([]);
   const [confirmedContact, setConfirmedContact] = useState(false);
 
-  const initialPref = useMemo(() => {
-    try {
-      const raw = sessionStorage.getItem('adbay_preferred_delivery');
-      return raw ? (JSON.parse(raw) as { county?: string; town?: string; pickupPointId?: string }) : null;
-    } catch {
-      return null;
-    }
-  }, []);
+  const initialPref = useMemo(() => loadDeliveryPreference(), []);
 
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
-  const [selectedAddressId, setSelectedAddressId] = useState<string>('new');
-  const [county, setCounty] = useState(initialPref?.county || 'Nairobi');
-  const [town, setTown] = useState(initialPref?.town || 'CBD / City Centre');
+  const [selectedAddressId, setSelectedAddressId] = useState<string>(initialPref.addressId || 'new');
+  const [county, setCounty] = useState(initialPref.county || 'Nairobi');
+  const [town, setTown] = useState(initialPref.town || 'CBD / City Centre');
   const [street, setStreet] = useState('');
-  const [saveNewAddress, setSaveNewAddress] = useState(true);
+  const [saveNewAddress] = useState(true);
 
   const [deliveryMethodCode, setDeliveryMethodCode] = useState<
     'home_delivery' | 'office_delivery' | 'pickup_station'
-  >('home_delivery');
+  >(initialPref.method || 'home_delivery');
+  const [deliverToValid, setDeliverToValid] = useState<boolean>(false);
   const [officeDeliveryNote, setOfficeDeliveryNote] = useState('');
-  const [selectedStationId, setSelectedStationId] = useState<string>(initialPref?.pickupPointId || '');
+  const [selectedStationId, setSelectedStationId] = useState<string>(initialPref.stationId || '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     userProfile?.preferredPayment && userProfile.preferredPayment !== 'cod'
       ? userProfile.preferredPayment
@@ -136,6 +131,10 @@ export function CheckoutPage() {
     deliveryMethod: 'standard' | 'express' | 'pickup';
     deliveryMethodCode?: 'home_delivery' | 'office_delivery' | 'pickup_station';
     pickupPointName?: string;
+    pickupPointCode?: string;
+    deliveryAddressText?: string;
+    deliveryCounty?: string;
+    deliveryTown?: string;
     logisticsCompanyName?: string;
     gatewayMessage?: string;
     stkCheckoutId?: string;
@@ -160,12 +159,18 @@ export function CheckoutPage() {
       .then((snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Address, 'id'>) }));
         setSavedAddresses(list);
-        const def = list.find((a) => a.isDefault) || list[0];
+        const pref = loadDeliveryPreference();
+        const def =
+          list.find((a) => a.id === pref.addressId) ||
+          list.find((a) => a.isDefault) ||
+          list[0];
         if (def) {
           setSelectedAddressId(def.id);
-          setCounty(def.county);
-          setTown(def.town);
-          setStreet(def.street);
+          if (!pref.method || pref.method !== 'pickup_station') {
+            setCounty(def.county);
+            setTown(def.town);
+            setStreet(def.street);
+          }
         }
       })
       .catch(() => {});
@@ -177,40 +182,6 @@ export function CheckoutPage() {
     () => pickupStations.filter((st) => st.active !== false && st.status === 'approved'),
     [pickupStations]
   );
-
-  const countyTowns = useMemo(
-    () => getTownsForCountyWithRoutes(county, approvedPickupStations),
-    [county, approvedPickupStations]
-  );
-
-  const townPickupStations = useMemo(
-    () => filterPickupStationsByTown(approvedPickupStations, county, town),
-    [approvedPickupStations, county, town]
-  );
-
-  const countyPickupStations = useMemo(
-    () => filterPickupStationsByTown(approvedPickupStations, county),
-    [approvedPickupStations, county]
-  );
-
-  const countyPickupTowns = useMemo(
-    () => getTownsWithStations(approvedPickupStations, county),
-    [approvedPickupStations, county]
-  );
-
-  const visiblePickupStations = useMemo(() => {
-    if (!town.trim()) return [];
-    return townPickupStations;
-  }, [town, townPickupStations]);
-
-  useEffect(() => {
-    if (visiblePickupStations.length === 0) {
-      if (selectedStationId) setSelectedStationId('');
-      return;
-    }
-    if (visiblePickupStations.some((p) => p.id === selectedStationId)) return;
-    setSelectedStationId(visiblePickupStations[0].id);
-  }, [visiblePickupStations, selectedStationId]);
 
   const selectedPickupStation = useMemo(
     () =>
@@ -339,94 +310,6 @@ export function CheckoutPage() {
     return { categoryRates, sellerRates };
   }, [categories, stores]);
 
-  const homeDeliveryFeePreview = useMemo(() => {
-    if (enrichedItems.length === 0) return settings.standardDeliveryFeeKES;
-    try {
-      return computeMultivendorBreakdown({
-        items: enrichedItems.map(({ cartItem, product }) => ({
-          productId: product.id,
-          quantity: cartItem.quantity,
-          selectedVariation: cartItem.selectedVariation,
-        })),
-        productsById: productsByIdForMath,
-        categoryRates: mathRates.categoryRates,
-        sellerRates: mathRates.sellerRates,
-        coupon: null,
-        deliveryMethod: 'standard',
-        deliveryMethodCode: 'home_delivery',
-        speedTier: 'standard',
-        settings,
-        pickupStation: null,
-        deliveryZones,
-        deliveryRates,
-        useDynamicPricing: false,
-        deliveryCounty: county,
-        deliveryTown: town,
-      }).deliveryFeeKES;
-    } catch {
-      return settings.standardDeliveryFeeKES;
-    }
-  }, [enrichedItems, productsByIdForMath, mathRates, settings, deliveryZones, deliveryRates, county, town]);
-
-  const officeDeliveryFeePreview = useMemo(() => {
-    if (enrichedItems.length === 0) return settings.standardDeliveryFeeKES;
-    try {
-      return computeMultivendorBreakdown({
-        items: enrichedItems.map(({ cartItem, product }) => ({
-          productId: product.id,
-          quantity: cartItem.quantity,
-          selectedVariation: cartItem.selectedVariation,
-        })),
-        productsById: productsByIdForMath,
-        categoryRates: mathRates.categoryRates,
-        sellerRates: mathRates.sellerRates,
-        coupon: null,
-        deliveryMethod: 'standard',
-        deliveryMethodCode: 'office_delivery',
-        speedTier: 'standard',
-        settings,
-        pickupStation: null,
-        deliveryZones,
-        deliveryRates,
-        useDynamicPricing: false,
-        deliveryCounty: county,
-        deliveryTown: town,
-      }).deliveryFeeKES;
-    } catch {
-      return settings.standardDeliveryFeeKES;
-    }
-  }, [enrichedItems, productsByIdForMath, mathRates, settings, deliveryZones, deliveryRates, county, town]);
-
-  const pickupDeliveryFeePreview = useMemo(() => {
-    const previewStation = selectedPickupStation || visiblePickupStations[0] || approvedPickupStations[0] || null;
-    if (enrichedItems.length === 0) return (previewStation?.feeKES && previewStation.feeKES > 0 ? previewStation.feeKES : undefined) ?? settings.pickupBaseFeeKES ?? 120;
-    try {
-      return computeMultivendorBreakdown({
-        items: enrichedItems.map(({ cartItem, product }) => ({
-          productId: product.id,
-          quantity: cartItem.quantity,
-          selectedVariation: cartItem.selectedVariation,
-        })),
-        productsById: productsByIdForMath,
-        categoryRates: mathRates.categoryRates,
-        sellerRates: mathRates.sellerRates,
-        coupon: null,
-        deliveryMethod: 'pickup',
-        deliveryMethodCode: 'pickup_station',
-        speedTier: 'standard',
-        settings,
-        pickupStation: previewStation,
-        deliveryZones,
-        deliveryRates,
-        useDynamicPricing: false,
-        deliveryCounty: previewStation?.county || county,
-        deliveryTown: previewStation?.town || town,
-      }).deliveryFeeKES;
-    } catch {
-      return (previewStation?.feeKES && previewStation.feeKES > 0 ? previewStation.feeKES : undefined) ?? settings.pickupBaseFeeKES ?? 120;
-    }
-  }, [enrichedItems, productsByIdForMath, mathRates, settings, selectedPickupStation, visiblePickupStations, approvedPickupStations, deliveryZones, deliveryRates, county, town]);
-
   const breakdown = useMemo(() => {
     if (enrichedItems.length === 0) {
       return { sellerGroups: [], subtotalKES: 0, discountKES: 0, deliveryFeeKES: 0, totalKES: 0, totalCommissionKES: 0 };
@@ -541,18 +424,18 @@ export function CheckoutPage() {
 
   if (!user) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-12">
+      <div className="w-full sm:max-w-lg sm:mx-auto px-1.5 sm:px-4 py-8 sm:py-12">
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 text-center space-y-3 shadow-xs dark:shadow-none">
           <Lock className="w-8 h-8 text-[#15803D] dark:text-[#1DB954] mx-auto" />
           <h1 className="text-lg font-bold text-slate-900 dark:text-white">Sign in to Complete Checkout</h1>
-          <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Your shopping cart items are saved. Sign in to confirm your delivery address and pay securely.
+          <p className="text-[12px] text-slate-600 dark:text-[#B3B3B3]">
+            Sign in to confirm delivery and pay.
           </p>
           <Link
             to="/auth"
-            className="inline-block px-5 py-2.5 bg-[#1DB954] hover:bg-[#1ED760] text-black text-[13px] font-bold rounded-[6px]"
+            className="inline-flex items-center justify-center h-[32px] px-3.5 bg-[#1DB954] hover:bg-[#1ED760] text-black text-[12px] font-bold rounded-[6px]"
           >
-            Sign In / Register
+            Sign In
           </Link>
         </div>
       </div>
@@ -561,7 +444,7 @@ export function CheckoutPage() {
 
   if (placedOrder) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-10">
+      <div className="w-full sm:max-w-xl sm:mx-auto px-1.5 sm:px-4 py-6 sm:py-10">
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 space-y-4 shadow-xs dark:shadow-none">
           <div className="flex items-center gap-3">
             <CheckCircle2 className="w-9 h-9 text-[#15803D] dark:text-[#1DB954] shrink-0" />
@@ -588,6 +471,20 @@ export function CheckoutPage() {
                   <span className="text-slate-600 dark:text-[#B3B3B3]">Order Total</span>
                   <span className="font-bold text-slate-900 dark:text-white tabular-nums">{formatKES(placedOrder.totalKES)}</span>
                 </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-600 dark:text-[#B3B3B3] shrink-0">Destination</span>
+                  <span className="font-semibold text-slate-900 dark:text-white text-right">
+                    {formatOrderDestinationSummary({
+                      deliveryMethod: placedOrder.deliveryMethod,
+                      deliveryMethodCode: placedOrder.deliveryMethodCode,
+                      pickupPointName: placedOrder.pickupPointName,
+                      pickupPointCode: placedOrder.pickupPointCode,
+                      deliveryAddressText: placedOrder.deliveryAddressText,
+                      deliveryCounty: placedOrder.deliveryCounty,
+                      deliveryTown: placedOrder.deliveryTown,
+                    })}
+                  </span>
+                </div>
                 <div className="flex justify-between">
                   <span className="text-slate-600 dark:text-[#B3B3B3]">Delivery Option</span>
                   <span className="font-semibold text-slate-900 dark:text-white">{placedMode.shippingModeLabel}</span>
@@ -596,6 +493,14 @@ export function CheckoutPage() {
                   <span className="text-slate-600 dark:text-[#B3B3B3]">Pick Up / Collection</span>
                   <span className="font-semibold text-[#15803D] dark:text-[#1DB954]">{placedMode.pickupCollectionLabel}</span>
                 </div>
+                {placedOrder.deliveryMethodCode === 'pickup_station' && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-600 dark:text-[#B3B3B3]">Pickup Code</span>
+                    <span className="font-semibold text-[#15803D] dark:text-[#1DB954] text-right">
+                      Your Pickup Code will be sent after payment
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-slate-600 dark:text-[#B3B3B3]">Payment Status</span>
                   <span className="font-semibold capitalize text-amber-600 dark:text-[#F59E0B]">
@@ -684,7 +589,7 @@ export function CheckoutPage() {
 
   if (enrichedItems.length === 0) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-12 text-center">
+      <div className="w-full sm:max-w-lg sm:mx-auto px-1.5 sm:px-4 py-8 sm:py-12 text-center">
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 space-y-3 shadow-xs dark:shadow-none">
           <h1 className="text-lg font-bold text-slate-900 dark:text-white">Your cart is empty</h1>
           <Link to="/shop" className="inline-block px-4 py-2 bg-[#1DB954] text-black text-[13px] font-bold rounded-[6px]">
@@ -950,6 +855,10 @@ export function CheckoutPage() {
         deliveryMethod: legacyDeliveryMethod,
         deliveryMethodCode,
         pickupPointName: selectedPickupStation?.name,
+        pickupPointCode: selectedPickupStation?.stationCode,
+        deliveryAddressText: resolvedAddressText,
+        deliveryCounty: effectiveCounty,
+        deliveryTown: effectiveTown,
         logisticsCompanyName: carrierCompany?.companyName || selectedPickupStation?.companyName || undefined,
         gatewayMessage,
         stkCheckoutId,
@@ -975,13 +884,13 @@ export function CheckoutPage() {
   };
 
   return (
-    <div className="px-3 sm:px-5 py-4">
+    <div className="w-full px-[2px] py-[7px]">
       <SeoHead
         title="Checkout | adBay"
         description="Fast 3-step multi-seller checkout on adBay with Home Delivery, Office Delivery, or Pick-Up Station, M-Pesa STK Push, Paybill, or Mastercard/Visa cards."
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-[7px] mb-[7px]">
         <h1 className="text-base sm:text-[17px] font-bold text-slate-900 dark:text-white">Checkout</h1>
         <Link
           to="/cart"
@@ -991,8 +900,45 @@ export function CheckoutPage() {
         </Link>
       </div>
 
-      {/* 3-Step Stepper */}
-      <div className="grid grid-cols-3 gap-2 mb-4">
+      {/* Single Deliver this to: Selector at Top of Checkout */}
+      <div
+        id="checkout-deliver-to"
+        className="mb-[7px] bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-2.5 shadow-xs dark:shadow-none"
+      >
+        <DeliverToSelector
+          layout="wide"
+          items={enrichedItems.map(({ cartItem, product }) => ({
+            productId: product.id,
+            quantity: cartItem.quantity,
+            selectedVariation: cartItem.selectedVariation,
+          }))}
+          productsById={productsByIdForMath}
+          onChange={(sel: DeliverToSelection) => {
+            setDeliverToValid(sel.isValid);
+            if (sel.method) {
+              setDeliveryMethodCode(sel.method);
+            }
+            if (sel.method === 'pickup_station') {
+              if (sel.station) {
+                setSelectedStationId(sel.station.id);
+                setCounty(sel.station.county);
+                setTown(sel.station.town);
+                setStreet(sel.station.address || sel.station.name);
+              } else {
+                setSelectedStationId('');
+              }
+            } else if (sel.address) {
+              setSelectedAddressId(sel.address.id);
+              setCounty(sel.address.county);
+              setTown(sel.address.town);
+              setStreet(sel.address.street);
+            }
+          }}
+        />
+      </div>
+
+      {/* 3-Step Stepper: Active = Green, Inactive = Grey */}
+      <div className="grid grid-cols-3 gap-[7px] mb-[7px]">
         {STEPS.map((s) => {
           const active = step === s.id;
           const done = step > s.id;
@@ -1001,30 +947,30 @@ export function CheckoutPage() {
               key={s.id}
               type="button"
               onClick={() => handleGoToStep(s.id)}
-              className={`px-2.5 py-2 rounded-[7px] border text-left transition-colors flex items-center gap-2 ${
+              className={`min-h-[36px] px-[12px] py-[8px] sm:px-3 sm:py-2 rounded-[7px] border text-left transition-colors flex items-center gap-[4px] sm:gap-2 cursor-pointer ${
                 active
-                  ? 'bg-[#1DB954] text-black border-[#1DB954]'
+                  ? 'bg-[#15803D] text-white border-[#15803D]'
                   : done
-                    ? 'bg-[#1DB954]/10 text-[#15803D] dark:text-[#1DB954] border-[#1DB954]/30'
-                    : 'bg-white dark:bg-[#181818] text-slate-600 dark:text-[#B3B3B3] border-slate-200 dark:border-white/10 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[#E6F4EA] text-[#15803D] border-[#15803D]/40 dark:bg-[#15803D]/20 dark:text-[#4ADE80]'
+                    : 'bg-slate-100 dark:bg-[#242424] text-slate-500 dark:text-[#A3A3A3] border-slate-200 dark:border-white/10'
               }`}
             >
               <span
-                className={`w-5 h-5 rounded-full text-[10.5px] font-extrabold flex items-center justify-center shrink-0 ${
+                className={`w-[18px] h-[18px] sm:w-5 sm:h-5 rounded-full text-[10.5px] font-extrabold flex items-center justify-center shrink-0 ${
                   active
-                    ? 'bg-black text-[#1DB954]'
+                    ? 'bg-white text-[#15803D]'
                     : done
-                      ? 'bg-[#1DB954] text-black'
-                      : 'bg-slate-100 dark:bg-[#242424] text-slate-700 dark:text-white'
+                      ? 'bg-[#15803D] text-white'
+                      : 'bg-slate-300 dark:bg-white/15 text-slate-700 dark:text-[#D4D4D4]'
                 }`}
               >
                 {done ? <Check className="w-3 h-3" /> : s.id}
               </span>
               <span className="min-w-0">
-                <span className="block text-[11.5px] font-bold truncate">{s.title}</span>
+                <span className="block text-[13px] sm:text-[11.5px] font-bold truncate">{s.title}</span>
                 <span
                   className={`hidden sm:block text-[10.5px] truncate ${
-                    active ? 'text-black/75' : 'text-slate-500 dark:text-[#8E8E8E]'
+                    active ? 'text-white/85' : 'text-slate-500 dark:text-[#8E8E8E]'
                   }`}
                 >
                   {s.subtitle}
@@ -1035,49 +981,108 @@ export function CheckoutPage() {
         })}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-8 bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-4 space-y-5 shadow-xs dark:shadow-none">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-[7px] items-start">
+        <div className="lg:col-span-8 bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 space-y-3 shadow-xs dark:shadow-none">
           {step === 1 && (
-            <div className="space-y-4">
-              {/* Contact */}
-              <section className="space-y-2.5">
+            <div className="space-y-3">
+              {/* Contact with Masked PII + Inline Edit */}
+              <section className="space-y-2">
                 <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-white">1. Delivery Contact</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
-                  <div>
-                    <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Full Name</label>
-                    <input
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                    />
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-[7px] text-[12px]">
+                  {/* Full Name (visible) */}
+                  <div className="rounded-[6px] border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] p-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-[#B3B3B3]">Full Name</label>
+                      <button
+                        type="button"
+                        onClick={() => setEditingContactField(editingContactField === 'name' ? null : 'name')}
+                        className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80] hover:underline cursor-pointer"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>{editingContactField === 'name' ? 'Save' : 'Edit'}</span>
+                      </button>
+                    </div>
+                    {editingContactField === 'name' ? (
+                      <input
+                        type="text"
+                        autoFocus
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && setEditingContactField(null)}
+                        className="w-full h-8 px-2 border border-[#15803D] rounded-[5px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white text-[12px] focus:outline-none"
+                      />
+                    ) : (
+                      <p className="font-semibold text-slate-900 dark:text-white truncate whitespace-nowrap">
+                        {customerName || 'Add full name'}
+                      </p>
+                    )}
                   </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Email</label>
-                    <input
-                      type="email"
-                      value={customerEmail}
-                      onChange={(e) => {
-                        setCustomerEmail(e.target.value);
-                        setContactWarnings([]);
-                        setConfirmedContact(false);
-                      }}
-                      className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                    />
+
+                  {/* Email (masked by default, full when Edit tapped) */}
+                  <div className="rounded-[6px] border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] p-2.5 space-y-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-[#B3B3B3]">Email</label>
+                      <button
+                        type="button"
+                        onClick={() => setEditingContactField(editingContactField === 'email' ? null : 'email')}
+                        className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80] hover:underline cursor-pointer"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>{editingContactField === 'email' ? 'Save' : 'Edit'}</span>
+                      </button>
+                    </div>
+                    {editingContactField === 'email' ? (
+                      <input
+                        type="email"
+                        autoFocus
+                        value={customerEmail}
+                        onChange={(e) => {
+                          setCustomerEmail(e.target.value);
+                          setContactWarnings([]);
+                          setConfirmedContact(false);
+                        }}
+                        onKeyDown={(e) => e.key === 'Enter' && setEditingContactField(null)}
+                        className="w-full h-8 px-2 border border-[#15803D] rounded-[5px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white text-[12px] focus:outline-none"
+                      />
+                    ) : (
+                      <p className="font-semibold text-slate-900 dark:text-white truncate whitespace-nowrap">
+                        {maskEmail(customerEmail)}
+                      </p>
+                    )}
                   </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Mobile Phone</label>
-                    <input
-                      type="tel"
-                      value={customerPhone}
-                      onChange={(e) => {
-                        setCustomerPhone(e.target.value);
-                        setContactWarnings([]);
-                        setConfirmedContact(false);
-                      }}
-                      placeholder="0712 345 678"
-                      className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                    />
+
+                  {/* Mobile Phone (masked by default, full when Edit tapped) */}
+                  <div className="rounded-[6px] border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] p-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-[#B3B3B3]">Mobile Phone</label>
+                      <button
+                        type="button"
+                        onClick={() => setEditingContactField(editingContactField === 'phone' ? null : 'phone')}
+                        className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80] hover:underline cursor-pointer"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>{editingContactField === 'phone' ? 'Save' : 'Edit'}</span>
+                      </button>
+                    </div>
+                    {editingContactField === 'phone' ? (
+                      <input
+                        type="tel"
+                        autoFocus
+                        value={customerPhone}
+                        onChange={(e) => {
+                          setCustomerPhone(e.target.value);
+                          setContactWarnings([]);
+                          setConfirmedContact(false);
+                        }}
+                        onKeyDown={(e) => e.key === 'Enter' && setEditingContactField(null)}
+                        placeholder="+254 700 123 456"
+                        className="w-full h-8 px-2 border border-[#15803D] rounded-[5px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white text-[12px] focus:outline-none"
+                      />
+                    ) : (
+                      <p className="font-semibold text-slate-900 dark:text-white truncate whitespace-nowrap tabular-nums">
+                        {maskPhone(customerPhone)}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1107,515 +1112,88 @@ export function CheckoutPage() {
                 )}
               </section>
 
-              {/* Delivery Option: Home Delivery, Office Delivery, or Pick-Up Station */}
-              <section className="space-y-2.5 pt-3.5 border-t border-slate-200 dark:border-white/10">
+              {/* Selected Delivery Address Summary (Single source: top "Deliver this to:" selector) */}
+              <section className="space-y-2 pt-3 border-t border-slate-200 dark:border-white/10">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
-                    <span>2. Delivery Option</span>
+                    <MapPin className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
+                    <span>
+                      2.{' '}
+                      {deliveryMethodCode === 'pickup_station'
+                        ? 'Selected Preset Pickup Address'
+                        : deliveryMethodCode === 'office_delivery'
+                          ? 'Office Delivery Address'
+                          : 'Home Delivery Address'}
+                    </span>
                   </h2>
-                  <span className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954]">
-                    Active: {deliveryMethodLabel}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = document.getElementById('checkout-deliver-to');
+                      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80] hover:underline cursor-pointer"
+                  >
+                    Switch Option ↑
+                  </button>
                 </div>
 
-                <div
-                  role="radiogroup"
-                  aria-label="Delivery option"
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px] items-stretch"
-                >
-                  <label
-                    className={`h-full p-3 rounded-[6px] border cursor-pointer flex flex-col justify-between gap-1.5 transition-colors ${
-                      deliveryMethodCode === 'home_delivery'
-                        ? 'border-[#1DB954] bg-[#9DFC03]/15 dark:bg-[#1DB954]/10 ring-1 ring-[#1DB954]/40'
-                        : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] hover:border-slate-300 dark:hover:border-white/25'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      <input
-                        type="radio"
-                        name="deliveryMethodCode"
-                        value="home_delivery"
-                        checked={deliveryMethodCode === 'home_delivery'}
-                        onChange={() => setDeliveryMethodCode('home_delivery')}
-                        className="mt-0.5 accent-[#1DB954]"
-                      />
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900 dark:text-white text-[12.5px] flex items-center gap-1.5">
-                          <Home className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-                          <span>Home Delivery</span>
-                        </p>
-                        <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] leading-snug mt-0.5">
-                          Delivered directly to your residence, apartment, or gate.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="pl-5 text-[12px] font-bold text-[#15803D] dark:text-[#1DB954] tabular-nums">
-                      {formatKES(homeDeliveryFeePreview)}
-                    </div>
-                  </label>
-
-                  <label
-                    className={`h-full p-3 rounded-[6px] border cursor-pointer flex flex-col justify-between gap-1.5 transition-colors ${
-                      deliveryMethodCode === 'office_delivery'
-                        ? 'border-[#1DB954] bg-[#9DFC03]/15 dark:bg-[#1DB954]/10 ring-1 ring-[#1DB954]/40'
-                        : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] hover:border-slate-300 dark:hover:border-white/25'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      <input
-                        type="radio"
-                        name="deliveryMethodCode"
-                        value="office_delivery"
-                        checked={deliveryMethodCode === 'office_delivery'}
-                        onChange={() => setDeliveryMethodCode('office_delivery')}
-                        className="mt-0.5 accent-[#1DB954]"
-                      />
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900 dark:text-white text-[12.5px] flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-                          <span>Office Delivery</span>
-                        </p>
-                        <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] leading-snug mt-0.5">
-                          Delivered to your workplace, floor, or reception desk during business hours.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="pl-5 text-[12px] font-bold text-[#15803D] dark:text-[#1DB954] tabular-nums">
-                      {formatKES(officeDeliveryFeePreview)}
-                    </div>
-                  </label>
-
-                  <label
-                    className={`h-full p-3 rounded-[6px] border cursor-pointer flex flex-col justify-between gap-1.5 transition-colors ${
-                      deliveryMethodCode === 'pickup_station'
-                        ? 'border-[#1DB954] bg-[#9DFC03]/15 dark:bg-[#1DB954]/10 ring-1 ring-[#1DB954]/40'
-                        : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] hover:border-slate-300 dark:hover:border-white/25'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      <input
-                        type="radio"
-                        name="deliveryMethodCode"
-                        value="pickup_station"
-                        checked={deliveryMethodCode === 'pickup_station'}
-                        onChange={() => setDeliveryMethodCode('pickup_station')}
-                        className="mt-0.5 accent-[#1DB954]"
-                      />
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900 dark:text-white text-[12.5px] flex items-center gap-1.5">
-                          <Store className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-                          <span>Pick-Up Station</span>
-                        </p>
-                        <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] leading-snug mt-0.5">
-                          Collect your prepaid parcel near you. No collection fee at the pickup station.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="pl-5 text-[12px] font-bold text-[#15803D] dark:text-[#1DB954] tabular-nums">
-                      {formatKES(pickupDeliveryFeePreview)} shipping · KES 0 at pickup
-                    </div>
-                  </label>
-                </div>
-
-                {/* Pickup Station selector strictly shown ONLY when deliveryMethodCode === 'pickup_station' */}
-                {deliveryMethodCode === 'pickup_station' && (
-                  <div className="bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-3 text-[12.5px]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-bold text-slate-900 dark:text-white">
-                        Select County, Town &amp; Picking Station
+                <div className="rounded-[6px] bg-[#E6F4EA]/50 dark:bg-[#15803D]/10 border border-[#15803D]/30 p-2.5 text-[12px] text-slate-900 dark:text-white">
+                  {deliveryMethodCode === 'pickup_station' ? (
+                    selectedPickupStation ? (
+                      <p className="font-semibold">
+                        Pickup at: {selectedPickupStation.name} - {selectedPickupStation.stationCode} ({selectedPickupStation.town}, {selectedPickupStation.county})
                       </p>
-                      <span className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954]">
-                        {visiblePickupStations.length}{' '}
-                        {visiblePickupStations.length === 1 ? 'station' : 'stations'} in {town || county}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div>
-                        <label
-                          htmlFor="pickup-county-select"
-                          className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1"
-                        >
-                          1. County
-                        </label>
-                        <select
-                          id="pickup-county-select"
-                          value={county}
-                          onChange={(e) => {
-                            const nextCounty = e.target.value;
-                            const nextTowns = getTownsForCountyWithRoutes(nextCounty, approvedPickupStations);
-                            const nextTownsWithStations = getTownsWithStations(approvedPickupStations, nextCounty);
-                            const nextTown = nextTownsWithStations[0] || nextTowns[0] || '';
-                            const nextStations = nextTown
-                              ? filterPickupStationsByTown(approvedPickupStations, nextCounty, nextTown)
-                              : [];
-                            setCounty(nextCounty);
-                            setTown(nextTown);
-                            setSelectedStationId(nextStations[0]?.id || '');
-                          }}
-                          className="w-full h-9 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white focus:outline-none focus:border-[#1DB954]"
-                        >
-                          {DELIVERY_COUNTIES.filter((c) => c !== 'Nationwide').map((c) => {
-                            const count = filterPickupStationsByTown(approvedPickupStations, c).length;
-                            return (
-                              <option key={c} value={c}>
-                                {c}
-                                {count > 0 ? ` (${count})` : ''}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="pickup-town-select"
-                          className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1"
-                        >
-                          2. Town
-                        </label>
-                        <select
-                          id="pickup-town-select"
-                          value={countyTowns.includes(town) ? town : ''}
-                          onChange={(e) => {
-                            const nextTown = e.target.value;
-                            const nextStations = nextTown
-                              ? filterPickupStationsByTown(approvedPickupStations, county, nextTown)
-                              : [];
-                            setTown(nextTown);
-                            setSelectedStationId(nextStations[0]?.id || '');
-                          }}
-                          className="w-full h-9 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white focus:outline-none focus:border-[#1DB954]"
-                        >
-                          {!countyTowns.includes(town) && (
-                            <option value="">{town.trim() ? `${town} (Custom)` : 'Select town...'}</option>
-                          )}
-                          {countyTowns.map((t) => {
-                            const count = filterPickupStationsByTown(approvedPickupStations, county, t).length;
-                            return (
-                              <option key={t} value={t}>
-                                {t}
-                                {count > 0 ? ` (${count} ${count === 1 ? 'station' : 'stations'})` : ''}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="pickup-station-select"
-                          className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1"
-                        >
-                          3. Picking Station
-                        </label>
-                        <select
-                          id="pickup-station-select"
-                          disabled={visiblePickupStations.length === 0}
-                          value={visiblePickupStations.some((st) => st.id === selectedStationId) ? selectedStationId : ''}
-                          onChange={(e) => setSelectedStationId(e.target.value)}
-                          className="w-full h-9 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white focus:outline-none focus:border-[#1DB954] disabled:opacity-60 disabled:cursor-not-allowed"
-                        >
-                          {visiblePickupStations.length === 0 ? (
-                            <option value="">No stations in {town || county}</option>
-                          ) : (
-                            visiblePickupStations.map((st) => (
-                              <option key={st.id} value={st.id}>
-                                {st.name}
-                                {st.feeKES > 0 ? ` — ${formatKES(st.feeKES)}` : ''}
-                              </option>
-                            ))
-                          )}
-                        </select>
-                      </div>
-                    </div>
-
-                    {selectedPickupStation && (
-                      <div className="p-2.5 rounded-[6px] bg-white dark:bg-[#181818] border border-[#1DB954]/50 space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-slate-900 dark:text-white">{selectedPickupStation.name}</span>
-                          <span className="font-semibold text-[#15803D] dark:text-[#1DB954] shrink-0 text-[11px]">
-                            KES 0 at pickup
-                          </span>
-                        </div>
-                        <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
-                          {selectedPickupStation.town}, {selectedPickupStation.county}
-                          {selectedPickupStation.areaNote ? ` · ${selectedPickupStation.areaNote}` : ''}
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-[#8E8E8E]">
-                          {selectedPickupStation.operatingHours || 'Mon–Sat 8am–6pm'}
-                          {selectedPickupStation.companyName ? ` · ${selectedPickupStation.companyName}` : ''}
-                        </p>
-                      </div>
-                    )}
-
-                    {visiblePickupStations.length === 0 && (
-                      <div className="p-3 rounded-[6px] bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 space-y-2">
-                        <p className="text-slate-600 dark:text-[#B3B3B3]">
-                          No picking station available in <strong>{town || county}</strong>.
-                          {countyPickupTowns.length > 0
-                            ? ` Choose a town in ${county} with an available station:`
-                            : countyPickupStations.length === 0
-                              ? ' Choose another county or switch to Home Delivery.'
-                              : ' Choose another town or switch to Home Delivery.'}
-                        </p>
-                        {countyPickupTowns.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {countyPickupTowns.map((altTown) => (
-                              <button
-                                key={altTown}
-                                type="button"
-                                onClick={() => {
-                                  const nextStations = filterPickupStationsByTown(approvedPickupStations, county, altTown);
-                                  setTown(altTown);
-                                  setSelectedStationId(nextStations[0]?.id || '');
-                                }}
-                                className="px-2.5 py-1 rounded-[5px] bg-[#1DB954]/10 hover:bg-[#1DB954]/20 text-[#15803D] dark:text-[#1DB954] text-[11.5px] font-semibold cursor-pointer"
-                              >
-                                {altTown}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </section>
-
-              {/* Delivery Address */}
-              <section className="space-y-2.5 pt-3.5 border-t border-slate-200 dark:border-white/10">
-                <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
-                  <span>
-                    3.{' '}
-                    {deliveryMethodCode === 'pickup_station'
-                      ? 'Selected Preset Pickup Address'
-                      : deliveryMethodCode === 'office_delivery'
-                        ? 'Office Delivery Address'
-                        : 'Home Delivery Address'}
-                  </span>
-                </h2>
-
-                {savedAddresses.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-stretch">
-                    {savedAddresses.map((addr) => {
-                      const isSavedPickup = /^pickup:/i.test(addr.label || '');
-                      const isSavedOffice = !isSavedPickup && /\b(office|work|business|hq)\b/i.test(addr.label || '');
-                      return (
-                        <button
-                          key={addr.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedAddressId(addr.id);
-                            setCounty(addr.county);
-                            setTown(addr.town);
-                            setStreet(addr.street);
-                            if (isSavedPickup) {
-                              setDeliveryMethodCode('pickup_station');
-                              const match = approvedPickupStations.find(
-                                (st) =>
-                                  st.county === addr.county &&
-                                  st.town === addr.town &&
-                                  (addr.street.includes(st.stationCode) ||
-                                    addr.label.toLowerCase().includes(st.name.toLowerCase()))
-                              );
-                              if (match) {
-                                setSelectedStationId(match.id);
-                              }
-                            } else if (isSavedOffice) {
-                              setDeliveryMethodCode('office_delivery');
-                            } else if (deliveryMethodCode === 'pickup_station') {
-                              setDeliveryMethodCode('home_delivery');
-                            }
-                          }}
-                          className={`h-full flex flex-col justify-between p-2.5 text-left rounded-[6px] border text-[12.5px] ${
-                            selectedAddressId === addr.id
-                              ? 'border-[#1DB954] bg-[#1DB954]/10'
-                              : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] hover:border-slate-300 dark:hover:border-white/25'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="font-semibold text-slate-900 dark:text-white truncate">{addr.label}</p>
-                            {isSavedPickup ? (
-                              <span className="shrink-0 text-[10.5px] font-semibold text-[#15803D] dark:text-[#1DB954]">
-                                Preset Station
-                              </span>
-                            ) : isSavedOffice ? (
-                              <span className="shrink-0 text-[10.5px] font-semibold text-[#15803D] dark:text-[#1DB954]">
-                                Office
-                              </span>
-                            ) : null}
-                          </div>
-                          <p className="text-slate-600 dark:text-[#B3B3B3] truncate">
-                            {addr.street}, {addr.town} · {addr.county}
-                          </p>
-                        </button>
-                      );
-                    })}
-                    {deliveryMethodCode !== 'pickup_station' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedAddressId('new');
-                          setStreet('');
-                        }}
-                        className={`h-full flex items-center p-2.5 text-left rounded-[6px] border text-[12.5px] ${
-                          selectedAddressId === 'new'
-                            ? 'border-[#1DB954] bg-[#1DB954]/10'
-                            : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424]'
-                        }`}
-                      >
-                        <p className="font-semibold text-[#15803D] dark:text-[#1DB954]">+ Enter Different Address</p>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {deliveryMethodCode === 'pickup_station' ? (
-                  <div className="p-3 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 text-[12px] flex flex-wrap items-center justify-between gap-3">
-                    {selectedPickupStation ? (
-                      <>
-                        <div className="min-w-0 space-y-0.5">
-                          <p className="font-bold text-slate-900 dark:text-white">
-                            {selectedPickupStation.name} ({selectedPickupStation.stationCode})
-                          </p>
-                          <p className="text-slate-600 dark:text-[#B3B3B3]">
-                            {selectedPickupStation.address}, {selectedPickupStation.town}, {selectedPickupStation.county}
-                          </p>
-                          <p className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954]">
-                            Preset Pickup Address · KES 0 at pickup (Prepaid)
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const el = document.getElementById('pickup-county-select');
-                            el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            el?.focus();
-                          }}
-                          className="px-3 py-1.5 rounded-[6px] border border-slate-300 dark:border-white/15 bg-white dark:bg-[#181818] text-slate-800 dark:text-white text-[11.5px] font-semibold hover:border-[#1DB954]"
-                        >
-                          Change Preset Station
-                        </button>
-                      </>
                     ) : (
-                      <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                        <p className="text-slate-600 dark:text-[#B3B3B3]">
-                          Select a preset pickup station from County → Town → Picking Station above.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const el = document.getElementById('pickup-county-select');
-                            el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            el?.focus();
-                          }}
-                          className="px-3 py-1.5 rounded-[6px] bg-[#1DB954] text-black text-[11.5px] font-bold"
-                        >
-                          Choose Station
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12px]">
-                    <div>
-                      <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">County / Region</label>
-                      <select
-                        value={county}
-                        onChange={(e) => {
-                          const nextCounty = e.target.value;
-                          const nextTowns = getTownsForCountyWithRoutes(nextCounty, approvedPickupStations);
-                          const nextTown = nextTowns[0] || '';
-                          const nextStations = nextTown
-                            ? filterPickupStationsByTown(approvedPickupStations, nextCounty, nextTown)
-                            : [];
-                          setCounty(nextCounty);
-                          setTown(nextTown);
-                          setSelectedStationId(nextStations[0]?.id || '');
-                        }}
-                        className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                      >
-                        {DELIVERY_COUNTIES.filter((c) => c !== 'Nationwide').map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Town / Estate</label>
-                      <input
-                        type="text"
-                        list="checkout-town-options"
-                        value={town}
-                        onChange={(e) => setTown(e.target.value)}
-                        placeholder="Select or type town / estate"
-                        className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                      />
-                      <datalist id="checkout-town-options">
-                        {countyTowns.map((t) => (
-                          <option key={t} value={t} />
-                        ))}
-                      </datalist>
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-                        {deliveryMethodCode === 'office_delivery'
-                          ? 'Company / Building / Floor *'
-                          : 'Street / Building / Apartment *'}
-                      </label>
-                      <input
-                        type="text"
-                        value={street}
-                        onChange={(e) => setStreet(e.target.value)}
-                        placeholder={
-                          deliveryMethodCode === 'office_delivery'
-                            ? 'Company name, building, floor, or suite'
-                            : 'Estate, apartment, house no., or landmark'
-                        }
-                        className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                      />
-                    </div>
-                    {deliveryMethodCode === 'office_delivery' && (
-                      <div className="sm:col-span-3">
-                        <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-                          Office Hours / Reception Instructions (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={80}
-                          value={officeDeliveryNote}
-                          onChange={(e) => setOfficeDeliveryNote(e.target.value)}
-                          placeholder="e.g. Mon–Fri 8am–5pm, leave at ground floor reception"
-                          className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#1DB954]"
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
+                      <p className="text-amber-700 dark:text-amber-300 font-medium">
+                        Select a Pick Up Station from &ldquo;Deliver this to:&rdquo; above.
+                      </p>
+                    )
+                  ) : street.trim() ? (
+                    <p className="font-semibold">
+                      {deliveryMethodCode === 'office_delivery' ? 'Office' : 'Home'}: {street}, {town}, {county}
+                    </p>
+                  ) : (
+                    <p className="text-amber-700 dark:text-amber-300 font-medium">
+                      Select or add a {deliveryMethodCode === 'office_delivery' ? 'Office' : 'Home'} address from &ldquo;Deliver this to:&rdquo; above.
+                    </p>
+                  )}
+                </div>
 
-                {selectedAddressId === 'new' && deliveryMethodCode !== 'pickup_station' && (
-                  <label className="flex items-center gap-2 text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
+                {deliveryMethodCode === 'office_delivery' && (
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                      Office Hours / Reception Instructions (Optional)
+                    </label>
                     <input
-                      type="checkbox"
-                      checked={saveNewAddress}
-                      onChange={(e) => setSaveNewAddress(e.target.checked)}
-                      className="accent-[#1DB954]"
+                      type="text"
+                      maxLength={80}
+                      value={officeDeliveryNote}
+                      onChange={(e) => setOfficeDeliveryNote(e.target.value)}
+                      placeholder="e.g. Mon–Fri 8am–5pm, leave at ground floor reception"
+                      className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#15803D]"
                     />
-                    <span>Save this address for faster future checkouts</span>
-                  </label>
+                  </div>
                 )}
               </section>
 
+              {!deliverToValid && deliveryMethodCode !== 'pickup_station' && !street.trim() && (
+                <p className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-[6px] px-2.5 py-1.5 text-center">
+                  Please select where to deliver this to
+                </p>
+              )}
               <div className="pt-1.5 flex justify-end">
                 <button
                   type="button"
-                  disabled={contactWarnings.length > 0 && !confirmedContact}
+                  disabled={
+                    (contactWarnings.length > 0 && !confirmedContact) ||
+                    (!deliverToValid &&
+                      (deliveryMethodCode === 'pickup_station'
+                        ? !selectedPickupStation
+                        : !street.trim()))
+                  }
                   onClick={() => handleGoToStep(2)}
-                  className="px-5 py-2 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 text-black text-[12.5px] font-bold rounded-[6px] inline-flex items-center gap-1.5"
+                  className="px-5 py-2 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 disabled:cursor-not-allowed text-black text-[12.5px] font-bold rounded-[6px] inline-flex items-center gap-1.5"
                 >
                   <span>Continue to Payment</span>
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -1734,8 +1312,8 @@ export function CheckoutPage() {
                     </span>
                   </label>
                   {paymentMethod === 'card' && (
-                    <p className="mt-2 pl-6 text-[12px] text-slate-600 dark:text-[#B3B3B3]">
-                      Supports Mastercard, Visa, and international Credit or Debit cards via encrypted 3DS checkout.
+                    <p className="mt-1.5 pl-6 text-[12px] text-slate-600 dark:text-[#B3B3B3]">
+                      Mastercard, Visa, credit &amp; debit cards.
                     </p>
                   )}
                 </div>
@@ -1745,17 +1323,17 @@ export function CheckoutPage() {
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="px-4 py-2 border border-slate-200 dark:border-white/10 bg-slate-100 hover:bg-slate-200 dark:bg-[#242424] text-slate-900 dark:text-white rounded-[6px] text-[13px] font-medium"
+                  className="h-[32px] px-3 border border-slate-200 dark:border-white/10 bg-slate-100 hover:bg-slate-200 dark:bg-[#242424] text-slate-900 dark:text-white rounded-[6px] text-[12px] font-medium cursor-pointer"
                 >
                   Back
                 </button>
                 <button
                   type="button"
                   onClick={() => handleGoToStep(3)}
-                  className="px-6 py-2.5 bg-[#1DB954] hover:bg-[#1ED760] text-black text-[13.5px] font-bold rounded-[6px] inline-flex items-center gap-1.5"
+                  className="h-[32px] px-3.5 bg-[#1DB954] hover:bg-[#1ED760] text-black text-[12px] font-bold rounded-[6px] inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <span>Review &amp; Confirm</span>
-                  <ChevronRight className="w-4 h-4" />
+                  <span>Review Order</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -1779,7 +1357,7 @@ export function CheckoutPage() {
                     </button>
                   </div>
                   <p className="text-slate-600 dark:text-[#B3B3B3]">
-                    {customerName} · {customerPhone}
+                    {customerName} · {maskPhone(customerPhone)}
                   </p>
                   <p className="text-slate-600 dark:text-[#B3B3B3]">{resolvedAddressText}</p>
                   {selectedPickupStation && (
@@ -1793,8 +1371,11 @@ export function CheckoutPage() {
                     <span className="font-semibold text-slate-900 dark:text-white">Delivery Option &amp; Payment</span>
                     <button
                       type="button"
-                      onClick={() => setStep(1)}
-                      className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954] hover:underline"
+                      onClick={() => {
+                        const el = document.getElementById('checkout-deliver-to');
+                        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954] hover:underline cursor-pointer"
                     >
                       Switch Option
                     </button>
@@ -1803,38 +1384,6 @@ export function CheckoutPage() {
                     Option:{' '}
                     <span className="font-bold text-slate-900 dark:text-white">{deliveryMethodLabel}</span>
                   </p>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {(
-                      [
-                        { code: 'home_delivery', label: 'Home' },
-                        { code: 'office_delivery', label: 'Office' },
-                        { code: 'pickup_station', label: 'Pick-Up Station' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        onClick={() => {
-                          setDeliveryMethodCode(opt.code);
-                          const hasValidStation = approvedPickupStations.some(
-                            (st) => st.id === selectedStationId
-                          );
-                          if (opt.code === 'pickup_station' && !hasValidStation) {
-                            setStep(1);
-                          } else if (opt.code !== 'pickup_station' && !street.trim()) {
-                            setStep(1);
-                          }
-                        }}
-                        className={`px-2 py-0.5 rounded-[5px] text-[10.5px] font-semibold border transition-colors ${
-                          deliveryMethodCode === opt.code
-                            ? 'border-[#1DB954] bg-[#9DFC03]/20 text-[#15803D] dark:text-[#1DB954]'
-                            : 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#181818] text-slate-600 dark:text-[#B3B3B3] hover:border-[#1DB954]/50'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
                   {breakdown.matchedRouteZoneName && (
                     <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3]">
                       Zone: <strong className="text-slate-900 dark:text-white">{breakdown.matchedRouteZoneName}</strong>
@@ -1874,7 +1423,7 @@ export function CheckoutPage() {
                           className="flex justify-between items-center py-1.5 first:pt-0 last:pb-0 text-slate-600 dark:text-[#B3B3B3]"
                         >
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0 pr-3">
-                            <span className="truncate font-medium text-slate-900 dark:text-white">
+                            <span className="font-medium text-slate-950 dark:text-white break-words">
                               {it.quantity}× {it.name}
                             </span>
                             {it.selectedVariation && (
@@ -1896,6 +1445,12 @@ export function CheckoutPage() {
                 ))}
               </div>
 
+              {!deliverToValid &&
+                (deliveryMethodCode === 'pickup_station' ? !selectedPickupStation : !street.trim()) && (
+                  <p className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-[6px] px-2.5 py-1.5 text-center">
+                    Please select where to deliver this to
+                  </p>
+                )}
               <div className="flex items-center gap-2 pt-2">
                 <button
                   type="button"
@@ -1906,9 +1461,15 @@ export function CheckoutPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={placing}
+                  disabled={
+                    placing ||
+                    (!deliverToValid &&
+                      (deliveryMethodCode === 'pickup_station'
+                        ? !selectedPickupStation
+                        : !street.trim()))
+                  }
                   onClick={handlePlaceOrder}
-                  className="flex-1 py-2.5 px-5 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 text-black text-[13.5px] font-bold rounded-[6px]"
+                  className="flex-1 py-2.5 px-5 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 disabled:cursor-not-allowed text-black text-[13.5px] font-bold rounded-[6px]"
                 >
                   {placing ? 'Processing Order...' : `Confirm & Place Order · ${formatKES(totalKES)}`}
                 </button>
@@ -1990,13 +1551,24 @@ export function CheckoutPage() {
                 )}
               </span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600 dark:text-[#B3B3B3]">
-                Delivery ({sellerGroups.length} {sellerGroups.length === 1 ? 'shipment' : 'shipments'})
-              </span>
-              <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
-                {formatKES(deliveryFeeKES)}
-              </span>
+            <div className="space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-600 dark:text-[#B3B3B3]">
+                  Delivery ({sellerGroups.length} {sellerGroups.length === 1 ? 'shipment' : 'shipments'})
+                </span>
+                <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                  {formatKES(deliveryFeeKES)}
+                </span>
+              </div>
+              {sellerGroups.length > 1 && (
+                <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[5px] px-2 py-1 leading-snug tabular-nums">
+                  Delivery: {sellerGroups.length} shipments -{' '}
+                  {sellerGroups
+                    .map((g, idx) => `${g.sellerName || `Seller ${idx + 1}`}: ${formatKES(g.deliveryFeeKES)}`)
+                    .join(' + ')}{' '}
+                  = <strong className="text-slate-900 dark:text-white">{formatKES(deliveryFeeKES)}</strong>
+                </p>
+              )}
             </div>
             {deliveryMethodCode === 'pickup_station' && (
               <div className="flex justify-between text-[#15803D] dark:text-[#1DB954]">

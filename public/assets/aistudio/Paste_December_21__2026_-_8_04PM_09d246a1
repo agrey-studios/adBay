@@ -1,0 +1,204 @@
+You are a senior full-stack developer for adBay (adbay.co.ke) - Kenyan marketplace, verified sellers, M-Pesa checkout, nationwide delivery. Fix the existing site. DO NOT rebuild the app. DO NOT create duplicate auth, products, cart, checkout, seller, or order systems. Preserve all existing products, sellers, orders, cart, and users.
+
+GLOBAL RULES - APPLY TO EVERY PAGE - HOMEPAGE + ACCOUNT + SELLER + ADMIN
+
+- Margin: 7px around every card. Grid gap: 10px between cards. Section gap: 10px. Grid container side margins: 7px left + 7px right. Apply to homepage grids, category grids, seller stats, admin stats, admin tables, tracking cards, Marketplace Info, You May Also Like, Frequently Bought Together. Do NOT use 16px / 24px / 32px / 48px gaps anywhere.
+- Header: FIRST NAME ONLY everywhere - Customer header: "Meshack", Seller header: "Meshack", Admin header: "Meshack". Do NOT show "Meshack Otieno" full name in header. Full name shows only on Account page / Profile / Admin User Detail. Mobile header: Avatar only, no name. Fix once in header component, applies to all pages.
+- Phone: Use 1 phone number everywhere - header, footer, Account, Cart, Marketplace Info, Seller Dashboard, Admin, Pickup Points. Currently shows "WhatsApp/SMS 0717652250" + "+254 700 123 456" - 2 numbers. Pick the real number from settings and use it everywhere. Do NOT show 2 different numbers.
+- URLs: Remove all dev / preview URLs. Live URLs must be clean: adbay.co.ke, adbay.co.ke/product/[slug], adbay.co.ke/cart, adbay.co.ke/account, adbay.co.ke/account/track, adbay.co.ke/seller/dashboard, adbay.co.ke/admin/dashboard, adbay.co.ke/admin/users, adbay.co.ke/admin/categories, adbay.co.ke/admin/logistics-partners, adbay.co.ke/admin/pickup-points, adbay.co.ke/admin/delivery-rates, adbay.co.ke/admin/shipments, adbay.co.ke/admin/tracking, adbay.co.ke/admin/database - no aistudio / run.app / preview params. Do not let Google index dev URLs.
+- PII: Mask email + phone everywhere in lists + dropdowns: "ou***@yahoo.com", "0717****250". Do NOT show full email in dropdown, admin list, activity log, or seller list.
+- Mobile / Tablet Responsiveness: Breakpoints Mobile 0-767px, Tablet 768-1023px, Desktop 1024px+. Mobile: 2 cards per row, header = Logo + Search icon + Cart only, category nav = hamburger + All Categories, grids Margin 7px / Grid 10px, Add to Cart pill 48px tall, bottom padding 80px so buttons are not hidden by browser bar, no horizontal page scroll - only carousels scroll, with snap, never half-cards. Tablet: 3 cards per row, header = Logo + Search bar + Cart + Avatar, category nav scrollable with arrows, Cart = 2 columns (60% cart / 40% summary), Product page = 2 columns (50% images / 50% info), Account sidebar = icons only at 768px, expands at 1024px. Desktop: 6 cards per row. No text cut off, tap targets min 44px mobile, 48px for Add to Cart / Proceed / Buy Now.
+- No code, no raw keys, no internal IDs in UI or errors. Friendly validation: "Please try again" not "Error 400". No PII in URLs or logs. Follow Kenya Data Protection Act 2019: Consent never pre-ticked, Privacy Policy + Terms linked in footer.
+- Performance: Images lazy-load, WebP, do not load all images at once.
+
+PART 1 - ACCOUNT DROPDOWN - FIX ROLE LEAK + PRIVACY
+
+Current: Dropdown shows Meshack Otieno / oumam meshack@yahoo.com, SWITCH ACTIVE DASHBOARD: Customer Account, Vendor Dashboard, Logistics Dashboard, Courier Dashboard, Pickup Station Desk, Super Admin Console, Saved Items (0), Light Theme toggle, Sign Out.
+
+FIXES:
+- Show: Full name on 1 line, masked email on 1 line: "Meshack Otieno" / "ou***@yahoo.com". Do NOT show full email, do NOT cut email as "oumamesh ack@yahoo.com" on 2 lines.
+- Role-based dashboards: Normal customer sees ONLY: Customer Account + Wishlist + Sign Out. Seller sees: Customer Account + Vendor Dashboard. Logistics sees: + Logistics Dashboard. Courier sees: + Courier Dashboard. Pickup Station sees: + Pickup Station Desk. Super Admin sees: + Super Admin Console. Do NOT show Vendor / Logistics / Courier / Pickup / Super Admin to a normal customer. Showing Super Admin Console to every customer is a security + confusion risk.
+- Widen dropdown to 340px. Show 2 lines per dashboard, not 1 truncated line: "Vendor Dashboard" / "Store products, inventory, orders". Do NOT cut descriptions as "Orders, wishlist, addresse..." / "Store products, inventory, order..." / "Shipments, dispatch, fleet, trac...".
+- Move Light Theme toggle to Account > Settings > Appearance. Remove from dropdown. Dropdown = Profile + Dashboards + Wishlist + Sign Out only.
+- Rename "Saved Items (0)" to "Wishlist (0)" to match header Heart icon. Use 1 name: Wishlist everywhere. Do NOT use Saved Items in dropdown + Wishlist in sidebar + Saved Items in centre menu.
+- Keep Sign Out in red at bottom, separated by a line above it.
+- Dropdown must close on outside tap, scroll, or dashboard tap, on mobile + desktop.
+- Category nav still cut off: "Shoes & Bag" cut, Kitchen hidden. Make category nav horizontal scroll with left / right arrows on desktop + mobile. Do NOT let Kitchen / Home & Living get cut off.
+- Hero Card 3: "Brew Fresh Kenyan AA C..." cut. Show full title on 2 lines: "Brew Fresh Kenyan AA Coffee at Home" + description on 2 lines, not 1 cut line.
+
+PART 2 - SELLER DASHBOARD - Ram & Tons - Awaiting Approval
+
+Current: Ram & Tons, Status: Awaiting Approval, Role: Vendor Owner, badges: Awaiting Approval, Verified, Official, Docs: Awaiting Review, Total Sales 0, Orders 0, sidebar: Overview, Products, Add Product, Categories, Inventory, Orders, Order Fulfillment, Messages, Promotions, Discounts & Coupons.
+
+FIXES:
+- Add Product: Clarify. If Add Product as Draft is allowed while waiting, button = "Add Product (Draft)" + banner = "You can add products as Drafts while waiting. They will publish after approval." If blocked, disable button + show "Add Product - Available after approval". Do NOT show a working Add Product button that fails on save.
+- Badges: Hide "Verified" + "Official" until approved. Show only "Awaiting Approval" + "Docs: Awaiting Review" until approved. After approval, show "Verified" + "Official". Do NOT show Verified + Official before approval - buyers will be misled.
+- Document checklist in banner: "1. Business Registration ✓ Submitted, 2. ID / Passport ✓ Submitted, 3. KRA PIN ✗ Missing, 4. Bank / M-Pesa Details ✗ Missing" + "Manage Official Documents" goes to checklist. Seller must not guess what is missing.
+- Timeline: "Approval usually takes 1-2 working days. Submitted: 21 Dec 2026, 19:48. You will get SMS + Email when approved."
+- Empty states: Stats all 0 - add help: "Your store is almost ready - Add your first product as Draft" + "Complete your documents to get approved faster" + "How selling on adBay works" link. Do NOT just show zeros.
+- "Go to Shop" button: Change to "View My Store" (goes to Ram & Tons public store page) + "Go to adBay Shop" (goes to homepage). Do NOT use "Go to Shop" alone.
+- Add under banner: "Need help? WhatsApp Support / Contact Admin" with the 1 phone number.
+- Sidebar: On mobile, collapse to hamburger + "Seller Dashboard" + icons. On tablet, collapse to icons only. Do NOT push content off-screen on 375px width.
+- Margin / Grid: Stats cards use 7px margin / 10px grid gap.
+
+PART 3 - TRACK DELIVERY - FIX DUPLICATE MENU + SYNC BUGS
+
+Current: Order ADB-779155 - Nairobi Tech Hub - LIVE - Delivered - Tracking TRK-79155-DEMO - Home Delivery - 94% - Delivered to destination. Pills: ADB-779155 Delivered, ADB-613691 Picked by Buyer, ADB-613691 Pending x2. Centre menu duplicates left sidebar.
+
+FIXES:
+- Remove duplicate centre menu. Left sidebar is nav, centre is tracking only. Centre menu shows Overview / My Orders / Order Tracking / Saved Items / My Reviews / Messages / Addresses / Account Settings / Help & Support - REMOVE all. Keep only left sidebar: Overview, My Orders, Track Delivery, Wishlist, Addresses, Notifications, Support.
+- Rename Saved Items to Wishlist everywhere. Use 1 name: Wishlist.
+- Order pills: Make horizontal scroll with arrows + snap, never half-pills. Currently 5th pill cut as "ADB-". Add "Show all orders" dropdown if >5 orders.
+- ADB-613691 appears 3 times with same ID but different statuses: Picked by Buyer + Pending + Pending. If 1 order with 3 products, show: "ADB-613691 - 3 products" + expand to see each product status. If 3 orders, use unique IDs: ADB-613691-A / B / C. Do NOT reuse same order ID for 3 different statuses.
+- Progress: If Delivered, show 100%, not 94%. 94% + Delivered is contradictory. If Picked by Buyer is last step and not picked yet, show 94% + "Delivered / At Station - Waiting for pickup". Do NOT show Delivered + 94% together.
+- Last step: For Home Delivery, last step = "Delivered to You", not "Picked by Buyer". For Pickup Station, last step = "Picked by Buyer". Change last step based on delivery type. Do NOT show pickup step for home delivery.
+- Pickup code: For Pickup Station orders, add box: "Your Pickup Code: XXXX - Show this at station" + "Copy Code" button. For Home Delivery, hide pickup code, show "Delivery to: [Address]".
+- Courier info: Add "Courier: AdExpress • +254 XXX XXX XXX • Call Courier" + mini map or "View on Map" link.
+- Proof: After delivery, show "Proof: Photo / Signature / Code verified at 17:52" + "View Proof" button. Do NOT promise "Pickup Proof" in title if no proof is shown.
+- Order selector: Keep pills only, remove dropdown "ADB-779155 — Nairobi Tech Hub - Home Delivery (Delivered)". Do NOT show both dropdown + pills for same orders.
+
+PART 4 - ADMIN CONSOLE DASHBOARD - FIX STATUS SYNC + NAME BUG
+
+Current: Total Orders 3, Total Products 12, Registered Users 3, Total Sellers 1. Recent Orders: ADB-779155 / Meshack Otieno / KSh 56,595 / Confirmed, ADB-613691 / Meshack Otieno / KSh 28,000 / Confirmed, ADB-424137 / Meshack Agrey / KSh 94,479 / Confirmed. Recent Seller Applications: Ram & Tons / Meshack Agrey / Pending. Activity: partner_approved - Meshack Otieno -> approved - 20 Dec 2026.
+
+FIXES:
+- Seller status sync: Ram & Tons cannot be Pending in Admin + Approved in Activity + Awaiting in Seller at same time. Make 1 source of truth. If Admin approves, Seller Dashboard must flip to "Approved" instantly + send SMS / Email to seller.
+- Name: Meshack Agrey vs Meshack Otieno. If same person, use 1 name everywhere. If 2 people, show: "Store Owner: Meshack Agrey / Approved by: Meshack Otieno (Admin)". Do NOT use 2 similar names for same store without explaining who is who.
+- Users breakdown: "Registered Users 3 - 2 Customers, 1 Seller" + link to Users list.
+- Add 2 cards: "Total Revenue: KSh X" + "Pending Approvals: 1 Seller + X Products". Admin's #1 job is approvals + money.
+- Recent Orders: Show latest 3 by time, not just Confirmed only. Add: "3 orders total - 3 Confirmed, 0 Pending, 0 Shipped" if that's true.
+- "Sync Default Catalog": Add tooltip: "Adds adBay default products if missing. Does not overwrite seller products." + confirm: "Sync catalog? This will add X missing products."
+- Sidebar: Expand MARKETPLACE by default + show Products, Sellers, Orders, Users, Categories. Keep FINANCIAL / LOGISTICS collapsed on desktop.
+- Search: Typing "ADB-779155" must go to order. Typing "Ram & Tons" must go to seller. Placeholder: "Search orders, sellers, products by name / ID".
+- Bell (2): Tap bell must show preview: "1 Seller Application Pending - Ram & Tons" + "1 Order Confirmed - ADB-779155" + "View all". Do NOT just show a number without preview.
+- Top buttons: Change "Go to Shop" to "View Storefront" + "Home" to "Admin Dashboard". Do NOT use "Home" in Admin Console.
+
+PART 5 - USERS & ACCESS CONTROL - FIX DUPLICATE MESHACK
+
+Current: Isaac Kwe / Customer / is***@gmail.com / 0111****955, Meshack Otieno / Super Admin / ou***@yahoo.com / 0717****250, Meshack Otieno / Customer, Courier / Rider / ou***@gmail.com. Total Users 3. Roles & Permissions (14).
+
+FIXES:
+- Duplicate Meshack Otieno: If 1 person with 2 accounts, merge to 1 user: Meshack Otieno with roles: Super Admin + Customer + Courier / Rider, 1 email, 1 phone. If 2 people, add differentiator: "Meshack Otieno (USR-001)" vs "Meshack Otieno (USR-003)" + different avatar. Admin must be able to tell them apart. If admin suspends wrong Meshack, they could lock out Super Admin.
+- Meshack Agrey missing: Previous screens show Meshack Agrey as Ram & Tons owner + order customer ADB-424137. Total Users = 3 - Isaac + 2x Meshack = 3, no Agrey. If Agrey exists, list must show 4 users. If Agrey = Otieno, use 1 last name everywhere. Do NOT use Agrey in Orders / Sellers and Otieno in Users.
+- Protect Super Admin: Hide Suspend / Delete on ANY account with Super Admin role, show tooltip "Cannot suspend Super Admin". Row 3 Customer / Courier shows Suspend / Delete - if Row 3 is same person as Row 2 Super Admin, deleting it could break Super Admin account.
+- Roles & Permissions (14): Clicking must show list of 14 roles + what each role can do: Customer, Seller, Courier, Pickup Station, Logistics, Support, Super Admin, etc. Do NOT show just a number.
+- Last Active: Add time: "21 Dec 2026, 19:48", not date only. Especially for Courier / Rider - admin needs to know if rider was active 5 mins ago or 3 weeks ago.
+- Role filter: Filter by Courier must show Row 3 (Customer, Courier / Rider). Filter must match ANY role in cell, not exact match.
+- Add User: Add: "Add User - Role: Customer / Seller / Courier / Support - Super Admin can only be created by Super Admin" + confirm. Do NOT let Support admin create Super Admin by mistake.
+- Bulk actions: Show list: Bulk Suspend, Activate, Delete, Export, Change Role + confirm: "Suspend 2 users? This will log them out." Do NOT allow bulk-delete with 1 click and no confirm.
+
+PART 6 - CATEGORIES - FIX KITCHEN + COUNT MISMATCH
+
+Current: 6 categories: Phones & Tablets (2), Computers & Accessories (2), Electronics (2), Fashion & Clothing (0), Shoes & Bags (2), Home & Living (0). All Commission 7%. Order 1-6.
+
+FIXES:
+- Kitchen & Dining: Add as 7th Top-Level category: Order 7, Commission 7%, Products 0, Parent Top-Level. OR as subcategory of Home & Living - pick 1 and use it everywhere: Homepage footer, Top nav, Admin Categories, Subcategories. Do NOT have Kitchen & Dining on homepage but missing in Admin.
+- Empty categories: Fashion (0) + Home & Living (0) - show "Hidden - No products" badge + hide from storefront until 1 product is added. OR show "0 products - Add Product" link. Do NOT show empty categories as if they have products - tapping shows empty page.
+- Count mismatch: Categories sum = 2+2+2+0+2+0 = 8, but Dashboard says Total Products 12. Show: "Total 12 - 8 Published in Categories, 4 Draft / Uncategorised" or add "Uncategorised (4)" row. Do NOT show 12 on dashboard and 8 here without explaining.
+- Description: Widen Name column to 380px, show description on 2 lines, not 1 truncated line: "Ultrabooks & Laptops, Monitors, Keyboards & Mic..." is cut.
+- Commission: If 7% flat for all, show "Flat 7% for all categories" at top. If commission varies by seller (Official vs Normal), show seller commission too. Do NOT show 7% here if seller actually pays 10% - causes payout disputes.
+- Delete: Add confirm: "Delete Phones & Tablets? This category has 2 products. Move products to Uncategorised or Delete products?" + "This cannot be undone." Do NOT allow 1-click delete of category with products.
+- Add "Visible / Hidden" toggle per category. Do NOT force admin to Delete to hide.
+- Add count: "Categories (6) / Subcategories (X)" so admin knows total hierarchy.
+
+PART 7 - LOGISTICS PARTNERS & COURIERS - FIX MISSING LOCATION
+
+Current: adBay Express Network / Adbay Internal / CBD, City Centre, Nairobi / Approved, Boward Logistics / Company Driver / VAN / Approved, Meshack Otieno / Company Driver / MOTORBIKE / Approved.
+
+FIXES:
+- Location: Boward + Meshack show "," only - just a comma, no city. Location must be required: "Nairobi / Westlands" or "Mombasa / Nyali". Show "Missing Location - Add" in red if empty. Do NOT allow Approved partner with no location.
+- Meshack as courier: Meshack Otieno = Super Admin + Customer + Courier / Rider + Company Driver = 4 roles for 1 person. Super Admin must NOT also be courier - conflict of interest + security risk. If different person, add User ID: "Meshack Otieno (USR-002) - Courier" vs "Meshack Otieno (USR-001) - Super Admin".
+- Add columns: Phone masked "07XX****XXX" + "Call" + Vehicle plate "KDJ 123X" + "Deliveries: 12 • On-time 92% • Rating 4.8". If Boward + Meshack have 0 deliveries, show "Approved - 0 deliveries - Assign first delivery".
+- Portal: Row 1 shows "Review KYC Portal", Row 2 + 3 show "Review KYC" only. If Portal = partner login, all 3 need Portal link. If Portal = internal, remove from table. Do NOT show Portal for 1 partner and hide for 2.
+- Category: Fix typo "Adbay Internal" to "adBay Internal Fleet". Fix categories: "Internal Fleet" / "Logistics Company" / "Independent Rider". Do NOT mix Network vs Driver in same Category column.
+- Add Rate column: "Rate: KSh 200 - Same-day Nairobi" + link to Delivery Rates.
+- Bulk actions: Show list + confirm: "Suspend 2 partners? Their assigned deliveries will be reassigned."
+
+PART 8 - PICKUP POINTS - FIX INDEPENDENT VS OWNED + PRICE
+
+Current: 6 stations: Photo Malam / STN-M0FB7 / Port Victoria, Busia / 0/250 / KSh 250, Rapture Centre / STN-LX61C / Tassia, Nairobi / 0/250 / KSh 140, adBay Bungoma Town Hub / 0/250 / KSh 170, adBay Bomet Town Hub / 0/250 / KSh 170, adBay Kabarnet Hub / 0/250 / KSh 180, adBay Busia Town Hub / 0/250 / KSh 180. All Approved.
+
+FIXES:
+- Independent vs Owned: Photo Malam + Rapture Centre = "adBay Independent Station", other 4 = "adBay Express Network". Add badge: "Independent Partner - Verified" vs "adBay Owned Hub" + show same label on buyer checkout: "Pickup at Photo Malam - Partner Station - Verified by adBay" vs "Pickup at adBay Bungoma Hub - adBay Owned". Do NOT show Independent and Owned as if same - buyer trust is different.
+- Load 0 / 250 everywhere: Add "Parcels handled: 0" + "Last activity: Never" or "Last activity: 15 Dec 2026". If test stations, mark "Test - Not live" + hide from checkout. If live but empty, show "Live - 0 parcels today". Do NOT show 6 live stations with 0 parcels forever without explaining.
+- Prepaid Price: Change from 2 lines "KSh 250 / KES 0 (Prepaid)" to 1 line: "Shipping: KSh 250 prepaid • Pickup: Free" or "KSh 250 (Prepaid)". Do NOT show KSh 250 + KES 0 as 2 prices.
+- Price variation: Photo Malam KSh 250, Rapture KSh 140, Bungoma KSh 170, Bomet KSh 170, Kabarnet KSh 180, Busia KSh 180 - why? Add: "Rate based on: Distance from Nairobi Hub" + link to Delivery Rates + show "KSh 250 - 420km from hub". Do NOT show 6 different prices with no explanation.
+- Add columns: Phone masked + Hours + Full Address + "View on Map". Buyer needs: "Photo Malam - Port Victoria, Busia - Open Mon-Sat 8am-6pm - Call 07XX****XXX". Do NOT make buyer go to checkout to find station is closed Sunday.
+- Actions cut off: "Edit Suspend Desk" - "Desk" is cut. Change to icons: Edit / Suspend / View Desk, or widen Actions column to 180px. Do NOT cut action labels.
+- Capacity rule: At 200 / 250 (80%), show yellow "Almost Full". At 250 / 250, show red "Full - Hidden from checkout" + auto-hide from checkout. Do NOT let buyer pick full station then get told "Station full" after payment.
+- Add Pickup Station form: Require Station Name, Code (STN-XXX), Town / County, Phone, Hours, Capacity (default 250), Rate, Owner ID, KYC. Do NOT allow station with just name and no location / phone like Logistics Partners did with ",".
+
+PART 9 - DELIVERY RATES & ZONES - FIX UNLABELLED FORM
+
+Current: Form shows 12 fields with no labels: adBay Express Network | Rate Card Name (empty) | Home Delivery | Regular | Origin Any County (*) | Destination Any County (*) | Urban | 250 | 45 | 1 | 45 | 80 | 68 | 14 | 12 | 36. Tabs: Delivery Rates (5), 47-County Zones (47), Methods (5).
+
+FIXES:
+- Add labels above EVERY field: "Carrier" | "Rate Card Name" | "Method" | "Service Level" / "Origin County" | "Destination County" | "Zone Type" | "Base Rate (KSh)" / "Min Weight (kg)" | "Max Weight (kg)" | "Handling Fee (KSh)" | "Volumetric Divisor" / "Delivery Time Min (hrs)" | "Delivery Time Max (hrs)" | "Extra Kg Rate (KSh)" | "Free Delivery Over (KSh)". Do NOT show bare numbers 250 / 45 / 1 / 45 / 80 / 68 / 14 / 12 / 36 with no labels - one wrong guess overcharges every buyer in Kenya.
+- Rate Card Name: Required + placeholder "E.g. Nairobi Same-Day - Home Delivery - Regular" + error "Rate Card Name is required" if empty. Do NOT allow saving unnamed rate card.
+- List: Tab says Delivery Rates (5) - show list of 5 cards below form: Rate Card Name | Carrier | Origin → Destination | Base Rate | Min / Max Weight | Time | Status | Edit / Delete. Admin must see existing cards to edit / delete them. Do NOT show Add form without showing existing cards.
+- Live preview: "Buyer in Bungoma, 2kg, Home Delivery: KSh 250 base + KSh 68 handling + KSh 36 extra kg = KSh 354 - Delivery in 12-36 hrs" + "Test with: County + Weight + Method". Do NOT let admin publish rate without seeing what buyer will pay.
+- Free delivery: Add field "Free Delivery Over (KSh): 5000 - Leave 0 for no free delivery" + show on checkout: "Add KSh X more for FREE delivery". Homepage promises "Free over KSh 5,000" - rule must be in this form.
+- Any → Any: Origin Any County (*) + Destination Any County (*) = applies to ALL 47 counties. Add: "Applies to: All Counties (overrides county rates)" + warning: "This rate will apply to all 47 counties. To set county rate, pick specific county." + Priority: "Priority: 1 = Highest". Do NOT let Any → Any rate silently override 47 county rates.
+- Zone Type: Add Urban / Rural / Remote + "Remote adds KSh X surcharge". Buyer in Kabarnet (Rural) must not pay same as Nairobi CBD (Urban) if rates differ.
+- Sync: Add "Last synced: 21 Dec 2026, 19:56 • Checkout is using Rate Card v5" + "Sync Now" button if out of sync. Do NOT say "synced live" if admin doesn't know if it synced.
+
+PART 10 - SHIPMENTS & DISPATCH - FIX 0 SHIPMENTS VS 3 ORDERS
+
+Current: Active Shipments 0, Awaiting Prep 0, Ready for Dispatch 0, Unassigned 0, In Transit 0, Station Arrivals 0, Awaiting Collection 0, Completed 0, Approved Carriers 1/1, Pending Partner KYC 0, Logistics Ledger Pool KSh 0. Tabs: Network Map, Activity Feed (0), Alert Centre (0), Partners & KYC (0), Pricing & Zones (5), Shipments (0), Exceptions (0), Transactions (0), Archives (0).
+
+FIXES:
+- Sync: 3 Orders must = 3 Shipments. Confirmed order = Awaiting Prep shipment, Delivered order = Completed shipment. ADB-779155 Delivered must show as Completed shipment, not 0. Do NOT show 0 shipments when there are 3 orders.
+- Carriers: Approved Carriers 1/1 contradicts Logistics Partners 3 Approved. Rename: "Approved Carrier Networks: 1 / 1" + "Approved Drivers: 2" - do NOT use "Carriers" for both Networks and Drivers. Or fix sync: Carriers here must = Partners in Logistics Partners page.
+- KYC: Pending Partner KYC 0 contradicts Ram & Tons "Docs: Awaiting Review". Add labels: "Pending Logistics Partner KYC: 0" + "Pending Seller KYC: 1 - Ram & Tons". Do NOT show 0 KYC pending when 1 seller is waiting.
+- Ledger: Explain "Logistics Ledger Pool KSh 0" with tooltip: "Delivery fees collected - Courier payouts pending". If KSh 0 because no shipments paid, show "KSh 0 - No shipments completed yet". Do NOT show KSh 0 pool with no explanation.
+- Table: Add shipments table below stats: Shipment ID | Order ID | Carrier | From → To | Status | SLA | Actions. If 0, show: "Shipments (0) - No shipments yet. Shipments will appear here when an order is Confirmed." Do NOT show only stats with no list.
+- Empty tabs: 7 tabs show (0). If new system, show empty-state help: "No shipments yet - Confirm an order to create a shipment" + "How dispatch works" link. If shipments exist, fix sync - they must not be 0.
+- Title: Change "Central Logistics Control Engine & 24-Table Relational Network" to "Central Logistics Control - Dispatch, Track, and Settle Deliveries". Hide "24-Table" in System / Developer info. Do NOT put database jargon in admin UI.
+- Dispatch: Add "Dispatch Queue (0)" + "Dispatch Order ADB-613691 - Assign Courier" button when shipment exists. Do NOT make admin go to Orders page to dispatch.
+
+PART 11 - TRACKING MAP - FIX 81 vs 6 STATIONS
+
+Current: Map pins clustered Nairobi + Western Kenya. Filters: All Pins (85), Branches/Hubs (6), Stations (79), Live Couriers (0), Shipment Pings (0). Stats: Hubs & Branches 6, Pickup Stations 81, Live GPS Couriers 0/2, Active Shipments 0. Banner: "No live GPS location reported yet".
+
+FIXES:
+- Pickup Stations 81 vs Pickup Points page 6: Show breakdown: "Pickup Stations 81 - 6 Approved Live, 75 Pending / Draft / Inactive" + link to see the 75. Or if 79 stations are real, why does Pickup Points show only 6? Do NOT show 81 on map and 6 in list without explaining gap.
+- Live Couriers 0/2: Name the 2 couriers: "Live Couriers 0 / 2 - Boward Logistics (Offline), Meshack Otieno (Offline) - Last seen: Never" + "Send check-in reminder" button. Do NOT show 0/2 without naming the 2.
+- Active Shipments 0: Same sync bug - Orders must create Shipments that show on map. ADB-779155 Delivered must show as Completed shipment pin, not 0.
+- Pin popup: Click pin = popup: "adBay Bungoma Town Hub - STN-BGM-TOWN - Load 0 / 250 - Open Mon-Sat 8am-6pm - View Station" + "Zoom to cluster" on cluster tap. Do NOT show 30 overlapping pins with no popup.
+- Map zoom: Zoom to Kenya only by default: Centre Nairobi, zoom to fit Kenya. Show "Map: Kenya only - 47 counties" + "Zoom to: Nairobi / Bungoma / Mombasa" quick buttons. Do NOT show Somalia / Uganda / South Sudan / Ethiopia when adBay only delivers in Kenya.
+- Search: "Search station, town, or code - E.g. Bungoma, STN-BGM-TOWN" + on search, map zooms to pin + opens popup. Do NOT make admin pan + zoom manually to find 1 station out of 85.
+- Pin colours: Green = adBay Owned Hub, Blue = Independent Station, Orange = Live Courier, Grey = Inactive / Pending + legend on map: "Green = Hub, Blue = Independent, Orange = Live Courier". Do NOT use 1 colour for 3 types.
+- Map / Satellite toggle: Make 44px tall on mobile. On mobile, map full-width, stats stacked 2x2, not 4 in a row.
+
+PART 12 - DATABASE MANAGEMENT - FIX DEMO IDs + DELETE RISK
+
+Current: users 3, sellers 1, stores 5, products 12, categories 14, brands 8, promotions 3, coupons 2, cmsPages 6. Products show Document ID: demo-prod-anc-headphones, demo-prod-botanical-skincare, demo-prod-gym-bundle, demo-prod-kitchen-blender, demo-prod-leather-... All Active.
+
+FIXES:
+- Demo IDs: "demo-prod-" in every Product ID - if demo / test products, mark "Demo - Not for sale" + hide from storefront + move to Demo collection. Or rename to real IDs: "prod-anc-headphones". Do NOT show demo-prod- IDs as Active products on live store - buyers will think adBay is demo site.
+- Categories 14 vs 6: Show breakdown: "Categories 14 - 6 Top-Level + 8 Subcategories" or "6 Visible + 8 Hidden / Draft". Do NOT show 14 here and 6 on Categories page without explaining.
+- Stores 5 vs Sellers 1: Show: "Stores 5 - 1 Seller Store (Ram & Tons) + 4 adBay Default / Demo Stores" + list them. If 4 stores are demo, hide from storefront. Do NOT show 5 stores when only 1 seller exists without explaining.
+- Delete: Every row shows red Delete. Add confirm: "Delete StudioQuiet Pro Wireless ANC Headphones? This will remove it from storefront. This can be undone in Trash for 30 days." + move to Trash, not hard-delete. Hide Delete for Super Admin only - Support / Logistics admins must NOT see Delete here. Do NOT put red Delete next to every row with no confirm + no trash.
+- Backup: Add "Last Archive Snapshot: 21 Dec 2026, 18:00 • 12 products • 3 users" + "Auto-backup: Daily at 2am". Do NOT show Archive Snapshot button without showing when last archive was taken.
+- Primary Label: Widen column to 380px, show full name on 2 lines, not "StudioQuiet Pro Wireless ANC Over..." cut.
+- Search: Placeholder must match collection: "Search users by name / email" / "Search products by name / ID" / "Search orders by ADB-...". Do NOT show "Search products" when admin is on users.
+- Updated By: Add column "Updated By: Meshack Otieno • 3 Dec 2026, 14:22" + Activity Log link. Do NOT show Updated date without Updated By.
+
+ACCEPTANCE TESTS
+
+- Header shows FIRST NAME ONLY on all pages: "Meshack", not "Meshack Otieno". Mobile shows Avatar only.
+- 1 phone number everywhere. No dev URLs anywhere. Live URLs are adbay.co.ke/... only.
+- Margin 7px / Grid 10px everywhere - homepage, seller, admin, tracking, database. No 24px gaps remain.
+- Account dropdown: Masked email, role-based dashboards only, Wishlist not Saved Items, no Light Theme toggle, closes on outside tap, 340px wide, no ... descriptions.
+- Seller Dashboard: Verified + Official hidden until approved, Add Product (Draft) clarified, document checklist + timeline shown, View My Store + Contact Support shown.
+- Track Delivery: No duplicate centre menu, no duplicate ADB-613691 IDs, Delivered = 100%, Home Delivery last step = Delivered to You, pickup code + courier + proof shown, pills scroll with no half-pills.
+- Admin Dashboard: Seller status sync - Ram & Tons is 1 status everywhere, Meshack Agrey vs Otieno fixed, Revenue + Pending Approvals cards shown, Sync Catalog has tooltip + confirm, bell shows preview.
+- Users: No duplicate Meshack without ID, Meshack Agrey accounted for (4 users or 1 name), Super Admin protected from Suspend / Delete, Roles (14) listed, Last Active shows time, Add User + Bulk actions have confirms.
+- Categories: Kitchen & Dining present as 7th category or subcategory, empty categories hidden, Products 12 = Categories sum + Draft / Uncategorised explained, Delete has confirm, Visible / Hidden toggle present.
+- Logistics Partners: No "," locations, Meshack Super Admin not also Courier without ID, Phone + Plate + Deliveries shown, Category fixed to adBay Internal Fleet, Portal consistent.
+- Pickup Points: Independent vs Owned labelled, Prepaid Price = 1 line, Phone + Hours + Address + Map shown, Actions not cut, Capacity 80% Almost Full / 100% Full + hidden from checkout.
+- Delivery Rates: Every field has label, Rate Card Name required, 5 existing cards listed, live buyer preview shown, Free Over 5000 field present, Any→Any warning + Priority shown, Last Synced shown.
+- Shipments: 3 Orders = 3 Shipments, Carriers 1/1 fixed, KYC labelled Logistics vs Seller, Ledger explained, shipments table + Dispatch button present, no 24-Table jargon.
+- Tracking Map: 81 vs 6 explained, Live Couriers 0/2 named, Active Shipments synced, pin popup + colours + legend present, map zoomed to Kenya only, search zooms to pin.
+- Database: demo-prod- hidden or renamed, Categories 14 vs 6 explained, Stores 5 vs 1 explained, Delete = Trash 30 days + Super Admin only, Last Snapshot + Updated By shown.
+- Mobile / Tablet: No horizontal page scroll, no half-cards, no cut text, tap targets 44px+, bottom padding 80px, grids 2 per row mobile / 3 per row tablet / 6 per row desktop.

@@ -27,6 +27,7 @@ import {
   SuborderStatus,
 } from '../../types/marketplace';
 import { formatDateTime, formatKES, getOrderModeSummary, getVehicleTypeLabel } from '../../utils/format';
+import { formatOrderDestinationSummary } from '../../utils/deliveryPreference';
 import {
   confirmBuyerPickupWithManager,
   saveBuyerProductPickupCodes,
@@ -136,8 +137,7 @@ function isSafeHttpUrl(url?: string): boolean {
 
 function getOrderProgressPercent(status: SuborderStatus, hasCourier: boolean): number {
   if (status === 'Cancelled') return 0;
-  if (status === 'Picked by Buyer') return 100;
-  if (status === 'Delivered') return 94;
+  if (status === 'Picked by Buyer' || status === 'Delivered') return 100;
   const map: Record<string, number> = {
     Pending: 12,
     Confirmed: 26,
@@ -276,7 +276,33 @@ export function OrderStatusTracker({
   const isCompleted = isDelivered || isPickedByBuyer;
   const isTerminal = isCancelled || isReturned || isPickedByBuyer;
 
-  const milestoneIndex = getMilestoneIndex(suborder.status);
+  const isPickupOrder =
+    suborder.deliveryMethod === 'pickup' ||
+    fulfilmentMethod === 'pickup_station' ||
+    Boolean(suborder.pickupPointId || suborder.pickupPointName);
+
+  const activeMilestones = TIMELINE_MILESTONES.map((stage) => {
+    if (stage.key === 'delivered' && !isPickupOrder) {
+      return {
+        ...stage,
+        label: 'At Delivery Area',
+        shortLabel: 'Area',
+        description: 'Parcel arrived in your delivery area.',
+      };
+    }
+    if (stage.key === 'picked' && !isPickupOrder) {
+      return {
+        ...stage,
+        label: 'Delivered to You',
+        shortLabel: 'Delivered',
+        description: 'Parcel delivered directly to your address.',
+      };
+    }
+    return stage;
+  });
+
+  const milestoneIndex =
+    isDelivered && !isPickupOrder ? activeMilestones.length - 1 : getMilestoneIndex(suborder.status);
   const progressPercent = getOrderProgressPercent(suborder.status, Boolean(courierName));
   const lastUpdatedText = formatDateTime(delivery?.updatedAt || suborder.updatedAt || suborder.createdAt);
 
@@ -285,7 +311,7 @@ export function OrderStatusTracker({
     if (key === 'dispatched') return formatDateTime(delivery?.pickupTime || delivery?.dispatchTime);
     if (key === 'transit') return formatDateTime(delivery?.dispatchTime);
     if (key === 'delivered' || key === 'picked') return formatDateTime(delivery?.deliveryTime);
-    if (TIMELINE_MILESTONES[milestoneIndex]?.key === key) {
+    if (activeMilestones[milestoneIndex]?.key === key) {
       return formatDateTime(delivery?.updatedAt || suborder.updatedAt);
     }
     return '';
@@ -559,8 +585,10 @@ export function OrderStatusTracker({
               : isPickedByBuyer
                 ? 'Picked by Buyer — Verified with code & National ID'
                 : isDelivered
-                  ? 'Delivered to destination'
-                  : TIMELINE_MILESTONES[milestoneIndex]?.description || 'Tracking shipment progress'}
+                  ? isPickupOrder
+                    ? 'Arrived at Pickup Station — Ready for collection'
+                    : 'Delivered to You'
+                  : activeMilestones[milestoneIndex]?.description || 'Tracking shipment progress'}
           </span>
           <span className="font-bold tabular-nums text-[#15803D] dark:text-[#1DB954] shrink-0">
             {progressPercent}%
@@ -581,7 +609,7 @@ export function OrderStatusTracker({
         </div>
 
         <div className="grid grid-cols-6 gap-1 sm:gap-2 pt-1">
-          {TIMELINE_MILESTONES.map((stage, idx) => {
+          {activeMilestones.map((stage, idx) => {
             const StageIcon = stage.icon;
             const completed = !isCancelled && milestoneIndex >= idx;
             const isCurrent = !isCancelled && !isReturned && milestoneIndex === idx && !isPickedByBuyer;
@@ -644,10 +672,25 @@ export function OrderStatusTracker({
             <p className="font-semibold text-slate-900 dark:text-white line-clamp-2">
               {viewerRole === 'seller'
                 ? suborder.pickupPointName
-                  ? `Pickup Station: ${suborder.pickupPointName}`
+                  ? `Pickup at: ${suborder.pickupPointName}${suborder.pickupPointId ? ` - ${suborder.pickupPointId}` : ''}`
                   : `${suborder.deliveryCounty} Delivery Zone`
-                : suborder.deliveryAddressText}
+                : formatOrderDestinationSummary({
+                    deliveryMethod: suborder.deliveryMethod,
+                    deliveryMethodCode: suborder.deliveryMethod === 'pickup' ? 'pickup_station' : undefined,
+                    pickupPointName: suborder.pickupPointName || delivery?.pickupPointName,
+                    pickupPointCode: suborder.pickupPointId,
+                    deliveryAddressText: suborder.deliveryAddressText,
+                    deliveryCounty: suborder.deliveryCounty,
+                    deliveryTown: suborder.deliveryTown,
+                  })}
             </p>
+            {viewerRole === 'customer' && isPickupOrder && (
+              <p className="text-[11px] text-[#15803D] dark:text-[#4ADE80] font-semibold">
+                {plainCodesDoc && Object.values(plainCodesDoc.codes || {})[0]?.code
+                  ? `Pickup Code: ${Object.values(plainCodesDoc.codes || {})[0]?.code}`
+                  : 'Your Pickup Code will appear here after payment'}
+              </p>
+            )}
           </div>
         </div>
 
@@ -771,7 +814,7 @@ export function OrderStatusTracker({
                     />
                   )}
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="font-semibold text-slate-900 dark:text-white truncate">{item.name}</p>
+                    <p className="font-semibold text-slate-950 dark:text-white break-words">{item.name}</p>
                     <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">
                       Product #: <span className="font-mono">{item.productId}</span>
                       {item.sku ? <> · SKU: <span className="font-mono">{item.sku}</span></> : ''}
@@ -868,7 +911,7 @@ export function OrderStatusTracker({
                   key={item.productId}
                   className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[6px] px-3 py-2 text-[12.5px]"
                 >
-                  <span className="font-medium text-slate-900 dark:text-white truncate max-w-xs">{item.name}</span>
+                  <span className="font-medium text-slate-950 dark:text-white break-words">{item.name}</span>
                   {alreadyPicked ? (
                     <span className="text-[#15803D] dark:text-[#1DB954] font-bold">Picked by Buyer ✓</span>
                   ) : (
@@ -941,7 +984,7 @@ export function OrderStatusTracker({
                       className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[6px] px-3 py-2 text-[12.5px]"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-slate-900 dark:text-white truncate">{item.name}</p>
+                        <p className="font-semibold text-slate-950 dark:text-white break-words">{item.name}</p>
                         <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">
                           Expected mask: {entry?.codeMasked || 'Not set'}
                         </p>

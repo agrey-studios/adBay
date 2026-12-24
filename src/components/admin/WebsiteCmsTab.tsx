@@ -1,14 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, Globe, Plus, Trash2 } from 'lucide-react';
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { Eye, EyeOff, FileText, Globe, HelpCircle, Plus, Trash2 } from 'lucide-react';
+import { addDoc, collection, deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
-import { CmsPage, SiteContentConfig } from '../../types/marketplace';
+import { CmsPage, FaqItem, SiteContentConfig } from '../../types/marketplace';
 import { slugify } from '../../utils/format';
 import { useConfirmAction } from '../../context/ConfirmActionContext';
 import type { AdminAuditFn } from './UsersManagementTab';
 
+const FAQ_CATEGORIES = [
+  'Orders & Delivery',
+  'Payments',
+  'Returns & Refunds',
+  'Partners & Selling',
+  'Account',
+];
+
 interface WebsiteCmsTabProps {
   cmsPages: CmsPage[];
+  faqs?: FaqItem[];
   siteContent: SiteContentConfig;
   actorUid: string;
   canCreate: boolean;
@@ -20,6 +29,7 @@ interface WebsiteCmsTabProps {
 
 export function WebsiteCmsTab({
   cmsPages,
+  faqs = [],
   siteContent,
   actorUid,
   canCreate,
@@ -37,6 +47,12 @@ export function WebsiteCmsTab({
   const [homepageSubheadline, setHomepageSubheadline] = useState(siteContent.homepageSubheadline);
   const [contactEmail, setContactEmail] = useState(siteContent.contactEmail);
   const [contactPhone, setContactPhone] = useState(siteContent.contactPhone);
+  const [whatsappNumber, setWhatsappNumber] = useState(siteContent.whatsappNumber || '');
+  const [socialFacebook, setSocialFacebook] = useState(siteContent.socialFacebook || '');
+  const [socialInstagram, setSocialInstagram] = useState(siteContent.socialInstagram || '');
+  const [socialTwitter, setSocialTwitter] = useState(siteContent.socialTwitter || '');
+  const [socialTiktok, setSocialTiktok] = useState(siteContent.socialTiktok || '');
+  const [socialYoutube, setSocialYoutube] = useState(siteContent.socialYoutube || '');
 
   // CMS page editor
   const [cmsSearch, setCmsSearch] = useState('');
@@ -47,6 +63,15 @@ export function WebsiteCmsTab({
   const [pageContent, setPageContent] = useState('');
   const [pagePublished, setPagePublished] = useState(true);
 
+  // FAQs manager state
+  const [faqSearch, setFaqSearch] = useState('');
+  const [editingFaqId, setEditingFaqId] = useState<string>('');
+  const [faqQuestion, setFaqQuestion] = useState('');
+  const [faqAnswer, setFaqAnswer] = useState('');
+  const [faqCategory, setFaqCategory] = useState<string>(FAQ_CATEGORIES[0]);
+  const [faqSortOrder, setFaqSortOrder] = useState<string>('1');
+  const [faqActive, setFaqActive] = useState(true);
+
   useEffect(() => {
     setAnnouncementEnabled(siteContent.announcementEnabled);
     setAnnouncementText(siteContent.announcementText);
@@ -55,6 +80,12 @@ export function WebsiteCmsTab({
     setHomepageSubheadline(siteContent.homepageSubheadline);
     setContactEmail(siteContent.contactEmail);
     setContactPhone(siteContent.contactPhone);
+    setWhatsappNumber(siteContent.whatsappNumber || '');
+    setSocialFacebook(siteContent.socialFacebook || '');
+    setSocialInstagram(siteContent.socialInstagram || '');
+    setSocialTwitter(siteContent.socialTwitter || '');
+    setSocialTiktok(siteContent.socialTiktok || '');
+    setSocialYoutube(siteContent.socialYoutube || '');
   }, [siteContent]);
 
   const inputClass =
@@ -67,7 +98,7 @@ export function WebsiteCmsTab({
     if (!canEdit) return;
     const ok = await confirmAction({
       title: 'Save Site Content?',
-      message: 'Update homepage messaging, announcement bar, and support contact info live on the storefront?',
+      message: 'Update homepage messaging, support contact info, WhatsApp, and social handles live on the storefront?',
       confirmLabel: 'Save Site Content',
     });
     if (!ok) return;
@@ -76,12 +107,18 @@ export function WebsiteCmsTab({
         doc(db, 'siteContent', 'global'),
         {
           announcementEnabled,
-          announcementText: announcementText.trim(),
-          announcementLink: announcementLink.trim(),
-          homepageHeadline: homepageHeadline.trim(),
-          homepageSubheadline: homepageSubheadline.trim(),
-          contactEmail: contactEmail.trim(),
-          contactPhone: contactPhone.trim(),
+          announcementText: announcementText.trim().slice(0, 240),
+          announcementLink: announcementLink.trim().slice(0, 200),
+          homepageHeadline: homepageHeadline.trim().slice(0, 160),
+          homepageSubheadline: homepageSubheadline.trim().slice(0, 320),
+          contactEmail: contactEmail.trim().slice(0, 120),
+          contactPhone: contactPhone.trim().slice(0, 40),
+          whatsappNumber: whatsappNumber.trim().slice(0, 40),
+          socialFacebook: socialFacebook.trim().slice(0, 240),
+          socialInstagram: socialInstagram.trim().slice(0, 240),
+          socialTwitter: socialTwitter.trim().slice(0, 240),
+          socialTiktok: socialTiktok.trim().slice(0, 240),
+          socialYoutube: socialYoutube.trim().slice(0, 240),
           seoDefaultTitle: siteContent.seoDefaultTitle,
           seoDefaultDescription: siteContent.seoDefaultDescription,
           seoKeywords: siteContent.seoKeywords || '',
@@ -90,8 +127,8 @@ export function WebsiteCmsTab({
         },
         { merge: true }
       );
-      await logAudit('site_content_updated', 'siteContent', 'global', 'Updated global homepage headline & announcement banner');
-      showToast('Site content & announcement saved');
+      await logAudit('site_content_updated', 'siteContent', 'global', 'Updated global homepage messaging, contact info & social handles');
+      showToast('Site content, contact info & social handles saved');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'siteContent/global');
     }
@@ -139,12 +176,87 @@ export function WebsiteCmsTab({
     }
   };
 
+  const resetFaqForm = () => {
+    setEditingFaqId('');
+    setFaqQuestion('');
+    setFaqAnswer('');
+    setFaqCategory(FAQ_CATEGORIES[0]);
+    setFaqSortOrder(String(faqs.length + 1));
+    setFaqActive(true);
+  };
+
+  const handleSaveFaq = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanQ = faqQuestion.trim().slice(0, 300);
+    const cleanA = faqAnswer.trim().slice(0, 3000);
+    const cleanCat = faqCategory.trim().slice(0, 80) || FAQ_CATEGORIES[0];
+    const orderNum = Math.max(0, Math.min(10000, Math.round(Number(faqSortOrder) || 0)));
+
+    if (cleanQ.length < 4 || cleanA.length < 4) {
+      showToast('Question and answer must each be at least 4 characters', 'error');
+      return;
+    }
+    if (editingFaqId && !canEdit) {
+      showToast('Permission denied', 'error');
+      return;
+    }
+    if (!editingFaqId && !canCreate) {
+      showToast('Permission denied', 'error');
+      return;
+    }
+
+    const ok = await confirmAction({
+      title: editingFaqId ? 'Update FAQ?' : 'Add New FAQ?',
+      message: `${editingFaqId ? 'Update' : 'Publish'} FAQ "${cleanQ}" (${faqActive ? 'Visible' : 'Hidden'})?`,
+      confirmLabel: editingFaqId ? 'Update FAQ' : 'Add FAQ',
+    });
+    if (!ok) return;
+
+    try {
+      if (editingFaqId) {
+        await updateDoc(doc(db, 'faqs', editingFaqId), {
+          question: cleanQ,
+          answer: cleanA,
+          category: cleanCat,
+          sortOrder: orderNum,
+          active: faqActive,
+          updatedAt: serverTimestamp(),
+        });
+        await logAudit('faq_updated', 'faqs', editingFaqId, `Updated FAQ: ${cleanQ}`);
+        showToast('FAQ updated');
+      } else {
+        const ref = await addDoc(collection(db, 'faqs'), {
+          question: cleanQ,
+          answer: cleanA,
+          category: cleanCat,
+          sortOrder: orderNum,
+          active: faqActive,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await logAudit('faq_created', 'faqs', ref.id, `Added FAQ: ${cleanQ}`);
+        showToast('FAQ added to Help Center');
+      }
+      resetFaqForm();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, editingFaqId ? `faqs/${editingFaqId}` : 'faqs');
+    }
+  };
+
+  const filteredFaqs = faqs
+    .filter((item) => {
+      const q = faqSearch.trim().toLowerCase();
+      if (q && !`${item.question} ${item.answer} ${item.category}`.toLowerCase().includes(q)) return false;
+      return true;
+    })
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+
   return (
     <div className="space-y-4 text-[13px]">
       <form onSubmit={handleSaveSiteContent} className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-4 space-y-3 shadow-xs dark:shadow-none">
         <h2 className="text-[16px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <Globe className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
-          <span>Homepage Messaging &amp; Announcement Bar</span>
+          <Globe className="w-4 h-4 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+          <span>Homepage Messaging, Contact &amp; Social Handles</span>
         </h2>
         <label className="flex items-center gap-2 text-slate-700 dark:text-[#B3B3B3]">
           <input type="checkbox" checked={announcementEnabled} onChange={(e) => setAnnouncementEnabled(e.target.checked)} className="accent-[#1DB954]" />
@@ -175,18 +287,228 @@ export function WebsiteCmsTab({
             <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">Contact Phone</label>
             <input type="text" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} className={inputClass} />
           </div>
+          <div>
+            <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">WhatsApp Number</label>
+            <input type="text" value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="+254700123456" className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">Facebook URL</label>
+            <input type="text" value={socialFacebook} onChange={(e) => setSocialFacebook(e.target.value)} placeholder="https://facebook.com/adbaykenya" className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">Instagram URL</label>
+            <input type="text" value={socialInstagram} onChange={(e) => setSocialInstagram(e.target.value)} placeholder="https://instagram.com/adbaykenya" className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">X (Twitter) URL</label>
+            <input type="text" value={socialTwitter} onChange={(e) => setSocialTwitter(e.target.value)} placeholder="https://x.com/adbaykenya" className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">TikTok URL</label>
+            <input type="text" value={socialTiktok} onChange={(e) => setSocialTiktok(e.target.value)} placeholder="https://tiktok.com/@adbaykenya" className={inputClass} />
+          </div>
+          <div>
+            <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">YouTube URL</label>
+            <input type="text" value={socialYoutube} onChange={(e) => setSocialYoutube(e.target.value)} placeholder="https://youtube.com/@adbaykenya" className={inputClass} />
+          </div>
         </div>
         {canEdit && (
-          <button type="submit" className="px-4 py-2 bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold rounded-[6px]">
+          <button type="submit" className="px-4 py-2 bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold rounded-[6px] cursor-pointer">
             Save Site Content
           </button>
         )}
       </form>
 
+      {/* FAQs Manager */}
       <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-4 space-y-4 shadow-xs dark:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
+            <HelpCircle className="w-4 h-4 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+            <span>FAQs Manager ({faqs.length})</span>
+          </h3>
+          <input
+            type="text"
+            value={faqSearch}
+            onChange={(e) => setFaqSearch(e.target.value)}
+            placeholder="Search FAQs..."
+            className="h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] w-48"
+          />
+        </div>
+
+        {(canCreate || (editingFaqId && canEdit)) && (
+          <form onSubmit={handleSaveFaq} className="bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-[#B3B3B3] mb-1">Question *</label>
+                <input
+                  type="text"
+                  required
+                  value={faqQuestion}
+                  onChange={(e) => setFaqQuestion(e.target.value)}
+                  placeholder="e.g. How long does delivery take outside Nairobi?"
+                  className={nestedInputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-[#B3B3B3] mb-1">Category *</label>
+                <select
+                  value={faqCategory}
+                  onChange={(e) => setFaqCategory(e.target.value)}
+                  className={nestedInputClass}
+                >
+                  {FAQ_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-[#B3B3B3] mb-1">Answer *</label>
+              <textarea
+                rows={3}
+                required
+                value={faqAnswer}
+                onChange={(e) => setFaqAnswer(e.target.value)}
+                placeholder="Write a clear, helpful answer..."
+                className="w-full p-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-[#737373] text-[12.5px] focus:outline-none focus:border-[#1DB954]"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-slate-700 dark:text-[#B3B3B3]">
+                  <input type="checkbox" checked={faqActive} onChange={(e) => setFaqActive(e.target.checked)} className="accent-[#1DB954]" />
+                  <span>Active (Visible on /page/faqs)</span>
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">Order:</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    value={faqSortOrder}
+                    onChange={(e) => setFaqSortOrder(e.target.value)}
+                    className="w-16 h-8 px-2 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white text-[12px] tabular-nums"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                {editingFaqId && (
+                  <button
+                    type="button"
+                    onClick={resetFaqForm}
+                    className="px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-white dark:bg-[#181818] text-slate-600 dark:text-[#B3B3B3] rounded-[6px] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold rounded-[6px] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>{editingFaqId ? 'Update FAQ' : 'Add FAQ'}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        <div className="divide-y divide-slate-200 dark:divide-white/10">
+          {filteredFaqs.length === 0 ? (
+            <p className="py-4 text-[12.5px] text-slate-500 dark:text-[#A3A3A3]">
+              No custom FAQs saved yet. Default marketplace FAQs appear on /page/faqs until you add your own above.
+            </p>
+          ) : (
+            filteredFaqs.map((item) => (
+              <div key={item.id} className="py-2.5 flex flex-wrap justify-between items-start gap-2">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#15803D] dark:text-[#1DB954]">
+                      {item.category}
+                    </span>
+                    <span className="text-[11px] text-slate-400 tabular-nums">#{item.sortOrder}</span>
+                    <span className={`text-[11px] font-semibold ${item.active ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'}`}>
+                      {item.active ? 'Visible' : 'Hidden'}
+                    </span>
+                  </div>
+                  <p className="font-semibold text-slate-900 dark:text-white">{item.question}</p>
+                  <p className="text-[12px] text-slate-600 dark:text-[#B3B3B3] line-clamp-2">{item.answer}</p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {canEdit && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await updateDoc(doc(db, 'faqs', item.id), {
+                              active: !item.active,
+                              updatedAt: serverTimestamp(),
+                            });
+                            await logAudit('faq_toggled', 'faqs', item.id, `Set FAQ ${!item.active ? 'visible' : 'hidden'}`);
+                            showToast(`FAQ ${!item.active ? 'published' : 'hidden'}`);
+                          } catch (err) {
+                            handleFirestoreError(err, OperationType.WRITE, `faqs/${item.id}`);
+                          }
+                        }}
+                        className="p-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] text-slate-700 dark:text-[#D4D4D4] rounded-[6px] cursor-pointer"
+                        aria-label={item.active ? 'Hide FAQ' : 'Show FAQ'}
+                      >
+                        {item.active ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFaqId(item.id);
+                          setFaqQuestion(item.question);
+                          setFaqAnswer(item.answer);
+                          setFaqCategory(item.category);
+                          setFaqSortOrder(String(item.sortOrder ?? 0));
+                          setFaqActive(item.active);
+                        }}
+                        className="px-2.5 py-1 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white rounded-[6px] text-[12px] cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </>
+                  )}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await confirmAction({
+                          title: 'Delete FAQ?',
+                          message: `Permanently delete FAQ "${item.question}"?`,
+                          confirmLabel: 'Delete FAQ',
+                          destructive: true,
+                        });
+                        if (!ok) return;
+                        try {
+                          await deleteDoc(doc(db, 'faqs', item.id));
+                          await logAudit('faq_deleted', 'faqs', item.id, `Deleted FAQ: ${item.question}`);
+                          showToast('FAQ deleted', 'info');
+                        } catch (err) {
+                          handleFirestoreError(err, OperationType.DELETE, `faqs/${item.id}`);
+                        }
+                      }}
+                      className="p-1.5 border border-red-300 dark:border-red-500/30 text-red-600 dark:text-red-400 rounded-[6px] cursor-pointer"
+                      aria-label="Delete FAQ"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* CMS Policy & Info Pages */}
+      <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-4 space-y-4 shadow-xs dark:shadow-none">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-[15px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <FileText className="w-4 h-4 text-[#15803D] dark:text-[#1DB954] shrink-0" />
             <span>CMS Policy &amp; Info Pages ({cmsPages.length})</span>
           </h3>
           <div className="flex flex-wrap gap-2">
@@ -245,13 +567,13 @@ export function WebsiteCmsTab({
                       setPageSlug('');
                       setPageContent('');
                     }}
-                    className="px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-white dark:bg-[#181818] text-slate-600 dark:text-[#B3B3B3] rounded-[6px]"
+                    className="px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-white dark:bg-[#181818] text-slate-600 dark:text-[#B3B3B3] rounded-[6px] cursor-pointer"
                   >
                     Cancel
                   </button>
                 )}
-                <button type="submit" className="px-4 py-1.5 bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold rounded-[6px] inline-flex items-center gap-1">
-                  <Plus className="w-3.5 h-3.5" />
+                <button type="submit" className="px-4 py-1.5 bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold rounded-[6px] inline-flex items-center gap-1.5 cursor-pointer">
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
                   <span>{editingSlug ? 'Update CMS Page' : 'Create CMS Page'}</span>
                 </button>
               </div>
@@ -290,7 +612,7 @@ export function WebsiteCmsTab({
                       setPageContent(pg.content);
                       setPagePublished(pg.published);
                     }}
-                    className="px-2.5 py-1 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white rounded-[6px] text-[12px]"
+                    className="px-2.5 py-1 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white rounded-[6px] text-[12px] cursor-pointer"
                   >
                     Edit
                   </button>
@@ -310,7 +632,7 @@ export function WebsiteCmsTab({
                       await logAudit('cms_page_deleted', 'cmsPages', pg.id, `Deleted /page/${pg.slug}`, pg.title, 'deleted');
                       showToast('CMS page deleted', 'info');
                     }}
-                    className="p-1.5 border border-red-300 dark:border-red-500/30 text-red-600 dark:text-red-400 rounded-[6px]"
+                    className="p-1.5 border border-red-300 dark:border-red-500/30 text-red-600 dark:text-red-400 rounded-[6px] cursor-pointer"
                     aria-label="Delete page"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

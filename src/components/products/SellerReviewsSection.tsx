@@ -246,16 +246,15 @@ export function SellerReviewsSection({
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
-            <span className="font-semibold text-slate-900 dark:text-white">{sellerName}</span>
-            {sellerVerified && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-[#15803D] dark:text-[#1DB954] font-medium">
-                  <BadgeCheck className="w-3.5 h-3.5" />
-                  Verified Seller
-                </span>
-              </>
-            )}
+            <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white">
+              <span>{sellerName}</span>
+              {sellerVerified && (
+                <BadgeCheck
+                  className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0"
+                  aria-label="Verified Seller"
+                />
+              )}
+            </span>
             {store?.isOfficial && (
               <>
                 <span aria-hidden="true">·</span>

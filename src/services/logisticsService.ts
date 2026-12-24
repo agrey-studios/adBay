@@ -2138,6 +2138,10 @@ export async function submitPartnerApplication(params: {
   serviceTowns?: string[];
   stationFeeKES?: number;
   storageRacksCount?: number;
+  hasSecurePhysicalStore?: boolean;
+  physicalStoreAddress?: string;
+  operatingHours?: string;
+  storeSecurityNotes?: string;
   documentUrls?: string[];
 }): Promise<{ applicationId: string }> {
   const ref = doc(collection(db, 'partner_applications'));
@@ -2174,6 +2178,18 @@ export async function submitPartnerApplication(params: {
     ...(typeof params.storageRacksCount === 'number'
       ? { storageRacksCount: Math.max(1, Math.min(5000, Math.round(params.storageRacksCount))) }
       : {}),
+    ...(typeof params.hasSecurePhysicalStore === 'boolean'
+      ? { hasSecurePhysicalStore: params.hasSecurePhysicalStore }
+      : {}),
+    ...(params.physicalStoreAddress
+      ? { physicalStoreAddress: cleanStr(params.physicalStoreAddress, 260) }
+      : {}),
+    ...(params.operatingHours
+      ? { operatingHours: cleanStr(params.operatingHours, 120) }
+      : {}),
+    ...(params.storeSecurityNotes
+      ? { storeSecurityNotes: cleanStr(params.storeSecurityNotes, 500) }
+      : {}),
     documentUrls: (params.documentUrls || []).slice(0, 12),
     status: 'pending',
     createdAt: serverTimestamp(),
@@ -2187,7 +2203,9 @@ export async function submitPartnerApplication(params: {
         ? 'Seller'
         : params.category === 'courier'
           ? 'Courier'
-          : 'Logistics Partner';
+          : params.category === 'pickup_store'
+            ? 'Pick Up Store'
+            : 'Logistics Partner';
     await setDoc(doc(collection(db, 'adminNotifications')), {
       actorId: params.applicantUid,
       actorName: cleanStr(params.applicantName || params.businessName, 120) || 'Applicant',
@@ -2300,7 +2318,7 @@ export async function approveAndRegisterPartnerApplication(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-  } else if (app.orgType === 'pickup_station_operator') {
+  } else if (app.category === 'pickup_store' || app.orgType === 'pickup_station_operator') {
     const stationRef = doc(collection(db, 'pickup_stations'));
     entityId = stationRef.id;
     const stationCode = `ST-${app.county.slice(0, 3).toUpperCase()}-${stationRef.id.slice(0, 4).toUpperCase()}`;
@@ -2311,8 +2329,10 @@ export async function approveAndRegisterPartnerApplication(params: {
       name: app.businessName,
       county: app.county,
       town: app.town,
-      address: app.address || `${app.town}, ${app.county}`,
+      address: app.physicalStoreAddress || app.address || `${app.town}, ${app.county}`,
       phone: app.phone,
+      ...(app.operatingHours ? { operatingHours: app.operatingHours.trim().slice(0, 120) } : {}),
+      securityVerified: Boolean(app.hasSecurePhysicalStore),
       feeKES: Math.max(0, Math.round(app.stationFeeKES || 0)),
       handlingFeeKES: 0,
       capacityParcels: Math.max(10, (app.storageRacksCount || 10) * 10),

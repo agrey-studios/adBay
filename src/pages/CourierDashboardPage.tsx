@@ -237,7 +237,7 @@ export function CourierDashboardPage() {
 
   if (!user) {
     return (
-      <div className="max-w-md mx-auto px-4 py-12 text-center">
+      <div className="w-full sm:max-w-md sm:mx-auto px-1.5 sm:px-4 py-8 sm:py-12 text-center">
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 space-y-3">
           <Truck className="w-8 h-8 mx-auto text-[#15803D] dark:text-[#9dfc03]" />
           <h1 className="text-lg font-bold text-slate-900 dark:text-white">Independent Courier Portal</h1>
@@ -292,7 +292,7 @@ export function CourierDashboardPage() {
 
   if (!myCourierProfile && !isAdmin) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-12">
+      <div className="w-full sm:max-w-lg sm:mx-auto px-1.5 sm:px-4 py-8 sm:py-12">
         <SeoHead title="Become a Courier | adBay" description="Apply as a courier partner across Kenya on adBay." />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 text-center space-y-4">
           <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#9dfc03] mx-auto" />
@@ -316,7 +316,7 @@ export function CourierDashboardPage() {
 
   if (!myCourierProfile) {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-8 space-y-4">
+      <div className="w-full sm:max-w-2xl sm:mx-auto px-1.5 sm:px-4 py-4 sm:py-8 space-y-4">
         <SeoHead title="Register Courier (Admin) | adBay" description="Register an independent boda boda, van, or rider courier across Kenya on adBay." />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-5 space-y-4">
           <div>

@@ -30,7 +30,7 @@ export function StoresPage() {
   }, [brands, queryText]);
 
   return (
-    <div className="px-3 sm:px-5 py-4 space-y-4">
+    <div className="w-full px-1.5 sm:px-5 py-2.5 sm:py-4 space-y-3 sm:space-y-4">
       <SeoHead
         title="Official Brands | adBay"
         description="Browse official product brand companies selling genuine electronics, fashion, appliances, and skincare on adBay."

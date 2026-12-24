@@ -32,7 +32,7 @@ export function CategoriesPage() {
   }
 
   return (
-    <div className="px-3 sm:px-5 py-4 space-y-4">
+    <div className="w-full px-[2px] py-[7px] space-y-[7px]">
       <SeoHead
         title="All Categories | adBay"
         description="Browse all retail shopping categories and subcategories on adBay."
@@ -57,7 +57,7 @@ export function CategoriesPage() {
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 items-stretch">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-[7px] items-stretch">
         {topCategories.map((cat, idx) => {
           const children = childCategoriesByParent.get(cat.id) || [];
           const count = countByCat(cat.id);
@@ -65,7 +65,7 @@ export function CategoriesPage() {
           return (
             <div
               key={cat.id}
-              className="h-full bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] overflow-hidden flex flex-col shadow-xs dark:shadow-none"
+              className="m-[2px] h-[calc(100%-4px)] bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] overflow-hidden flex flex-col shadow-xs dark:shadow-none"
             >
               <Link
                 to={`/category/${cat.slug}`}
@@ -74,7 +74,7 @@ export function CategoriesPage() {
                 <div className="flex items-center gap-3 min-w-0">
                   <CategoryIcon
                     category={cat}
-                    className={`w-10 h-10 ${cat.imageUrl ? 'ring-2 ring-white/30' : 'bg-white/15 text-white'}`}
+                    className="w-10 h-10 ring-2 ring-white/30 bg-white/15 text-white"
                     iconClassName="w-5 h-5"
                     rounded="md"
                   />

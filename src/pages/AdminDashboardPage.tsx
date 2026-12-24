@@ -63,6 +63,7 @@ import {
   Category,
   CommissionRecord,
   Coupon,
+  FaqItem,
   Order,
   PaymentRecord,
   Payout,
@@ -353,6 +354,7 @@ export function AdminDashboardPage() {
   const [sellerReviews, setSellerReviews] = useState<SellerReview[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [faqs, setFaqs] = useState<FaqItem[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>([]);
@@ -438,6 +440,7 @@ export function AdminDashboardPage() {
       onSnapshot(collection(db, 'sellerReviews'), (s) => setSellerReviews(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SellerReview, 'id'>) }))), () => {}),
       onSnapshot(query(collection(db, 'promotions'), orderBy('sortOrder', 'asc')), (s) => setPromotions(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Promotion, 'id'>) }))), () => {}),
       onSnapshot(collection(db, 'coupons'), (s) => setCoupons(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Coupon, 'id'>) }))), () => {}),
+      onSnapshot(query(collection(db, 'faqs'), limit(200)), (s) => setFaqs(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }))), () => {}),
       onSnapshot(query(collection(db, 'supportTickets'), orderBy('createdAt', 'desc')), (s) => setTickets(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }))), () => {}),
       onSnapshot(query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc')), (s) => setAuditLogs(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLog, 'id'>) }))), () => {}),
       onSnapshot(query(collection(db, 'adminNotifications'), orderBy('createdAt', 'desc')), (s) => setAdminNotifications(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminNotification, 'id'>) }))), () => {}),
@@ -733,8 +736,8 @@ export function AdminDashboardPage() {
   const wpInput =
     'w-full h-[34px] px-2.5 bg-white dark:bg-[#1E1E1E] border border-[#8C8F94]/45 dark:border-white/15 rounded-[4px] text-[13px] text-[#1D2327] dark:text-white placeholder-[#646970] focus:outline-none focus:border-[#1DB954]';
 
-  const renderSidebarNav = (collapsed: boolean) => (
-    <nav aria-label="Administration menu" className="py-2 space-y-1">
+  const renderSidebarNav = (collapsed: boolean, isMobile = false) => (
+    <nav aria-label="Administration menu" className={isMobile ? 'py-1.5 flex flex-col gap-[4px]' : 'py-2 space-y-1'}>
       {NAV_GROUPS.map((groupName) => {
         const items = visibleNavItems.filter((i) => i.group === groupName);
         if (items.length === 0) return null;
@@ -781,7 +784,7 @@ export function AdminDashboardPage() {
               />
             </button>
             {isGroupOpen && (
-              <div className="px-1.5 space-y-0.5">
+              <div className={isMobile ? 'px-1.5 flex flex-col gap-[4px]' : 'px-1.5 space-y-0.5'}>
                 {items.map((item) => {
                   const Icon = item.icon;
                   const active = tab === item.id;
@@ -790,13 +793,21 @@ export function AdminDashboardPage() {
                       key={item.id}
                       type="button"
                       onClick={() => selectPage(item.id)}
-                      className={`w-full h-[35px] px-2.5 rounded-[7px] flex items-center gap-2.5 text-[12.5px] text-left transition-colors cursor-pointer ${
+                      className={`w-full ${
+                        isMobile
+                          ? 'h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px]'
+                          : 'h-[35px] px-2.5 text-[12.5px]'
+                      } rounded-[7px] flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#171717] dark:bg-[#262626] text-white font-bold border-l-[3px] border-[#9DFC03] shadow-xs'
                           : 'border-l-[3px] border-transparent text-[#171717] dark:text-[#D4D4D4] hover:bg-white dark:hover:bg-[#242424] hover:text-[#171717] dark:hover:text-white font-medium'
                       }`}
                     >
-                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#9DFC03]' : item.iconColor}`} />
+                      <Icon
+                        className={`${isMobile ? 'w-[18px] h-[18px]' : 'w-4 h-4'} shrink-0 ${
+                          active ? 'text-[#9DFC03]' : item.iconColor
+                        }`}
+                      />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -847,7 +858,7 @@ export function AdminDashboardPage() {
             <span className="font-display font-black text-[20px] sm:text-[22px] tracking-tight text-[#171717] dark:text-white leading-none">
               adBay
             </span>
-            <KenyaFlagIcon className="w-4 h-4 shrink-0" />
+            <KenyaFlagIcon className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px] shrink-0 translate-y-[1px]" />
           </button>
 
           <span className="hidden sm:inline-block h-5 w-px bg-[#171717]/20 dark:bg-white/20 mx-0.5 shrink-0" />
@@ -1192,7 +1203,7 @@ export function AdminDashboardPage() {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto dark-scrollbar">{renderSidebarNav(false)}</div>
+              <div className="flex-1 overflow-y-auto dark-scrollbar">{renderSidebarNav(false, true)}</div>
             </aside>
           </div>
         )}
@@ -1219,6 +1230,7 @@ export function AdminDashboardPage() {
                           if (!ok) return;
                           await seedCatalogNow();
                         }}
+                        title="Re-adds default categories, brands, and sample catalog items if missing"
                         className="h-[34px] px-3 bg-white dark:bg-[#1E1E1E] border border-[#C3C4C7] dark:border-white/15 rounded-[4px] text-[12.5px] font-medium hover:bg-[#F6F7F7] dark:hover:bg-[#262626] cursor-pointer"
                       >
                         Sync Default Catalog
@@ -1227,14 +1239,60 @@ export function AdminDashboardPage() {
                   }
                 />
 
-                {/* 4 Compact Summary Indicators */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  {[
-                    { label: 'Total Orders', value: orders.length, target: 'orders' as AdminPageId },
-                    { label: 'Total Products', value: products.length, target: 'products' as AdminPageId },
-                    { label: 'Registered Users', value: users.length, target: 'users' as AdminPageId },
-                    { label: 'Total Sellers', value: sellers.length, target: 'sellers' as AdminPageId },
-                  ].map((stat) => (
+                {/* Summary Indicators */}
+                <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-[10px]">
+                  {(() => {
+                    const totalRevenueKES = orders
+                      .filter((o) => o.status !== 'cancelled')
+                      .reduce((sum, o) => sum + (Number(o.totalKES) || 0), 0);
+                    const pendingSellers = sellers.filter((s) => s.status === 'pending').length;
+                    const customerCount = users.filter((u) => {
+                      const roles = Array.isArray(u.roles) ? u.roles : [u.role];
+                      return roles.includes('customer');
+                    }).length;
+                    const sellerUserCount = users.filter((u) => {
+                      const roles = Array.isArray(u.roles) ? u.roles : [u.role];
+                      return roles.includes('seller');
+                    }).length;
+                    return [
+                      {
+                        label: 'Total Orders',
+                        value: orders.length.toLocaleString(),
+                        sub: `${orders.filter((o) => o.status === 'pending').length} pending`,
+                        target: 'orders' as AdminPageId,
+                      },
+                      {
+                        label: 'Gross Revenue',
+                        value: formatKES(totalRevenueKES),
+                        sub: 'Non-cancelled orders',
+                        target: 'payments' as AdminPageId,
+                      },
+                      {
+                        label: 'Pending Approvals',
+                        value: pendingSellers.toLocaleString(),
+                        sub: 'Sellers awaiting KYC',
+                        target: 'sellers' as AdminPageId,
+                      },
+                      {
+                        label: 'Total Products',
+                        value: products.length.toLocaleString(),
+                        sub: `${categories.filter((c) => !c.parentId).length} top categories`,
+                        target: 'products' as AdminPageId,
+                      },
+                      {
+                        label: 'Registered Users',
+                        value: users.length.toLocaleString(),
+                        sub: `${customerCount} Buyers · ${sellerUserCount} Sellers`,
+                        target: 'users' as AdminPageId,
+                      },
+                      {
+                        label: 'Total Sellers',
+                        value: sellers.length.toLocaleString(),
+                        sub: `${sellers.filter((s) => s.status === 'approved').length} approved`,
+                        target: 'sellers' as AdminPageId,
+                      },
+                    ];
+                  })().map((stat) => (
                     <button
                       key={stat.label}
                       type="button"
@@ -1242,11 +1300,14 @@ export function AdminDashboardPage() {
                         const navTarget = visibleNavItems.find((i) => i.id === stat.target);
                         if (navTarget) selectPage(stat.target);
                       }}
-                      className="text-left bg-white dark:bg-[#181818] border border-[#C3C4C7] dark:border-white/10 hover:border-[#1DB954] rounded-[4px] p-3.5 transition-colors cursor-pointer"
+                      className="text-left bg-white dark:bg-[#181818] border border-[#C3C4C7] dark:border-white/10 hover:border-[#1DB954] rounded-[6px] p-3 transition-colors cursor-pointer"
                     >
-                      <div className="text-[12px] text-[#646970] dark:text-[#A0A5AA]">{stat.label}</div>
-                      <div className="text-[22px] font-bold text-[#1D2327] dark:text-white tabular-nums mt-0.5">
-                        {stat.value.toLocaleString()}
+                      <div className="text-[11.5px] text-[#646970] dark:text-[#A0A5AA]">{stat.label}</div>
+                      <div className="text-[19px] font-bold text-[#1D2327] dark:text-white tabular-nums mt-0.5 truncate">
+                        {stat.value}
+                      </div>
+                      <div className="text-[10.5px] text-[#646970] dark:text-[#8E8E8E] mt-0.5 truncate">
+                        {stat.sub}
                       </div>
                     </button>
                   ))}
@@ -1978,6 +2039,7 @@ export function AdminDashboardPage() {
                 />
                 <WebsiteCmsTab
                   cmsPages={cmsPages}
+                  faqs={faqs}
                   siteContent={siteContent}
                   actorUid={user.uid}
                   canCreate={hasPermission('cms', 'create')}

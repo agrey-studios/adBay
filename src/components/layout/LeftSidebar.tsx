@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../../context/MarketplaceContext';
 import { KenyaFlagIcon } from '../common/KenyaFlagIcon';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import { CategoryIcon } from '../common/CategoryIcon';
 import { formatKES } from '../../utils/format';
 
@@ -54,7 +55,7 @@ export function getSidebarVariantForPath(pathname: string): SidebarVariant {
   }
   if (pathname === '/categories') return 'categories';
   if (pathname === '/brands' || pathname === '/stores') return 'brands';
-  if (pathname.startsWith('/product/')) return 'product';
+  if (pathname.startsWith('/product/')) return 'none';
   if (pathname === '/cart' || pathname === '/checkout') return 'checkout';
   if (pathname === '/account' || pathname === '/track') return 'account';
   return 'info';
@@ -196,14 +197,12 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
                 <span className="inline-flex items-center gap-2 min-w-0">
                   <CategoryIcon
                     category={cat}
-                    className={`w-4 h-4 ${
-                      cat.imageUrl
-                        ? ''
-                        : active
-                          ? 'bg-white/15 text-[#9DFC03]'
-                          : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-[#B3B3B3]'
+                    className={`w-5 h-5 ring-1 ${
+                      active
+                        ? 'ring-[#9DFC03]/50 bg-white/15 text-[#9DFC03]'
+                        : 'ring-slate-200 dark:ring-white/15 bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-[#B3B3B3]'
                     }`}
-                    iconClassName="w-2.5 h-2.5"
+                    iconClassName="w-3 h-3"
                     rounded="full"
                   />
                   <span className="truncate">{cat.name}</span>
@@ -259,12 +258,8 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
               <span className="inline-flex items-center gap-2 min-w-0">
                 <CategoryIcon
                   category={cat}
-                  className={`w-4 h-4 ${
-                    cat.imageUrl
-                      ? ''
-                      : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-[#B3B3B3]'
-                  }`}
-                  iconClassName="w-2.5 h-2.5"
+                  className="w-5 h-5 ring-1 ring-slate-200 dark:ring-white/15 bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-[#B3B3B3]"
+                  iconClassName="w-3 h-3"
                   rounded="full"
                 />
                 <span className="truncate">{cat.name}</span>
@@ -545,6 +540,11 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
             </span>
           </Link>
         )}
+        <PWAInstallButton
+          variant="menu-item"
+          label="Install App"
+          className="rounded-[6px] md:px-2.5 md:py-2 font-semibold"
+        />
         {renderBagTile()}
       </div>
     </div>
@@ -584,7 +584,7 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
             >
               <span className="inline-flex items-center gap-2">
                 <Store className="w-4 h-4 text-emerald-600 dark:text-[#1DB954]" />
-                <span>Become Partner</span>
+                <span>Become a Seller</span>
               </span>
             </button>
           </nav>
@@ -594,7 +594,7 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
       <div className="bg-[#F3F5F2] dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 text-[11.5px] text-slate-600 dark:text-[#B3B3B3] space-y-1">
         <p className="font-bold text-slate-900 dark:text-white">Customer Support</p>
         <p className="truncate">{siteContent.contactEmail}</p>
-        <p>{siteContent.contactPhone}</p>
+        {siteContent.contactPhone && <p>{siteContent.contactPhone}</p>}
       </div>
     </div>
   );
@@ -621,67 +621,137 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
 
   const renderMobileDrawerBody = () => (
     <div className="flex flex-col h-full bg-white dark:bg-[#000000] text-slate-600 dark:text-[#B3B3B3]">
-      <div className="border-b border-slate-200 dark:border-white/10 shrink-0 px-4 h-14 flex items-center justify-between">
+      <div className="border-b border-slate-200 dark:border-white/10 shrink-0 px-3.5 h-12 flex items-center justify-between">
         <Link to="/" onClick={onCloseMobile} className="inline-flex items-center gap-1.5 group">
-          <span className="font-display text-[21px] font-black text-slate-900 dark:text-white tracking-tight leading-none">
+          <span className="font-display text-[20px] font-black text-slate-900 dark:text-white tracking-tight leading-none">
             adBay
           </span>
-          <KenyaFlagIcon className="w-4 h-4" />
+          <KenyaFlagIcon className="w-[18px] h-[18px] shrink-0" />
         </Link>
         <button
           type="button"
           onClick={onCloseMobile}
           aria-label="Close navigation menu"
-          className="min-w-[40px] min-h-[40px] p-1.5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-[#B3B3B3] dark:hover:text-white dark:hover:bg-[#242424] flex items-center justify-center"
+          className="w-8 h-8 rounded-full text-slate-600 hover:bg-slate-100 dark:text-[#B3B3B3] dark:hover:bg-[#242424] flex items-center justify-center cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto dark-scrollbar px-2.5 py-3 space-y-4">
+      <div className="flex-1 overflow-y-auto dark-scrollbar px-2.5 py-3 space-y-3">
         <div>
-          <p className={sectionLabelCls}>Marketplace</p>
-          <nav className="space-y-0.5" aria-label="Primary marketplace navigation">
-            {discoverLinks.map((item) => {
-              const Icon = item.icon;
-              return (
+          <p className={sectionLabelCls}>Profile</p>
+          <nav className="flex flex-col gap-1" aria-label="Profile navigation">
+            {user ? (
+              <>
                 <Link
-                  key={item.to}
-                  to={item.to}
+                  to="/account"
                   onClick={onCloseMobile}
-                  className={linkCls(item.active)}
+                  className={linkCls(location.pathname === '/account' && !location.search)}
                 >
-                  <span className="inline-flex items-center gap-2.5">
-                    <Icon className={`w-4 h-4 shrink-0 ${item.active ? 'text-[#9DFC03]' : item.color}`} />
-                    <span>{item.label}</span>
+                  <span className="inline-flex items-center gap-2">
+                    <UserIcon className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                    <span>My Account</span>
                   </span>
                 </Link>
-              );
-            })}
+                <Link
+                  to="/account?tab=orders"
+                  onClick={onCloseMobile}
+                  className={linkCls(location.search.includes('tab=orders'))}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Package className="w-4 h-4 text-emerald-600 dark:text-[#4ADE80] shrink-0" />
+                    <span>My Orders</span>
+                  </span>
+                </Link>
+                <Link
+                  to="/account?tab=tracking"
+                  onClick={onCloseMobile}
+                  className={linkCls(location.search.includes('tab=tracking'))}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>Order Tracking</span>
+                  </span>
+                </Link>
+                <Link
+                  to="/account?tab=wishlist"
+                  onClick={onCloseMobile}
+                  className={linkCls(location.search.includes('tab=wishlist'))}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Heart className="w-4 h-4 text-rose-500 shrink-0" />
+                    <span>Saved Items</span>
+                  </span>
+                </Link>
+                <Link
+                  to="/account?tab=addresses"
+                  onClick={onCloseMobile}
+                  className={linkCls(location.search.includes('tab=addresses'))}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span>Addresses</span>
+                  </span>
+                </Link>
+              </>
+            ) : (
+              <Link to="/auth" onClick={onCloseMobile} className={linkCls(location.pathname === '/auth')}>
+                <span className="inline-flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-emerald-600 dark:text-[#4ADE80] shrink-0" />
+                  <span>Sign In / Register</span>
+                </span>
+              </Link>
+            )}
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseMobile();
+                  openBecomePartnerModal('seller');
+                }}
+                className={`w-full text-left cursor-pointer ${linkCls(false)}`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Store className="w-4 h-4 text-emerald-600 dark:text-[#4ADE80] shrink-0" />
+                  <span>Become a Seller</span>
+                </span>
+              </button>
+            )}
+            <PWAInstallButton
+              variant="menu-item"
+              label="Install App"
+              onAction={onCloseMobile}
+              className="rounded-[6px] px-2.5! font-semibold"
+            />
           </nav>
         </div>
 
-        <div className="border-t border-slate-200 dark:border-white/10 pt-3 space-y-1.5">
-          <p className={sectionLabelCls}>Information &amp; Policies</p>
-          <div className="grid grid-cols-2 gap-1 px-1">
-            {policyLinks.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                onClick={onCloseMobile}
-                className="px-2 py-1.5 rounded-[6px] text-[12px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-[#B3B3B3] dark:hover:text-white dark:hover:bg-[#181818]"
-              >
-                {item.label}
-              </Link>
-            ))}
-          </div>
-          <div className="px-2.5 pt-1 text-[11.5px] text-slate-500 dark:text-[#B3B3B3] space-y-0.5">
-            <p className="truncate font-medium text-slate-700 dark:text-white">{siteContent.contactEmail}</p>
-            <p>{siteContent.contactPhone} · KES Retail</p>
-          </div>
+        <div className="border-t border-slate-200 dark:border-white/10 pt-3">
+          <p className={sectionLabelCls}>Legal</p>
+          <nav className="flex flex-col gap-1" aria-label="Terms and privacy">
+            <Link
+              to="/page/terms-and-conditions"
+              onClick={onCloseMobile}
+              className={linkCls(location.pathname === '/page/terms-and-conditions')}
+            >
+              <span className="inline-flex items-center gap-2">
+                <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>Terms &amp; Conditions</span>
+              </span>
+            </Link>
+            <Link
+              to="/page/privacy-policy"
+              onClick={onCloseMobile}
+              className={linkCls(location.pathname === '/page/privacy-policy')}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Lock className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>Privacy Policy</span>
+              </span>
+            </Link>
+          </nav>
         </div>
-
-        {renderBagTile()}
       </div>
     </div>
   );

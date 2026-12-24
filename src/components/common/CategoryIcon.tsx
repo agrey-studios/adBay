@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Baby,
   Briefcase,
@@ -16,6 +16,7 @@ import {
   Tv,
   Utensils,
 } from 'lucide-react';
+import { useMarketplace } from '../../context/MarketplaceContext';
 import type { Category } from '../../types/marketplace';
 
 const ICON_MAP = {
@@ -37,7 +38,10 @@ const ICON_MAP = {
 } as const;
 
 interface CategoryIconProps {
-  category: Pick<Category, 'name' | 'imageUrl' | 'iconName'>;
+  category: Pick<Category, 'name' | 'imageUrl' | 'iconName'> & {
+    id?: string;
+    slug?: string;
+  };
   className?: string;
   iconClassName?: string;
   rounded?: 'full' | 'md' | 'sm';
@@ -45,23 +49,40 @@ interface CategoryIconProps {
 
 export function CategoryIcon({
   category,
-  className = 'w-4 h-4',
+  className = 'w-5 h-5',
   iconClassName = 'w-3 h-3',
   rounded = 'full',
 }: CategoryIconProps) {
-  const [imgError, setImgError] = useState(false);
+  const { products } = useMarketplace();
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
   const radiusCls =
     rounded === 'full' ? 'rounded-full' : rounded === 'md' ? 'rounded-[6px]' : 'rounded-[4px]';
 
-  if (category.imageUrl && !imgError) {
+  const resolvedSrc = useMemo(() => {
+    if (category.imageUrl && category.imageUrl.trim()) {
+      return category.imageUrl.trim();
+    }
+    const idKey = category.id?.toLowerCase();
+    const slugKey = category.slug?.toLowerCase();
+    const match = products.find((p) => {
+      if (!p.images?.[0]) return false;
+      const pCat = (p.categoryId || '').toLowerCase();
+      return (idKey && pCat === idKey) || (slugKey && pCat === slugKey);
+    });
+    return match?.images?.[0] || '';
+  }, [category.imageUrl, category.id, category.slug, products]);
+
+  if (resolvedSrc && failedSrc !== resolvedSrc) {
     return (
       <img
-        src={category.imageUrl}
-        alt=""
-        aria-hidden="true"
+        src={resolvedSrc}
+        alt={category.name}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
-        onError={() => setImgError(true)}
-        className={`${className} ${radiusCls} object-cover shrink-0 bg-white/90`}
+        onError={() => setFailedSrc(resolvedSrc)}
+        className={`${className} ${radiusCls} object-cover shrink-0 bg-white`}
       />
     );
   }

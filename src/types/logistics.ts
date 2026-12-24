@@ -718,7 +718,7 @@ export interface OfflineScanQueueItem {
   errorMessage?: string;
 }
 
-export type PartnerApplicationCategory = 'seller' | 'courier' | 'logistics_partner';
+export type PartnerApplicationCategory = 'seller' | 'courier' | 'logistics_partner' | 'pickup_store';
 
 export interface PartnerApplication {
   id: string;
@@ -746,6 +746,10 @@ export interface PartnerApplication {
   serviceTowns?: string[];
   stationFeeKES?: number;
   storageRacksCount?: number;
+  hasSecurePhysicalStore?: boolean;
+  physicalStoreAddress?: string;
+  operatingHours?: string;
+  storeSecurityNotes?: string;
   documentUrls?: string[];
   status: 'pending' | 'approved' | 'rejected';
   adminNotes?: string;

@@ -929,10 +929,27 @@ export interface SiteContentConfig {
   homepageSubheadline: string;
   contactEmail: string;
   contactPhone: string;
+  whatsappNumber?: string;
+  socialFacebook?: string;
+  socialInstagram?: string;
+  socialTwitter?: string;
+  socialTiktok?: string;
+  socialYoutube?: string;
   seoDefaultTitle: string;
   seoDefaultDescription: string;
   seoKeywords?: string;
   updatedBy?: string;
+  updatedAt?: unknown;
+}
+
+export interface FaqItem {
+  id: string;
+  question: string;
+  answer: string;
+  category: string;
+  sortOrder: number;
+  active: boolean;
+  createdAt?: unknown;
   updatedAt?: unknown;
 }
 

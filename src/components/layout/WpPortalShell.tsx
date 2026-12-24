@@ -10,14 +10,13 @@ import {
   LogOut,
   Menu,
   MessageCircle,
-  Moon,
   ShieldCheck,
   ShoppingBag,
-  Sun,
   Truck,
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { maskEmail } from '../../utils/privacy';
 import { uploadMarketplaceFile } from '../../lib/firebase';
 import { useMarketplace } from '../../context/MarketplaceContext';
 import {
@@ -27,7 +26,8 @@ import {
   setStoredDashboardAvatar,
 } from '../../utils/dashboardBranding';
 import { KenyaFlagIcon } from '../common/KenyaFlagIcon';
-import { RoleSwitcher } from '../common/RoleSwitcher';
+import { RoleActionButton } from '../common/RoleActionButton';
+import { ImageEditorModal } from '../common/ImageEditorModal';
 
 export interface WpPortalNavItem {
   id: string;
@@ -76,12 +76,13 @@ export function WpPortalShell({
   sidebarTopSlot,
   children,
 }: WpPortalShellProps) {
-  const { user, userProfile, siteContent, theme, toggleTheme, availableRoleOptions, showToast } = useMarketplace();
+  const { user, userProfile, siteContent, availableRoleOptions, showToast } = useMarketplace();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
   const [localDashboardAvatar, setLocalDashboardAvatar] = useState<string>(() =>
     getStoredDashboardAvatar(user?.uid, dashboardKey, dashboardEntityId)
   );
@@ -99,8 +100,13 @@ export function WpPortalShell({
     user?.photoURL ||
     '';
 
-  const handleDashboardAvatarUpload = async (file: File | null) => {
+  const handleDashboardAvatarUpload = (file: File | null) => {
     if (!file || !user) return;
+    setPendingAvatarFile(file);
+  };
+
+  const commitDashboardAvatarUpload = async (file: File) => {
+    if (!user) return;
     setUploadingAvatar(true);
     try {
       const folder = `dashboard-avatars/${user.uid}/${dashboardKey}${dashboardEntityId ? `-${dashboardEntityId}` : ''}`;
@@ -112,14 +118,14 @@ export function WpPortalShell({
       }
       showToast(`${getDashboardBrandingLabel(dashboardKey)} updated`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to upload dashboard image', 'error');
+      showToast(err instanceof Error ? err.message : 'Unable to upload image', 'error');
     } finally {
       setUploadingAvatar(false);
     }
   };
   const phoneDigits = useMemo(
-    () => (siteContent.contactPhone || '+254700123456').replace(/[^\d]/g, ''),
-    [siteContent.contactPhone]
+    () => (siteContent.contactPhone || siteContent.whatsappNumber || '').replace(/[^\d]/g, ''),
+    [siteContent.contactPhone, siteContent.whatsappNumber]
   );
 
   const announcementMessage =
@@ -138,7 +144,7 @@ export function WpPortalShell({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const renderNavList = (collapsed: boolean, onAfterClick?: () => void) => {
+  const renderNavList = (collapsed: boolean, onAfterClick?: () => void, isMobile = false) => {
     let lastGroup: string | undefined;
     return navItems.map((item) => {
       const Icon = item.icon;
@@ -149,7 +155,7 @@ export function WpPortalShell({
       return (
         <React.Fragment key={item.id}>
           {showGroupHeading && (
-            <div className="mt-3 mb-1 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#666666] first:mt-0 dark:text-[#A3A3A3]">
+            <div className={`${isMobile ? 'mt-2 mb-0.5' : 'mt-3 mb-1'} px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#666666] first:mt-0 dark:text-[#A3A3A3]`}>
               {item.group}
             </div>
           )}
@@ -160,13 +166,17 @@ export function WpPortalShell({
               onAfterClick?.();
             }}
             title={collapsed ? item.label : undefined}
-            className={`group flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-2 text-left text-[12.5px] transition-colors cursor-pointer ${
+            className={`group flex w-full items-center gap-2.5 rounded-[7px] ${
+              isMobile
+                ? 'h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px]'
+                : 'px-2.5 py-2 text-[12.5px]'
+            } text-left transition-colors cursor-pointer ${
               isActive
                 ? 'border-l-[3px] border-[#9DFC03] bg-[#171717] font-bold text-white shadow-xs dark:bg-[#262626] dark:text-white'
                 : 'border-l-[3px] border-transparent font-medium text-[#171717] hover:bg-white hover:shadow-2xs dark:text-white/80 dark:hover:bg-[#242424] dark:hover:text-white'
             }`}
           >
-            <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#9DFC03]' : item.iconColor}`} />
+            <Icon className={`${isMobile ? 'h-[18px] w-[18px]' : 'h-4 w-4'} shrink-0 ${isActive ? 'text-[#9DFC03]' : item.iconColor}`} />
             {!collapsed && (
               <>
                 <span className="flex-1 truncate">{item.label}</span>
@@ -250,7 +260,7 @@ export function WpPortalShell({
             <span className="font-display font-black text-[20px] sm:text-[23px] tracking-tight text-[#171717] dark:text-white leading-none whitespace-nowrap">
               adBay
             </span>
-            <KenyaFlagIcon className="w-4 h-4 shrink-0" />
+            <KenyaFlagIcon className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] shrink-0 translate-y-[1px]" />
           </Link>
 
           <span className="hidden h-5 w-px bg-[#171717]/20 sm:inline-block dark:bg-white/20 shrink-0" />
@@ -312,8 +322,8 @@ export function WpPortalShell({
                 >
                   {roleLabel ? roleLabel.split(' · ')[0] : 'Account'}
                 </span>
-                <span className="max-w-[100px] truncate text-[11.5px] font-bold">
-                  {userDisplayName}
+                <span className="max-w-[100px] truncate text-[11.5px] font-bold" title={userDisplayName}>
+                  {(userDisplayName || 'Account').trim().split(/\s+/)[0]}
                 </span>
               </span>
               <ChevronDown
@@ -346,7 +356,9 @@ export function WpPortalShell({
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[12.5px] font-bold">{userDisplayName}</div>
                       {userEmail && (
-                        <div className="truncate text-[11px] text-white/70">{userEmail}</div>
+                        <div className="truncate text-[11px] text-white/75 whitespace-nowrap">
+                          {maskEmail(userEmail)}
+                        </div>
                       )}
                       {roleLabel && (
                         <div className="mt-1 inline-block rounded bg-[#9DFC03]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#9DFC03]">
@@ -354,6 +366,10 @@ export function WpPortalShell({
                         </div>
                       )}
                     </div>
+                  </div>
+
+                  <div className="px-3 py-1.5 empty:hidden">
+                    <RoleActionButton onNavigate={() => setProfileOpen(false)} />
                   </div>
 
                   {user && (
@@ -377,90 +393,62 @@ export function WpPortalShell({
                     </label>
                   )}
 
-                  <Link
-                    to="/"
-                    onClick={() => setProfileOpen(false)}
-                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[12px] text-[#171717] hover:bg-[#F3F5F2] dark:text-white dark:hover:bg-[#2A2A2A]"
-                  >
-                    <Home className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                    Website Home
-                  </Link>
-
-                  {availableRoleOptions.length <= 1 && (
+                  <div className="flex flex-col gap-[4px] md:gap-0">
                     <Link
-                      to="/account"
+                      to="/"
                       onClick={() => setProfileOpen(false)}
-                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[12px] text-[#171717] hover:bg-[#F3F5F2] dark:text-white dark:hover:bg-[#2A2A2A]"
+                      className="flex w-full items-center gap-2.5 h-[36px] min-h-[36px] px-[12px] py-[8px] text-[13px] md:h-auto md:min-h-0 md:px-3.5 md:py-2 md:text-[12px] text-[#171717] hover:bg-[#F3F5F2] dark:text-white dark:hover:bg-[#2A2A2A]"
                     >
-                      <UserIcon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                      My Account &amp; Orders
+                      <Home className="h-[18px] w-[18px] md:h-4 md:w-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                      View Storefront
                     </Link>
-                  )}
 
-                  <Link
-                    to="/page/contact-us"
-                    onClick={() => setProfileOpen(false)}
-                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[12px] text-[#171717] hover:bg-[#F3F5F2] dark:text-white dark:hover:bg-[#2A2A2A]"
-                  >
-                    <Headphones className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                    Help &amp; Support
-                  </Link>
+                    {availableRoleOptions.length <= 1 && (
+                      <Link
+                        to="/account"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex w-full items-center gap-2.5 h-[36px] min-h-[36px] px-[12px] py-[8px] text-[13px] md:h-auto md:min-h-0 md:px-3.5 md:py-2 md:text-[12px] text-[#171717] hover:bg-[#F3F5F2] dark:text-white dark:hover:bg-[#2A2A2A]"
+                      >
+                        <UserIcon className="h-[18px] w-[18px] md:h-4 md:w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        My Account &amp; Orders
+                      </Link>
+                    )}
 
-                  <div className="mt-1 border-t border-[#EEF0EC] pt-1 dark:border-white/10">
+                    <Link
+                      to="/page/contact-us"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex w-full items-center gap-2.5 h-[36px] min-h-[36px] px-[12px] py-[8px] text-[13px] md:h-auto md:min-h-0 md:px-3.5 md:py-2 md:text-[12px] text-[#171717] hover:bg-[#F3F5F2] dark:text-white dark:hover:bg-[#2A2A2A]"
+                    >
+                      <Headphones className="h-[18px] w-[18px] md:h-4 md:w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      Help &amp; Support
+                    </Link>
+
+                    <div className="mt-1 border-t border-[#EEF0EC] pt-1 dark:border-white/10">
+                      <div className="flex w-full items-center justify-between gap-2 h-[36px] min-h-[36px] px-[12px] py-[8px] text-[13px] md:h-auto md:min-h-0 md:px-3.5 md:py-2 md:text-[12px] text-[#171717] dark:text-white">
+                        <span className="flex items-center gap-2.5">
+                          <ShieldCheck className="h-[18px] w-[18px] md:h-4 md:w-4 text-emerald-600 dark:text-[#9DFC03] shrink-0" />
+                          <span>Confirm Actions</span>
+                        </span>
+                        <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#9DFC03] text-[#171717]">
+                          Always ON
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="my-1 border-t border-[#EEF0EC] dark:border-white/10" />
+
                     <button
                       type="button"
-                      role="switch"
-                      aria-checked={theme === 'dark'}
-                      onClick={toggleTheme}
-                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-[12px] text-[#171717] hover:bg-[#F3F5F2] dark:text-white dark:hover:bg-[#2A2A2A] cursor-pointer"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        onLogout();
+                      }}
+                      className="flex w-full items-center gap-2.5 h-[36px] min-h-[36px] px-[12px] py-[8px] text-[13px] md:h-auto md:min-h-0 md:px-3.5 md:py-2 md:text-[12px] text-left font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10 cursor-pointer"
                     >
-                      <span className="flex items-center gap-2.5">
-                        {theme === 'dark' ? (
-                          <Moon className="h-4 w-4 text-[#9DFC03]" />
-                        ) : (
-                          <Sun className="h-4 w-4 text-amber-500" />
-                        )}
-                        <span>{theme === 'dark' ? 'Dark Theme' : 'Light Theme'}</span>
-                      </span>
-                      <span
-                        className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
-                          theme === 'dark' ? 'bg-[#9DFC03] justify-end' : 'bg-slate-300 justify-start'
-                        }`}
-                      >
-                        <span
-                          className={`w-4 h-4 rounded-full shadow-xs ${
-                            theme === 'dark' ? 'bg-[#171717]' : 'bg-white'
-                          }`}
-                        />
-                      </span>
+                      <LogOut className="h-[18px] w-[18px] md:h-4 md:w-4 shrink-0" />
+                      Sign Out
                     </button>
-
-                    <div className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-[12px] text-[#171717] dark:text-white">
-                      <span className="flex items-center gap-2.5">
-                        <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-[#9DFC03]" />
-                        <span>Confirm Actions</span>
-                      </span>
-                      <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#9DFC03] text-[#171717]">
-                        Always ON
-                      </span>
-                    </div>
                   </div>
-
-                  <RoleSwitcher onSwitched={() => setProfileOpen(false)} />
-
-                  <div className="my-1 border-t border-[#EEF0EC] dark:border-white/10" />
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      onLogout();
-                    }}
-                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[12px] font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10 cursor-pointer"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    Sign Out
-                  </button>
                 </div>
               </>
             )}
@@ -544,8 +532,8 @@ export function WpPortalShell({
                   {sidebarTopSlot}
                 </div>
               )}
-              <nav className="flex-1 space-y-0.5 overflow-y-auto p-2 dark-scrollbar">
-                {renderNavList(false, () => setMobileMenuOpen(false))}
+              <nav className="flex-1 flex flex-col gap-[4px] overflow-y-auto p-2 dark-scrollbar">
+                {renderNavList(false, () => setMobileMenuOpen(false), true)}
               </nav>
               <div className="border-t border-[#D4D9D1] bg-white p-2.5 space-y-1.5 dark:border-white/10 dark:bg-[#141414]">
                 <Link
@@ -608,6 +596,18 @@ export function WpPortalShell({
           </footer>
         </div>
       </div>
+
+      <ImageEditorModal
+        file={pendingAvatarFile}
+        title="Crop Photo / Logo"
+        defaultAspect="1:1"
+        maxOutputDimension={800}
+        onCancel={() => setPendingAvatarFile(null)}
+        onConfirm={(editedFile) => {
+          setPendingAvatarFile(null);
+          void commitDashboardAvatarUpload(editedFile);
+        }}
+      />
     </div>
   );
 }

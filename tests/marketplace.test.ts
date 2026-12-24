@@ -988,17 +988,18 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     const nairobiCbdStations = filterPickupStationsByTown(
       DEFAULT_PICKUP_STATIONS,
       'Nairobi',
-      'CBD / City Centre'
+      'CBD'
     );
     expect(nairobiCbdStations.length).toBeGreaterThanOrEqual(2);
     expect(nairobiCbdStations.every((s) => s.county === 'Nairobi')).toBe(true);
 
-    const customMergedTowns = getTownsForCounty('Kiambu', [
+    // Single source of truth: unknown town is NOT merged into DELIVERY_LOCATIONS
+    const strictTowns = getTownsForCounty('Kiambu', [
       ...DEFAULT_PICKUP_STATIONS,
       { county: 'Kiambu', town: 'Kinoo', active: true },
     ]);
-    expect(customMergedTowns).toContain('Thika');
-    expect(customMergedTowns).toContain('Kinoo');
+    expect(strictTowns).toContain('Thika');
+    expect(strictTowns).not.toContain('Kinoo');
 
     const townsWithHubs = getTownsWithStations(DEFAULT_PICKUP_STATIONS, 'Mombasa');
     expect(townsWithHubs).toContain('Mombasa CBD');
@@ -1043,7 +1044,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(productDetailSrc).toContain('<StarRating');
     expect(productDetailSrc).toContain('getStockStatusLabel(product.stock)');
     expect(productCardSrc).toContain('<StarRating');
-    expect(productCardSrc).toContain('getStockStatusLabel(product.stock)');
+    expect(productCardSrc).toContain('getStockStatusLabel(displayStock)');
   });
 
   it('26. Logistics partners support custom shipping info & express/standard/station prices end-to-end', () => {
@@ -1215,7 +1216,9 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(appSrc).toContain('/logistics/:companyId');
     expect(appSrc).toContain('/shipments/:shipmentId');
     const rbacSrc = readSrc('src/lib/rbac.ts');
-    expect(headerSrc).toContain('<RoleSwitcher');
+    expect(headerSrc).toContain('<RoleActionButton');
+    const roleBtnSrc = readSrc('src/components/common/RoleActionButton.tsx');
+    expect(roleBtnSrc).toContain('<RoleSwitcher');
     expect(rbacSrc).toContain('Logistics Dashboard');
     expect(centralControlSrc).toContain('Override Dispatch');
 
@@ -1429,8 +1432,9 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(headerSrc).toContain('hasSellerPortalAccess');
     expect(headerSrc).toContain('hasLogisticsPortalAccess');
 
-    // Checkout dynamic quote + route-zone harmonisation
-    expect(checkoutSrc).toContain('getTownsForCountyWithRoutes');
+    // Checkout dynamic quote + route-zone harmonisation via single DeliverToSelector
+    const deliverToSrc = readSrc('src/components/delivery/DeliverToSelector.tsx');
+    expect(deliverToSrc).toContain('KENYA_COUNTY_TOWNS');
     expect(checkoutSrc).toContain('deliveryRates');
     expect(checkoutSrc).toContain('deliveryZones');
     expect(checkoutSrc).toContain('deliveryTown');
@@ -2081,7 +2085,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(sidebarSrc).toContain("return 'catalog';");
     expect(sidebarSrc).toContain("return 'categories';");
     expect(sidebarSrc).toContain("return 'brands';");
-    expect(sidebarSrc).toContain("return 'product';");
+    expect(sidebarSrc).toContain("if (pathname.startsWith('/product/')) return 'none';");
     expect(sidebarSrc).toContain("return 'checkout';");
     expect(sidebarSrc).toContain("return 'account';");
     expect(sidebarSrc).toContain("return 'info';");
@@ -2292,7 +2296,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     const logisticsSvcSrc = readSrc('src/services/logisticsService.ts');
     const adminPickupsSrc = readSrc('src/components/admin/WpFinanceAndLogisticsPages.tsx');
 
-    expect(checkoutSrc).toContain('KES 0 at pickup');
+    expect(checkoutSrc).toContain('No collection fee at pickup stations');
     expect(checkoutSrc).toContain('Station Collection Fee');
     expect(checkoutSrc).toContain('KES 0 (Prepaid)');
     expect(partnerSrc).toContain('stationFeeKES:');
@@ -2420,7 +2424,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     const ctrlPanelSrc = readSrc('src/components/admin/CentralLogisticsControlPanel.tsx');
 
     expect(checkoutSrc).toContain('Selected Preset Pickup Address');
-    expect(checkoutSrc).toContain('Change Preset Station');
+    expect(checkoutSrc).toContain('Switch Option ↑');
     expect(customerSrc).toContain('PresetPickupAddressPicker');
     expect(customerSrc).toContain('Preset Pickup Station');
 
@@ -2448,12 +2452,19 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     const formatSrc = readSrc('src/utils/format.ts');
     const customerSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
 
-    // 1. Checkout exposes all 3 modes with live fee previews & contextual fields
+    // 1. Checkout uses a SINGLE DeliverToSelector with matching Delivery Rates (useDynamicPricing: false), PII masking, and shipment breakdown
+    const deliveryPrefSrc = readSrc('src/utils/deliveryPreference.ts');
     expect(checkoutSrc).toContain("'home_delivery' | 'office_delivery' | 'pickup_station'");
-    expect(checkoutSrc).toContain('value="home_delivery"');
-    expect(checkoutSrc).toContain('value="office_delivery"');
-    expect(checkoutSrc).toContain('value="pickup_station"');
-    expect(checkoutSrc).toContain('officeDeliveryFeePreview');
+    expect(checkoutSrc).toContain('<DeliverToSelector');
+    expect(checkoutSrc).not.toContain('value="home_delivery"');
+    expect(checkoutSrc).not.toContain('value="office_delivery"');
+    expect(checkoutSrc).not.toContain('value="pickup_station"');
+    expect(deliveryPrefSrc).toContain('useDynamicPricing: false');
+    expect(checkoutSrc).toContain('maskEmail(');
+    expect(checkoutSrc).toContain('maskPhone(');
+    expect(checkoutSrc).toContain('bg-[#15803D] text-white');
+    expect(checkoutSrc).toContain('bg-slate-100 dark:bg-[#242424] text-slate-500');
+    expect(checkoutSrc).toContain('shipments -');
     expect(checkoutSrc).toContain('Office Hours / Reception Instructions (Optional)');
     expect(checkoutSrc).toContain('Office Delivery Address');
     expect(checkoutSrc).toContain('Home Delivery Address');
@@ -2574,7 +2585,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
 
     const homeSrc = readSrc('src/pages/HomePage.tsx');
     expect(homeSrc).toContain('accentColor="#1F2937"');
-    expect(homeSrc).toContain('Become Partner');
+    expect(homeSrc).toContain('Become a Seller');
 
     // 2. Multistep Become Partner modal replaces separate Become courier/partner links
     const modalSrc = readSrc('src/components/common/BecomePartnerModal.tsx');
@@ -2584,18 +2595,18 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(modalSrc).toContain('submitPartnerApplication');
 
     const headerSrc = readSrc('src/components/layout/Header.tsx');
-    expect(headerSrc).toContain('Become Partner');
+    expect(headerSrc).toContain('Become a Seller');
     expect(headerSrc).not.toContain('Become a Courier');
     expect(headerSrc).not.toContain('Partner Registration');
     expect(headerSrc).not.toContain('Sell on adBay');
 
     const sidebarSrc = readSrc('src/components/layout/LeftSidebar.tsx');
-    expect(sidebarSrc).toContain('Become Partner');
+    expect(sidebarSrc).toContain('Become a Seller');
     expect(sidebarSrc).not.toContain('Sell on adBay');
     expect(sidebarSrc).not.toContain('Logistics Partner');
 
     const customerSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
-    expect(customerSrc).toContain('Become Partner');
+    expect(customerSrc).toContain('Become a Seller');
     expect(customerSrc).not.toContain('Become a Courier');
     expect(customerSrc).not.toContain('Partner Registration');
     expect(customerSrc).not.toContain('Sell on adBay');
@@ -2635,5 +2646,222 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(requireAuthBlock).not.toContain('email_verified');
     const requirePermBlock = serverSrc.split('const requirePermission =')[1].split("router.get('/health'")[0];
     expect(requirePermBlock).toContain('email_verified');
+  });
+
+  it('51. Contact Us, FAQs manager, Pick Up Store security check, horizontal profile menu, and mobile fullwidth layout', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    // 1. Contact Us: WhatsApp Us, Email Us, Contact Form, Open live ticket, Our Social Handles directly below
+    const cmsViewSrc = readSrc('src/pages/CmsPageView.tsx');
+    expect(cmsViewSrc).toContain('WhatsApp Us');
+    expect(cmsViewSrc).toContain('Email Us');
+    expect(cmsViewSrc).toContain('Contact Form');
+    expect(cmsViewSrc).toContain('Open live ticket');
+    expect(cmsViewSrc).toContain('Our Social Handles');
+    expect(cmsViewSrc.indexOf('Our Social Handles')).toBeGreaterThan(
+      cmsViewSrc.indexOf('Open live ticket')
+    );
+
+    // 2. FAQs accordion + admin FAQ manager + Firestore rules
+    expect(cmsViewSrc).toContain('FaqsView');
+    expect(cmsViewSrc).toContain('aria-expanded');
+    const cmsAdminSrc = readSrc('src/components/admin/WebsiteCmsTab.tsx');
+    expect(cmsAdminSrc).toContain('FAQs Manager');
+    expect(cmsAdminSrc).toContain('Add FAQ');
+    const rulesSrc = readSrc('firestore.rules');
+    expect(rulesSrc).toContain('match /faqs/{faqId}');
+    expect(rulesSrc).toContain('isValidFaq');
+
+    // 3. Pick Up Store partner registration with mandatory secure physical store
+    const modalSrc = readSrc('src/components/common/BecomePartnerModal.tsx');
+    expect(modalSrc).toContain("id: 'pickup_store'");
+    expect(modalSrc).toContain('Pick Up Store');
+    expect(modalSrc).toContain('hasSecurePhysicalStore');
+    expect(modalSrc).toContain('secure, lockable, staffed physical store');
+    expect(rulesSrc).toContain("'pickup_store'");
+    expect(rulesSrc).toContain('data.hasSecurePhysicalStore == true');
+
+    // 4. Profile page menu is horizontally scrollable on mobile
+    const customerSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
+    expect(customerSrc).toContain('overflow-x-auto no-scrollbar');
+    expect(customerSrc).toContain('flex-nowrap');
+    expect(customerSrc).toContain('max-w-[720px]');
+
+    // 5. Fullwidth mobile layout guards
+    const appSrc = readSrc('src/App.tsx');
+    expect(appSrc).toContain('overflow-x-clip');
+    expect(cmsViewSrc).toContain('px-0 sm:px-6');
+    expect(customerSrc).toContain('p-[7px]');
+  });
+
+  it('52. Homepage, Header, ProductCard, Carousel, Footer & Canonical URL polish', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    // 1. Header: first-name-only account, mini-cart popover, red notification badge, scrollable category nav
+    const headerSrc = readSrc('src/components/layout/Header.tsx');
+    expect(headerSrc).toContain('const firstName = useMemo');
+    expect(headerSrc).toContain('Mini-Cart');
+    expect(headerSrc).toContain('bg-red-600 text-white');
+    expect(headerSrc).toContain('Scroll categories left');
+    expect(headerSrc).toContain('Scroll categories right');
+    expect(headerSrc).toContain('Same-day Nairobi • 1-3 days nationwide');
+    expect(headerSrc).not.toContain('announcementMessage');
+    expect(headerSrc).toContain('relative hidden lg:block');
+    expect(headerSrc).toContain('w-[340px]');
+    expect(headerSrc).toContain('maskEmail(user.email || undefined)');
+    expect(headerSrc).toContain('Wishlist ({wishlistCount})');
+    expect(headerSrc).not.toContain('Saved Items ({wishlistCount})');
+    expect(headerSrc.indexOf('Mobile Menu Button')).toBeGreaterThan(
+      headerSrc.indexOf('Mobile User Avatar ONLY')
+    );
+
+    // 2. ProductCard: compact pill outline green Add to Cart, NO Sold by text, NO delivery line, 7px card margin, exact 2-line title, stars, Refurbished top-left
+    const cardSrc = readSrc('src/components/products/ProductCard.tsx');
+    const cssSrc = readSrc('src/index.css');
+    expect(cardSrc).toContain('rounded-full');
+    expect(cardSrc).toContain('h-[28px] lg:h-[32px]');
+    expect(cardSrc).toContain('border border-[#15803D]');
+    expect(cardSrc).toContain('hover:bg-[#E6F4EA]');
+    expect(cardSrc).toContain('product-title-2lines');
+    expect(cssSrc).toContain('-webkit-line-clamp: 2');
+    expect(cssSrc).toContain('min-height: 2.6em');
+    expect(cssSrc).toContain('max-height: 2.6em');
+    expect(cardSrc).not.toContain('Sold by');
+    expect(cardSrc).not.toContain('Same-day Nairobi');
+    expect(cardSrc).not.toContain('Delivery: Tomorrow');
+    expect(cardSrc).not.toContain('Free over');
+    expect(cardSrc).toContain('m-[2px]');
+    expect(cardSrc).toContain('Refurbished');
+    expect(cardSrc).toContain('<StarRating');
+    expect(cardSrc).toContain('setJustAdded(true)');
+
+    // 2b. ListingPage (desktop with sidebar): 4 columns
+    const listingSrc = readSrc('src/pages/ListingPage.tsx');
+    expect(listingSrc).toContain('lg:grid-cols-4');
+
+    // 2c. Admin & Tracking audit polish
+    const logisticsCtrlSrc = readSrc('src/components/admin/CentralLogisticsControlPanel.tsx');
+    expect(logisticsCtrlSrc).not.toContain('24-Table Relational Network');
+    const trackerSrc = readSrc('src/components/orders/OrderStatusTracker.tsx');
+    expect(trackerSrc).toContain("if (status === 'Picked by Buyer' || status === 'Delivered') return 100;");
+    expect(trackerSrc).toContain('Delivered to You');
+
+    // 3. ProductShelf: exact 2 mobile / 3 tablet / 6 desktop full-card snap scroll with 7px gap
+    const shelfSrc = readSrc('src/components/products/ProductShelf.tsx');
+    expect(shelfSrc).toContain('gap-[3px]');
+    expect(shelfSrc).toContain('w-[calc((100%-3px)/2)] sm:w-[calc((100%-6px)/3)] lg:w-[calc((100%-15px)/6)]');
+    expect(shelfSrc).toContain('snap-start snap-always');
+    expect(shelfSrc).toContain('el.firstElementChild');
+
+    // 4. HomePage & Global 2px/5px/7px layout + 12px/15px typography
+    expect(cssSrc).toContain('font-size: 12px;');
+    expect(cssSrc).toContain('font-size: 15px;');
+    const homeSrc = readSrc('src/pages/HomePage.tsx');
+    expect(homeSrc).toContain('px-[7px]');
+    expect(homeSrc).toContain('space-y-[7px]');
+    expect(homeSrc).toContain('gap-[7px]');
+    expect(homeSrc).toContain('Official Brands');
+    expect(homeSrc).toContain('See all');
+    expect(homeSrc).toContain('from-black/80 via-black/35 to-transparent');
+    expect(homeSrc).toContain('getHeroOfferLabel');
+    expect(homeSrc).toContain('Verified Sellers');
+    expect(homeSrc).toContain('M-Pesa Protected');
+    expect(homeSrc).toContain('Easy Returns');
+    expect(homeSrc).toContain('Nationwide Delivery');
+    expect(homeSrc).not.toContain('Shop by Category');
+    expect(homeSrc).not.toContain('subcategories</span>');
+    expect(homeSrc).toContain('BEST_SELLERS_BATCH_SIZE = 6');
+    expect(homeSrc).toContain('grid-cols-2 sm:grid-cols-3 lg:grid-cols-6');
+    expect(homeSrc).toContain('accentColor="#1F2937"');
+    expect(homeSrc).toContain('Become a Seller');
+
+    // 5. Footer: hidden on mobile, simplified to brand + Terms & Privacy pages
+    const footerSrc = readSrc('src/components/layout/Footer.tsx');
+    expect(footerSrc).toContain('hidden lg:block');
+    expect(footerSrc).toContain('/page/terms-and-conditions');
+    expect(footerSrc).toContain('/page/privacy-policy');
+
+    // 6. Account Overview page upgrades
+    const accountSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
+    expect(accountSrc).toContain('Currency: KES');
+    expect(accountSrc).toContain('Verify your email to protect your account');
+    expect(accountSrc).toContain('notifications.length >= 5');
+    expect(accountSrc).toContain('Default Payment');
+    expect(accountSrc).toContain('Welcome,');
+    expect(accountSrc).toContain('Add M-Pesa Number →');
+    expect(accountSrc).toContain('Shop Deals');
+
+    // 7. Cart page upgrades
+    const cartSrc = readSrc('src/pages/CartPage.tsx');
+    expect(cartSrc).toContain('Save for Later');
+    expect(cartSrc).toContain('Move to Wishlist');
+    expect(cartSrc).toContain('You may also like');
+    expect(cartSrc).toContain('Try ADBAY10 - 10% off');
+    expect(cartSrc).toContain('Buyer Protection');
+    expect(cartSrc).toContain('<DeliverToSelector');
+    expect(cartSrc).toContain('Please select where to deliver this to');
+    expect(cartSrc).toContain('handleUndoRemove');
+
+    // 8. Product Detail page upgrades
+    const productSrc = readSrc('src/pages/ProductDetailPage.tsx');
+    expect(productSrc).toContain('Open fullscreen product gallery');
+    expect(productSrc).toContain('Message Seller');
+    expect(productSrc).toContain('>Qty<');
+    expect(productSrc).toContain('7-Day Returns • 1 Year Warranty');
+    expect(productSrc).toContain('<DeliverToSelector');
+    expect(productSrc).toContain('Frequently Bought Together');
+    expect(productSrc).toContain('Recently Viewed');
+    expect(productSrc).toContain("combinedSpecs['SKU']");
+
+    // 9. Clean canonical URLs (https://adbay.co.ke, no www. mismatch or dev URLs)
+    const seoSrc = readSrc('src/components/common/SeoHead.tsx');
+    const htmlSrc = readSrc('index.html');
+    expect(seoSrc).toContain("const CANONICAL_ORIGIN = 'https://adbay.co.ke';");
+    expect(htmlSrc).toContain('"url": "https://adbay.co.ke"');
+    expect(htmlSrc).not.toContain('www.adbay.co.ke');
+  });
+
+  it('53. Deliver this to selector works on Cart, Checkout, Product page, blocks full stations, and formats order destinations', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const selectorSrc = readSrc('src/components/delivery/DeliverToSelector.tsx');
+    const prefSrc = readSrc('src/utils/deliveryPreference.ts');
+    const cartSrc = readSrc('src/pages/CartPage.tsx');
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    const productSrc = readSrc('src/pages/ProductDetailPage.tsx');
+    const trackerSrc = readSrc('src/components/orders/OrderStatusTracker.tsx');
+
+    // Mounted on all 3 required pages (and NOT on ProductCard)
+    expect(cartSrc).toContain('<DeliverToSelector');
+    expect(checkoutSrc).toContain('<DeliverToSelector');
+    expect(productSrc).toContain('<DeliverToSelector');
+    expect(readSrc('src/components/products/ProductCard.tsx')).not.toContain('DeliverToSelector');
+
+    // Exact simplified 1-tap UI labels & behaviors
+    expect(selectorSrc).toContain('Deliver this to:');
+    expect(selectorSrc).toContain('Delivering to:');
+    expect(selectorSrc).toContain('Choose delivery address');
+    expect(selectorSrc).toContain('Pick Up Station');
+    expect(selectorSrc).toContain('Use This');
+    expect(selectorSrc).toContain('Add New Address');
+    expect(selectorSrc).toContain('Add more details (optional)');
+    expect(selectorSrc).toContain('Save & Use This Address');
+    expect(selectorSrc).toContain('bg-[#E6F4EA]');
+    expect(selectorSrc).toContain('border-[#15803D]');
+    expect(selectorSrc).toContain('min-h-[44px]');
+    expect(selectorSrc).toContain('Full - Choose another station');
+    expect(selectorSrc).toContain('Ready in 12-36 hrs');
+    expect(selectorSrc).toContain('Your Pickup Code will be sent after payment');
+    expect(selectorSrc).toContain("We don't deliver to this town yet");
+    expect(selectorSrc).toContain('Set as Default');
+    expect(selectorSrc).toContain('Default');
+
+    // Preference persistence & guard
+    expect(prefSrc).toContain('adbay_delivery_pref_v1');
+    expect(prefSrc).toContain('isStationFull');
+    expect(prefSrc).toContain('formatOrderDestinationSummary');
+    expect(cartSrc).toContain('disabled={!deliverySelection?.isValid}');
+    expect(productSrc).toContain('!deliverToSelection?.isValid');
+    expect(checkoutSrc).toContain('formatOrderDestinationSummary');
+    expect(trackerSrc).toContain('formatOrderDestinationSummary');
   });
 });

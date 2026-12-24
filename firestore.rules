@@ -389,6 +389,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'announcementEnabled', 'announcementText', 'announcementLink',
           'homepageHeadline', 'homepageSubheadline', 'contactEmail', 'contactPhone',
+          'whatsappNumber', 'socialFacebook', 'socialInstagram', 'socialTwitter', 'socialTiktok', 'socialYoutube',
           'seoDefaultTitle', 'seoDefaultDescription', 'seoKeywords', 'updatedBy', 'updatedAt'
         ])
         && data.announcementEnabled is bool
@@ -398,10 +399,28 @@ service cloud.firestore {
         && (!('homepageSubheadline' in data) || (data.homepageSubheadline is string && data.homepageSubheadline.size() <= 320))
         && data.contactEmail is string && data.contactEmail.size() >= 3 && data.contactEmail.size() <= 120
         && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40))
+        && (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 40))
+        && (!('socialFacebook' in data) || (data.socialFacebook is string && data.socialFacebook.size() <= 240))
+        && (!('socialInstagram' in data) || (data.socialInstagram is string && data.socialInstagram.size() <= 240))
+        && (!('socialTwitter' in data) || (data.socialTwitter is string && data.socialTwitter.size() <= 240))
+        && (!('socialTiktok' in data) || (data.socialTiktok is string && data.socialTiktok.size() <= 240))
+        && (!('socialYoutube' in data) || (data.socialYoutube is string && data.socialYoutube.size() <= 240))
         && data.seoDefaultTitle is string && data.seoDefaultTitle.size() >= 2 && data.seoDefaultTitle.size() <= 160
         && (!('seoDefaultDescription' in data) || (data.seoDefaultDescription is string && data.seoDefaultDescription.size() <= 320))
         && (!('seoKeywords' in data) || (data.seoKeywords is string && data.seoKeywords.size() <= 400))
         && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFaq(data) {
+      return data.keys().hasAll(['question', 'answer', 'category', 'sortOrder', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['question', 'answer', 'category', 'sortOrder', 'active', 'createdAt', 'updatedAt'])
+        && data.question is string && data.question.size() >= 4 && data.question.size() <= 300
+        && data.answer is string && data.answer.size() >= 4 && data.answer.size() <= 3000
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.active is bool
+        && (!('createdAt' in data) || data.createdAt is timestamp)
         && data.updatedAt is timestamp;
     }
 
@@ -1024,14 +1043,15 @@ service cloud.firestore {
           'registrationNumber', 'taxPin', 'licenseNumber', 'vehicleType', 'vehiclePlate',
           'nationalIdLast4', 'payoutMethod', 'payoutAccountMasked',
           'capacityParcelsPerDay', 'serviceCounties', 'serviceTowns',
-          'stationFeeKES', 'storageRacksCount', 'documentUrls',
-          'status', 'adminNotes', 'reviewedByUid', 'registeredEntityId',
+          'stationFeeKES', 'storageRacksCount',
+          'hasSecurePhysicalStore', 'physicalStoreAddress', 'operatingHours', 'storeSecurityNotes',
+          'documentUrls', 'status', 'adminNotes', 'reviewedByUid', 'registeredEntityId',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.applicantUid)
         && data.applicantEmail is string && data.applicantEmail.size() >= 3 && data.applicantEmail.size() <= 200
         && data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 120
-        && data.category in ['seller', 'courier', 'logistics_partner']
+        && data.category in ['seller', 'courier', 'logistics_partner', 'pickup_store']
         && data.orgType in [
           'seller_individual', 'seller_company', 'seller_brand',
           'independent_courier', 'courier_company', 'logistics_company', 'pickup_station_operator'
@@ -1055,6 +1075,17 @@ service cloud.firestore {
         && (!('serviceTowns' in data) || (data.serviceTowns is list && data.serviceTowns.size() <= 60))
         && (!('stationFeeKES' in data) || (data.stationFeeKES is number && data.stationFeeKES >= 0 && data.stationFeeKES <= 50000))
         && (!('storageRacksCount' in data) || (data.storageRacksCount is number && data.storageRacksCount >= 1 && data.storageRacksCount <= 5000))
+        && (!('hasSecurePhysicalStore' in data) || data.hasSecurePhysicalStore is bool)
+        && (!('physicalStoreAddress' in data) || (data.physicalStoreAddress is string && data.physicalStoreAddress.size() <= 260))
+        && (!('operatingHours' in data) || (data.operatingHours is string && data.operatingHours.size() <= 120))
+        && (!('storeSecurityNotes' in data) || (data.storeSecurityNotes is string && data.storeSecurityNotes.size() <= 500))
+        && (
+          !(data.category == 'pickup_store' || data.orgType == 'pickup_station_operator')
+          || (
+            ('hasSecurePhysicalStore' in data && data.hasSecurePhysicalStore == true)
+            && ('physicalStoreAddress' in data && data.physicalStoreAddress is string && data.physicalStoreAddress.size() >= 5)
+          )
+        )
         && data.documentUrls is list && data.documentUrls.size() <= 12
         && data.status in ['pending', 'approved', 'rejected']
         && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 500))
@@ -1062,6 +1093,29 @@ service cloud.firestore {
         && (!('registeredEntityId' in data) || (data.registeredEntityId is string && data.registeredEntityId.size() <= 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidFlashSale(d) {
+      return d.keys().hasAll([
+        'productId', 'slotTime', 'originalPrice', 'flashPrice',
+        'totalStock', 'soldCount', 'category', 'startsAt', 'endsAt'
+      ])
+        && d.keys().hasOnly([
+          'productId', 'slotTime', 'originalPrice', 'flashPrice',
+          'totalStock', 'soldCount', 'category', 'categoryId',
+          'title', 'slug', 'imageUrl', 'sellerId', 'sellerName',
+          'startsAt', 'endsAt', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(d.productId)
+        && d.slotTime in ['06:00', '12:00', '18:00', '20:00', '22:00', '00:00']
+        && d.originalPrice is number && d.originalPrice > 0
+        && d.flashPrice is number && d.flashPrice > 0 && d.flashPrice <= d.originalPrice
+        && d.totalStock is number && d.totalStock >= 1
+        && d.soldCount is number && d.soldCount >= 0 && d.soldCount <= d.totalStock
+        && d.category is string && d.category.size() <= 80
+        && d.startsAt is timestamp
+        && d.endsAt is timestamp
+        && d.endsAt > d.startsAt;
     }
 
     function isValidPortalMembership(data) {
@@ -1176,6 +1230,20 @@ service cloud.firestore {
         && isValidSiteContent(incoming())
         && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    match /faqs/{faqId} {
+      allow get: if isValidId(faqId) && (existing().active == true || hasPerm('cms:view'));
+      allow list: if resource.data.active == true || hasPerm('cms:view');
+      allow create: if isValidId(faqId)
+        && hasPerm('cms:create')
+        && isValidFaq(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(faqId)
+        && hasPerm('cms:edit')
+        && isValidFaq(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(faqId) && hasPerm('cms:delete');
     }
 
     // -------------------------------------------------------------------------
@@ -2249,7 +2317,7 @@ service cloud.firestore {
       allow get: if isValidId(ticketId) && isSignedIn() && (existing().userId == request.auth.uid || hasPerm('support:view'));
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || hasPerm('support:view'));
       allow create: if isValidId(ticketId)
-        && isActiveUser()
+        && isSignedInActiveUser()
         && isValidSupportTicket(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'open'
@@ -2999,6 +3067,35 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(appId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Flash Sales (Public read; Admin manage; Active buyers atomic soldCount++)
+    // -------------------------------------------------------------------------
+    match /flash_sales/{flashSaleId} {
+      allow get, list: if true;
+      allow create: if isValidId(flashSaleId)
+        && isAdmin()
+        && isValidFlashSale(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(flashSaleId) && (
+        (
+          isAdmin()
+          && isValidFlashSale(incoming())
+          && incoming().updatedAt == request.time
+        )
+        || (
+          isSignedInActiveUser()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['soldCount', 'updatedAt'])
+          && incoming().soldCount is number
+          && incoming().soldCount > existing().soldCount
+          && incoming().soldCount <= existing().totalStock
+          && (incoming().soldCount - existing().soldCount) <= 10
+          && incoming().updatedAt == request.time
+        )
+      );
+      allow delete: if isValidId(flashSaleId) && isAdmin();
     }
   }
 }

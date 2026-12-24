@@ -72,11 +72,11 @@ export function RoleSwitcher({ currentRoleId, onSwitched, compact = false }: Rol
                 }`}
               />
               <span className="flex-1 min-w-0">
-                <span className="block text-[11.5px] leading-tight truncate">{opt.label}</span>
+                <span className="block text-[12px] font-semibold leading-tight">{opt.label}</span>
                 {!compact && (
                   <span
-                    className={`block text-[10px] leading-tight truncate ${
-                      isCurrent ? 'text-white/70' : 'text-[#666666] dark:text-[#A3A3A3]'
+                    className={`block text-[10.5px] leading-snug line-clamp-2 mt-0.5 ${
+                      isCurrent ? 'text-white/75' : 'text-[#666666] dark:text-[#A3A3A3]'
                     }`}
                   >
                     {opt.description}

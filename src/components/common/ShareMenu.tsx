@@ -8,6 +8,8 @@ export interface ShareMenuProps {
   label?: string;
   align?: 'left' | 'right';
   className?: string;
+  buttonClassName?: string;
+  iconClassName?: string;
   onCopySuccess?: (copiedUrl: string) => void;
   onCopyError?: () => void;
 }
@@ -18,6 +20,8 @@ export function ShareMenu({
   label = 'Share',
   align = 'left',
   className = '',
+  buttonClassName = '',
+  iconClassName = '',
   onCopySuccess,
   onCopyError,
 }: ShareMenuProps) {
@@ -101,15 +105,15 @@ export function ShareMenu({
         type="button"
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={label}
+        aria-label={label || 'Share'}
         onClick={() => setOpen((prev) => !prev)}
-        className={`inline-flex items-center gap-1.5 font-medium transition-colors ${
+        className={`inline-flex items-center justify-center gap-[8px] text-[12px] lg:text-[14px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
           open
-            ? 'text-[#15803D] dark:text-[#1DB954]'
-            : 'text-slate-600 dark:text-[#B3B3B3] hover:text-slate-900 dark:hover:text-white'
-        }`}
+            ? 'text-[#15803D] dark:text-[#4ADE80]'
+            : 'text-slate-950 dark:text-white hover:text-[#15803D] dark:hover:text-[#4ADE80]'
+        } ${buttonClassName}`}
       >
-        <Share2 className="w-4 h-4" />
+        <Share2 className={iconClassName || 'w-4 h-4 lg:w-[18px] lg:h-[18px]'} />
         {label ? <span>{label}</span> : null}
       </button>
 

@@ -61,9 +61,9 @@ const PARTNER_TYPE_CARDS: Array<{
   },
   {
     type: 'pickup_station_operator',
-    title: 'Pickup Station Operator',
+    title: 'Pick Up Store',
     subtitle:
-      'Independent shopfronts or collection points receiving parcels, managing storage bins, and verifying pickup OTPs.',
+      'Secure, lockable, staffed physical stores receiving parcels, managing storage bins, and verifying pickup OTPs.',
     dashboardLink: '/station',
     defaultCapabilities: ['pickup_station'],
     icon: MapPin,
@@ -307,7 +307,7 @@ export function PartnerRegisterPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+    <div className="w-full sm:max-w-5xl sm:mx-auto px-0 sm:px-6 py-2.5 sm:py-6 space-y-3 sm:space-y-5">
       <SeoHead
         title="Register Delivery & Logistics Partner | adBay"
         description="Apply for one of 4 independent partner accounts on adBay's central Kenya logistics network."
@@ -686,7 +686,7 @@ export function PartnerRegisterPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
               <p className="text-[11.5px] font-medium text-[#15803D] dark:text-[#1DB954]">
-                Buyer collection fee at station: KES 0 (Price + shipping prepaid online)
+                Buyer collection fee at station: KES 0 (Price + shipping prepaid online). Must operate a secure, lockable, staffed physical store.
               </p>
               <div>
                 <label className="block text-[11.5px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">

@@ -84,6 +84,13 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+import {
+  MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
+  isEditableImageFile,
+  optimizeImageUnder1MB,
+} from './imageOptimizer';
+
 const ALLOWED_UPLOAD_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -91,7 +98,6 @@ const ALLOWED_UPLOAD_TYPES = new Set([
   'image/gif',
   'application/pdf',
 ]);
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 async function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -110,15 +116,24 @@ async function fileToBase64(file: File): Promise<string> {
 
 export async function uploadMarketplaceFile(folderPath: string, file: File): Promise<string> {
   if (!ALLOWED_UPLOAD_TYPES.has(file.type)) {
-    throw new Error('Only JPEG, PNG, WebP, GIF images or PDF documents are supported.');
+    throw new Error('Use JPEG, PNG, WebP, GIF, or PDF.');
   }
-  if (file.size > MAX_UPLOAD_BYTES) {
-    throw new Error('File exceeds maximum allowed size of 5 MB.');
+
+  let preparedFile = file;
+  if (isEditableImageFile(file)) {
+    // Allow large source photos in the picker and compress them cleanly under 1 MB
+    preparedFile = await optimizeImageUnder1MB(file, { maxDimension: 1600, maxBytes: MAX_IMAGE_BYTES });
+    if (preparedFile.size > MAX_IMAGE_BYTES) {
+      throw new Error('Image must be 1 MB or less.');
+    }
+  } else if (file.size > MAX_PDF_BYTES) {
+    throw new Error('PDF must be 5 MB or less.');
   }
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+
+  const safeName = preparedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
   const storageRef = ref(storage, `${folderPath}/${Date.now()}_${safeName}`);
   try {
-    await uploadBytes(storageRef, file, { contentType: file.type });
+    await uploadBytes(storageRef, preparedFile, { contentType: preparedFile.type });
     return await getDownloadURL(storageRef);
   } catch (storageError) {
     // Fallback to live Express backend media storage if Firebase Storage bucket rules/CORS reject
@@ -126,7 +141,7 @@ export async function uploadMarketplaceFile(folderPath: string, file: File): Pro
       throw storageError;
     }
     const token = await auth.currentUser.getIdToken();
-    const dataBase64 = await fileToBase64(file);
+    const dataBase64 = await fileToBase64(preparedFile);
     const folder = folderPath.split('/')[0] || 'files';
     const res = await fetch('/api/media/upload', {
       method: 'POST',
@@ -136,14 +151,14 @@ export async function uploadMarketplaceFile(folderPath: string, file: File): Pro
       },
       body: JSON.stringify({
         fileName: safeName,
-        mimeType: file.type,
+        mimeType: preparedFile.type,
         dataBase64,
         folder,
       }),
     });
     const json = (await res.json()) as { ok?: boolean; url?: string; message?: string };
     if (!res.ok || !json.ok || !json.url) {
-      throw new Error(json.message || 'Could not upload file to storage.');
+      throw new Error(json.message || 'Upload failed.');
     }
     return json.url;
   }

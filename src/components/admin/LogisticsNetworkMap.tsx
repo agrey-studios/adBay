@@ -109,6 +109,10 @@ export function LogisticsNetworkMap({
 }: LogisticsNetworkMapProps) {
   const [filter, setFilter] = useState<LayerFilter>('all');
   const [selectedMarker, setSelectedMarker] = useState<MapMarkerItem | null>(null);
+  const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number; zoom: number }>({
+    ...KENYA_CENTER,
+    zoom: 6,
+  });
 
   const mapsApiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
 
@@ -278,6 +282,9 @@ export function LogisticsNetworkMap({
           <span className="text-[18px] font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
             {pickupStations.length}
           </span>
+          <span className="text-[10px] text-slate-500 dark:text-[#8E8E8E]">
+            {pickupStations.filter((s) => s.active).length} active on map
+          </span>
         </div>
         <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
           <span className="text-slate-500 dark:text-[#B3B3B3] flex items-center gap-1.5">
@@ -286,6 +293,11 @@ export function LogisticsNetworkMap({
           <span className="text-[18px] font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
             {couriersWithLiveGps.length} / {couriers.length}
           </span>
+          {couriers.length > couriersWithLiveGps.length && (
+            <span className="text-[10px] text-amber-700 dark:text-amber-300 truncate">
+              Offline: {couriers.filter((c) => !hasValidCoords(c.lastGpsLat, c.lastGpsLng)).map((c) => c.fullName.split(' ')[0]).slice(0, 3).join(', ')}
+            </span>
+          )}
         </div>
         <div className="h-full flex flex-col justify-between p-2.5 rounded-[6px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10">
           <span className="text-slate-500 dark:text-[#B3B3B3] flex items-center gap-1.5">
@@ -294,6 +306,33 @@ export function LogisticsNetworkMap({
           <span className="text-[18px] font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
             {activeInTransitCount}
           </span>
+        </div>
+      </div>
+
+      {/* Legend & Quick City Zoom */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-3 text-slate-600 dark:text-[#B3B3B3]">
+          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#0F172A] ring-1 ring-[#9dfc03]" /> Hub / Branch</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#15803D]" /> Pickup Station</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" /> Live Shipment GPS</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#64748B]" /> Last Known Courier</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {[
+            { label: 'Kenya', lat: KENYA_CENTER.lat, lng: KENYA_CENTER.lng, zoom: 6 },
+            { label: 'Nairobi', lat: -1.2921, lng: 36.8219, zoom: 11 },
+            { label: 'Bungoma', lat: 0.5635, lng: 34.5606, zoom: 12 },
+            { label: 'Mombasa', lat: -4.0435, lng: 39.6682, zoom: 11 },
+          ].map((city) => (
+            <button
+              key={city.label}
+              type="button"
+              onClick={() => setMapCenter({ lat: city.lat, lng: city.lng, zoom: city.zoom })}
+              className="min-h-[32px] px-2.5 rounded-full border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#242424] text-slate-700 dark:text-white font-semibold hover:border-[#15803D] cursor-pointer"
+            >
+              {city.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -312,8 +351,15 @@ export function LogisticsNetworkMap({
             <GoogleMap
               mapId="DEMO_MAP_ID"
               internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-              defaultCenter={KENYA_CENTER}
-              defaultZoom={6}
+              center={{ lat: mapCenter.lat, lng: mapCenter.lng }}
+              zoom={mapCenter.zoom}
+              onCameraChanged={(ev) => {
+                setMapCenter({
+                  lat: ev.detail.center.lat,
+                  lng: ev.detail.center.lng,
+                  zoom: ev.detail.zoom,
+                });
+              }}
               gestureHandling="greedy"
               style={{ width: '100%', height: '100%' }}
             >

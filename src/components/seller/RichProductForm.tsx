@@ -30,6 +30,7 @@ import {
   WEIGHT_UNIT_OPTIONS,
 } from '../../data/categoryTemplates';
 import { uploadMarketplaceFile } from '../../lib/firebase';
+import { ImageEditorModal } from '../common/ImageEditorModal';
 import { DELIVERY_COUNTIES, slugify } from '../../utils/format';
 
 export const HANDLING_TAG_OPTIONS: Array<{ value: HandlingTag; label: string }> = [
@@ -138,6 +139,7 @@ export function RichProductForm({
   const [shippingInfo, setShippingInfo] = useState('Same-day Nairobi dispatch · 1–3 days countrywide');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const [cropQueue, setCropQueue] = useState<File[]>([]);
 
   const selectedCategory = useMemo(
     () => categories.find((c) => c.id === categoryId),
@@ -257,27 +259,32 @@ export function RichProductForm({
     }
   };
 
-  const handleUploadFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const remainingSlots = Math.max(0, 8 - images.length);
-    if (remainingSlots === 0) {
-      onNotify('Maximum of 8 product images reached.', 'error');
-      return;
-    }
+  const uploadSingleProductImage = async (file: File) => {
     setUploadingImages(true);
     try {
-      const uploadedUrls: string[] = [];
-      for (const file of Array.from(files).slice(0, remainingSlots)) {
-        const url = await uploadMarketplaceFile(`products/${sellerId}`, file);
-        uploadedUrls.push(url);
-      }
-      setImages((prev) => [...prev, ...uploadedUrls].slice(0, 8));
-      onNotify(`Uploaded ${uploadedUrls.length} product photo(s)`);
+      const url = await uploadMarketplaceFile(`products/${sellerId}`, file);
+      setImages((prev) => [...prev, url].slice(0, 8));
+      onNotify('Photo uploaded (≤1 MB)');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Image upload failed', 'error');
+      onNotify(err instanceof Error ? err.message : 'Upload failed', 'error');
     } finally {
       setUploadingImages(false);
     }
+  };
+
+  const handleUploadFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const remainingSlots = Math.max(0, 8 - images.length);
+    if (remainingSlots === 0) {
+      onNotify('Max 8 photos reached.', 'error');
+      return;
+    }
+    const picked = Array.from(files).slice(0, remainingSlots);
+    setCropQueue(picked);
+  };
+
+  const advanceCropQueue = () => {
+    setCropQueue((prev) => prev.slice(1));
   };
 
   const handleAddImageUrl = () => {
@@ -636,21 +643,24 @@ export function RichProductForm({
               2. Product Photos ({images.length}/8)
             </h3>
           </div>
-          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1DB954] hover:bg-[#1ED760] text-black rounded-[6px] cursor-pointer text-[12px] font-bold">
+          <label className="inline-flex items-center gap-1 h-[30px] px-2.5 bg-[#1DB954] hover:bg-[#1ED760] text-black rounded-[6px] cursor-pointer text-[12px] font-bold">
             <Upload className="w-3.5 h-3.5" />
-            <span>{uploadingImages ? 'Uploading...' : 'Upload Photos'}</span>
+            <span>{uploadingImages ? 'Uploading...' : 'Upload'}</span>
             <input
               type="file"
               multiple
               accept="image/*"
               disabled={uploadingImages}
               className="hidden"
-              onChange={(e) => handleUploadFiles(e.target.files)}
+              onChange={(e) => {
+                handleUploadFiles(e.target.files);
+                e.currentTarget.value = '';
+              }}
             />
           </label>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex gap-1.5">
           <input
             type="text"
             value={imageUrlInput}
@@ -661,21 +671,21 @@ export function RichProductForm({
                 handleAddImageUrl();
               }
             }}
-            placeholder="Or paste an image URL (https://...) and click Add"
+            placeholder="Paste image URL (https://...)"
             className={`flex-1 ${inputClass}`}
           />
           <button
             type="button"
             onClick={handleAddImageUrl}
-            className="px-3.5 h-9 rounded-[6px] border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] font-semibold text-slate-800 dark:text-white"
+            className="px-2.5 h-[32px] rounded-[6px] border border-slate-200 dark:border-white/15 bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] text-[12px] font-semibold text-slate-800 dark:text-white cursor-pointer"
           >
-            Add URL
+            Add
           </button>
         </div>
 
         {images.length === 0 ? (
-          <div className="p-6 border border-dashed border-slate-300 dark:border-white/15 rounded-[8px] text-center text-slate-500 dark:text-[#B3B3B3] text-[12.5px]">
-            Upload clear product photos (first photo becomes the main catalog thumbnail).
+          <div className="p-4 border border-dashed border-slate-300 dark:border-white/15 rounded-[8px] text-center text-slate-500 dark:text-[#B3B3B3] text-[12px]">
+            Upload photos — crop &amp; auto-optimize (≤1 MB each).
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1264,22 +1274,37 @@ export function RichProductForm({
         </div>
       </section>
 
-      <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2.5 rounded-[6px] border border-slate-200 dark:border-white/15 text-slate-700 dark:text-[#D4D4D4] font-semibold hover:bg-slate-100 dark:hover:bg-[#242424]"
+          className="h-[32px] px-3 rounded-[6px] border border-slate-200 dark:border-white/15 text-slate-700 dark:text-[#D4D4D4] text-[12px] font-semibold hover:bg-slate-100 dark:hover:bg-[#242424] cursor-pointer"
         >
           Cancel
         </button>
         <button
           type="submit"
           disabled={saving || uploadingImages}
-          className="px-6 py-2.5 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 text-black font-bold rounded-[6px]"
+          className="h-[32px] px-3.5 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 text-black text-[12px] font-bold rounded-[6px] cursor-pointer"
         >
-          {saving ? 'Saving Listing...' : editingProduct ? 'Save Product Updates' : 'Publish Product'}
+          {saving ? 'Saving...' : editingProduct ? 'Save Updates' : 'Publish'}
         </button>
       </div>
+
+      <ImageEditorModal
+        file={cropQueue[0] || null}
+        title="Crop Product Photo"
+        defaultAspect="1:1"
+        maxOutputDimension={1200}
+        queueIndex={0}
+        queueTotal={cropQueue.length}
+        onCancel={() => setCropQueue([])}
+        onSkip={cropQueue.length > 1 ? advanceCropQueue : undefined}
+        onConfirm={(editedFile) => {
+          void uploadSingleProductImage(editedFile);
+          advanceCropQueue();
+        }}
+      />
     </form>
   );
 }
