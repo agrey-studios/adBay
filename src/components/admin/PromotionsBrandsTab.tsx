@@ -8,6 +8,7 @@ import { maskEmail } from '../../utils/privacy';
 import { IMG_HERO_BANNER } from '../../data/seedCatalog';
 import { useConfirmAction } from '../../context/ConfirmActionContext';
 import { DocumentsGallery } from '../common/DocumentsGallery';
+import { RecommendationsAdminPanel } from './RecommendationsAdminPanel';
 import type { AdminAuditFn } from './UsersManagementTab';
 
 interface PromotionsBrandsTabProps {
@@ -854,6 +855,12 @@ export function PromotionsBrandsTab({
           ))}
         </div>
       </div>
+
+      <RecommendationsAdminPanel
+        products={products}
+        canEdit={canEdit}
+        showToast={showToast}
+      />
     </div>
   );
 }

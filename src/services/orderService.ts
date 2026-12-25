@@ -503,8 +503,9 @@ export async function placeMultivendorOrderTransaction(params: {
         }
       }
 
+      const hasZeroStoreOverride = uniqueSellerIds.some((sid) => txSellerRates[sid] === 0);
       const breakdown =
-        params.serverBreakdown && liveSnaps.size === 0
+        params.serverBreakdown && liveSnaps.size === 0 && !hasZeroStoreOverride
           ? params.serverBreakdown
           : computeMultivendorBreakdown({
               items: items.map((i) => ({
@@ -533,8 +534,20 @@ export async function placeMultivendorOrderTransaction(params: {
       const clampedCustomerName = params.customerName.trim().slice(0, 120);
       const clampedCustomerEmail = params.customerEmail.trim().slice(0, 200);
       const clampedCustomerPhone = params.customerPhone.trim().slice(0, 20);
-      const clampedAddressText = params.deliveryAddressText.trim().slice(0, 300);
+      const rawAddressText = params.deliveryAddressText.trim();
+      const clampedAddressText = (rawAddressText.length >= 5 ? rawAddressText : `${rawAddressText} (Order)`).slice(0, 300);
       const clampedTown = params.deliveryTown ? params.deliveryTown.trim().slice(0, 80) : '';
+      const clampedCounty = (
+        params.deliveryCounty.trim() ||
+        clampedTown ||
+        (resolvedMethodCode === 'pickup_station' ? 'Pickup Station' : 'Seller Pickup')
+      ).slice(0, 60);
+      if (clampedCounty.length < 2) {
+        throw new Error('Please select a delivery location or town before placing your order.');
+      }
+      if (clampedCustomerPhone.length < 9) {
+        throw new Error('Please enter a valid mobile phone number (at least 9 characters).');
+      }
       const clampedRouteZone = breakdown.matchedRouteZoneName
         ? breakdown.matchedRouteZoneName.slice(0, 120)
         : '';
@@ -548,7 +561,7 @@ export async function placeMultivendorOrderTransaction(params: {
         customerEmail: clampedCustomerEmail,
         customerPhone: clampedCustomerPhone,
         deliveryAddressText: clampedAddressText,
-        deliveryCounty: params.deliveryCounty,
+        deliveryCounty: clampedCounty,
         ...(clampedTown ? { deliveryTown: clampedTown } : {}),
         ...(clampedRouteZone ? { matchedRouteZoneName: clampedRouteZone } : {}),
         deliveryMethod: resolvedLegacyMethod,
@@ -630,7 +643,7 @@ export async function placeMultivendorOrderTransaction(params: {
           customerName: clampedCustomerName,
           customerPhone: clampedCustomerPhone,
           deliveryAddressText: clampedAddressText,
-          deliveryCounty: params.deliveryCounty,
+          deliveryCounty: clampedCounty,
           ...(clampedTown ? { deliveryTown: clampedTown } : {}),
           ...(clampedRouteZone ? { matchedRouteZoneName: clampedRouteZone } : {}),
           deliveryMethod: resolvedLegacyMethod,
@@ -739,6 +752,20 @@ export async function placeMultivendorOrderTransaction(params: {
     const code = (txErr as { code?: string })?.code;
     const rawMsg = txErr instanceof Error ? txErr.message : String(txErr);
     if (code === 'permission-denied' || /insufficient permissions/i.test(rawMsg)) {
+      console.error('placeMultivendorOrderTransaction permission-denied:', {
+        code,
+        rawMsg,
+        orderNumber,
+        uid: user.uid,
+        emailVerified: currentUser.emailVerified,
+        deliveryCountyLength: params.deliveryCounty.trim().length,
+        deliveryTownLength: (params.deliveryTown || '').trim().length,
+        deliveryAddressLength: params.deliveryAddressText.trim().length,
+        phoneLength: params.customerPhone.trim().length,
+        sellerCount: uniqueSellerIds.length,
+        paymentMethod: params.paymentMethod,
+        deliveryMethodCode: resolvedMethodCode,
+      });
       throw new Error(
         'We could not complete your order right now. Please sign in again and retry.'
       );

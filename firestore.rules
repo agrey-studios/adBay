@@ -97,11 +97,15 @@ service cloud.firestore {
       );
     }
 
+    function isLiveSellerStatus(s) {
+      return s in ['approved', 'approved_with_pending_changes'];
+    }
+
     function isApprovedSeller(sellerId) {
       return isActiveUser()
         && request.auth.uid == sellerId
         && exists(/databases/$(database)/documents/sellers/$(sellerId))
-        && get(/databases/$(database)/documents/sellers/$(sellerId)).data.status == 'approved';
+        && isLiveSellerStatus(get(/databases/$(database)/documents/sellers/$(sellerId)).data.status);
     }
 
     function isApprovedCourier(courierId) {
@@ -175,7 +179,7 @@ service cloud.firestore {
     function isApprovedSellerWithPerm(sellerId, perm) {
       return isApprovedSeller(sellerId) || (
         isValidId(sellerId)
-        && get(/databases/$(database)/documents/sellers/$(sellerId)).data.status == 'approved'
+        && isLiveSellerStatus(get(/databases/$(database)/documents/sellers/$(sellerId)).data.status)
         && hasPortalPerm(sellerId, 'seller', perm)
       );
     }
@@ -479,7 +483,9 @@ service cloud.firestore {
           'documentReviewStatus', 'documentReviewNote', 'verificationStatus', 'verificationDocUrls',
           'verificationPhotoUrls', 'verificationNote', 'payoutMethod', 'payoutAccountMasked',
           'agreedPolicy', 'status', 'verified', 'isOfficial', 'commissionRate', 'ratingAvg',
-          'totalSalesKES', 'isDemo', 'staffUids', 'createdAt', 'updatedAt'
+          'totalSalesKES', 'isDemo', 'staffUids', 'everApproved', 'whatsapp', 'openingHours',
+          'live_data', 'pending_data', 'hasPendingChanges', 'pendingSubmittedAt', 'pendingRejectionReason',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && (!('accountType' in data) || data.accountType in ['seller', 'company', 'brand'])
@@ -504,7 +510,7 @@ service cloud.firestore {
         && data.payoutMethod in ['mpesa', 'bank']
         && data.payoutAccountMasked is string && data.payoutAccountMasked.size() >= 4 && data.payoutAccountMasked.size() <= 80
         && data.agreedPolicy == true
-        && data.status in ['pending', 'under_review', 'approved', 'rejected', 'suspended']
+        && data.status in ['pending', 'pending_first_approval', 'under_review', 'approved', 'approved_with_pending_changes', 'rejected', 'rejected_first_application', 'suspended']
         && data.verified is bool
         && (!('isOfficial' in data) || data.isOfficial is bool)
         && (!('commissionRate' in data) || (data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 50))
@@ -518,7 +524,7 @@ service cloud.firestore {
 
     function isValidStore(data) {
       return data.keys().hasAll(['ownerId', 'storeName', 'slug', 'description', 'location', 'status', 'verified', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'accountType', 'storeName', 'slug', 'description', 'location', 'logoUrl', 'bannerUrl', 'status', 'verified', 'isOfficial', 'commissionRate', 'ratingAvg', 'totalSalesKES', 'isDemo', 'staffUids', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'accountType', 'storeName', 'slug', 'description', 'location', 'logoUrl', 'bannerUrl', 'whatsapp', 'openingHours', 'everApproved', 'live_data', 'pending_data', 'hasPendingChanges', 'pendingSubmittedAt', 'pendingRejectionReason', 'status', 'verified', 'isOfficial', 'commissionRate', 'ratingAvg', 'totalSalesKES', 'isDemo', 'staffUids', 'updatedAt'])
         && isValidId(data.ownerId)
         && (!('accountType' in data) || data.accountType in ['seller', 'company', 'brand'])
         && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 120
@@ -527,7 +533,7 @@ service cloud.firestore {
         && data.location is string && data.location.size() >= 2 && data.location.size() <= 120
         && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
         && (!('bannerUrl' in data) || (data.bannerUrl is string && data.bannerUrl.size() <= 500))
-        && data.status in ['pending', 'under_review', 'approved', 'rejected', 'suspended']
+        && data.status in ['pending', 'pending_first_approval', 'under_review', 'approved', 'approved_with_pending_changes', 'rejected', 'rejected_first_application', 'suspended']
         && data.verified is bool
         && (!('isOfficial' in data) || data.isOfficial is bool)
         && (!('commissionRate' in data) || (data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 50))
@@ -601,7 +607,9 @@ service cloud.firestore {
           'weightValue', 'weightUnit', 'dimensionsCm', 'shippingInfo', 'handlingTags',
           'expressDeliveryEnabled', 'expressDeliveryFeeKES', 'condition', 'freeDelivery',
           'deliveryFeeKES', 'deliveryLocations', 'ratingAvg', 'reviewCount', 'salesCount',
-          'isFlashDeal', 'isFeatured', 'isDemo', 'staffUids', 'status', 'createdAt', 'updatedAt'
+          'isFlashDeal', 'isFeatured', 'isDemo', 'staffUids', 'everApproved', 'live_data',
+          'pending_data', 'hasPendingChanges', 'pendingSubmittedAt', 'pendingRejectionReason',
+          'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.sellerId)
         && (!('storeId' in data) || (data.storeId is string && data.storeId.size() <= 128))
@@ -1101,13 +1109,14 @@ service cloud.firestore {
         'totalStock', 'soldCount', 'category', 'startsAt', 'endsAt'
       ])
         && d.keys().hasOnly([
-          'productId', 'slotTime', 'originalPrice', 'flashPrice',
+          'productId', 'slotDate', 'slotTime', 'originalPrice', 'flashPrice',
           'totalStock', 'soldCount', 'category', 'categoryId',
           'title', 'slug', 'imageUrl', 'sellerId', 'sellerName',
           'startsAt', 'endsAt', 'active', 'createdAt', 'updatedAt'
         ])
         && isValidId(d.productId)
-        && d.slotTime in ['06:00', '12:00', '18:00', '20:00', '22:00', '00:00']
+        && (!('slotDate' in d) || (d.slotDate is string && d.slotDate.size() == 10))
+        && d.slotTime in ['08:00-10:00', '10:00-12:00', '12:00-14:00', '14:00-16:00', '16:00-18:00', '18:00-20:00']
         && d.originalPrice is number && d.originalPrice > 0
         && d.flashPrice is number && d.flashPrice > 0 && d.flashPrice <= d.originalPrice
         && d.totalStock is number && d.totalStock >= 1
@@ -1500,7 +1509,10 @@ service cloud.firestore {
           ) || (
             (isOwner(sellerId) || hasAnyPortalPerm(sellerId, 'seller', ['seller:settings', 'seller:team', 'seller:documents', 'seller:verification']))
             && incoming().ownerId == existing().ownerId
-            && incoming().status == 'pending'
+            && (
+              (isLiveSellerStatus(existing().status) && isLiveSellerStatus(incoming().status))
+              || incoming().status == 'pending'
+            )
             && incoming().verified == existing().verified
             && (!('isOfficial' in incoming()) ? !('isOfficial' in existing()) : (('isOfficial' in existing()) && incoming().isOfficial == existing().isOfficial))
             && (
@@ -1512,10 +1524,11 @@ service cloud.firestore {
               || incoming().verificationStatus == 'awaiting_verification'
             )
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'accountType', 'fullName', 'storeName', 'slug', 'phone', 'description',
+              'accountType', 'fullName', 'storeName', 'slug', 'phone', 'whatsapp', 'openingHours', 'description',
               'location', 'idDocumentRef', 'documentUrl', 'documentUrls', 'photoUrl', 'photoUrls',
               'documentReviewStatus', 'verificationStatus', 'verificationDocUrls', 'verificationPhotoUrls',
-              'payoutMethod', 'payoutAccountMasked', 'staffUids', 'status', 'updatedAt'
+              'payoutMethod', 'payoutAccountMasked', 'staffUids', 'everApproved', 'live_data',
+              'pending_data', 'hasPendingChanges', 'pendingSubmittedAt', 'status', 'updatedAt'
             ])
           )
         );
@@ -1524,7 +1537,7 @@ service cloud.firestore {
 
     match /stores/{storeId} {
       allow get: if isValidId(storeId);
-      allow list: if resource.data.status == 'approved' || (isSignedIn() && hasStaffUid(resource.data)) || hasPerm('stores:view');
+      allow list: if isLiveSellerStatus(resource.data.status) || (isSignedIn() && hasStaffUid(resource.data)) || hasPerm('stores:view');
       allow create: if isValidId(storeId)
         && isActiveUser()
         && isValidStore(incoming())
@@ -1543,10 +1556,13 @@ service cloud.firestore {
           ) || (
             (isOwner(storeId) || hasAnyPortalPerm(storeId, 'seller', ['seller:settings', 'seller:team']))
             && incoming().ownerId == existing().ownerId
-            && incoming().status == 'pending'
+            && (
+              (isLiveSellerStatus(existing().status) && isLiveSellerStatus(incoming().status))
+              || incoming().status == 'pending'
+            )
             && incoming().verified == existing().verified
             && (!('isOfficial' in incoming()) ? !('isOfficial' in existing()) : (('isOfficial' in existing()) && incoming().isOfficial == existing().isOfficial))
-            && incoming().diff(existing()).affectedKeys().hasOnly(['accountType', 'storeName', 'slug', 'description', 'location', 'logoUrl', 'bannerUrl', 'staffUids', 'status', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['accountType', 'storeName', 'slug', 'description', 'openingHours', 'location', 'logoUrl', 'bannerUrl', 'staffUids', 'everApproved', 'live_data', 'pending_data', 'hasPendingChanges', 'status', 'updatedAt'])
           )
         );
       allow delete: if isValidId(storeId) && hasAnyPerm(['stores:delete', 'sellers:delete']);
@@ -1682,7 +1698,8 @@ service cloud.firestore {
                   'stock', 'images', 'variations', 'weightKg', 'weightValue', 'weightUnit',
                   'dimensionsCm', 'shippingInfo', 'handlingTags', 'expressDeliveryEnabled',
                   'expressDeliveryFeeKES', 'condition', 'freeDelivery', 'deliveryFeeKES',
-                  'deliveryLocations', 'isFlashDeal', 'staffUids', 'status', 'updatedAt'
+                  'deliveryLocations', 'isFlashDeal', 'staffUids', 'everApproved', 'live_data',
+                  'pending_data', 'hasPendingChanges', 'pendingSubmittedAt', 'status', 'updatedAt'
                 ])
               )
             )
@@ -3034,7 +3051,7 @@ service cloud.firestore {
     match /logistics_audit_logs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if isValidId(logId) && isActiveUser() && incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow create: if isValidId(logId) && isSignedInActiveUser() && incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
 

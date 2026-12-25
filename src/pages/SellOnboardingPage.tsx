@@ -1,134 +1,156 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Clock, Image as ImageIcon, ShieldCheck, Store, Upload } from 'lucide-react';
-import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Loader2, ShieldCheck, Upload } from 'lucide-react';
+import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, uploadMarketplaceFile } from '../lib/firebase';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { useConfirmAction } from '../context/ConfirmActionContext';
-import { SellerAccountType } from '../types/marketplace';
 import { SeoHead } from '../components/common/SeoHead';
 import { DocumentsGallery } from '../components/common/DocumentsGallery';
-import { AccountBadges } from '../components/common/AccountBadges';
-import { notifyAdmins } from '../services/notificationService';
-import { checkSimilarOrRegisteredContacts, registerContactHashes } from '../services/orderService';
-import { slugify } from '../utils/format';
+import { SellStatusPanel } from '../components/sell/SellStatusPanel';
+import { submitPartnerApplication } from '../services/logisticsService';
+import { KENYA_COUNTIES, KENYA_COUNTY_TOWNS } from '../data/kenyaLocations';
+import {
+  isValidKenyaPhone,
+  normalizeKenyaPhone,
+  resolveSellPageStatus,
+  type SellPageStatusResult,
+} from '../lib/sellApplicationStatus';
+import type { PartnerApplication } from '../types/logistics';
+import type { Seller, UserProfile } from '../types/marketplace';
 
 export function SellOnboardingPage() {
-  const { user, userProfile, sellerProfile, isAdmin, openBecomePartnerModal, settings, showToast } = useMarketplace();
-  const { confirmAction } = useConfirmAction();
-  const navigate = useNavigate();
+  const {
+    authReady,
+    user,
+    userProfile,
+    categories,
+    isAdmin,
+    hasLogisticsPortalAccess,
+    courierProfile,
+    myCourierProfile,
+    settings,
+    showToast,
+  } = useMarketplace();
 
-  const [accountType, setAccountType] = useState<SellerAccountType>('seller');
-  const [fullName, setFullName] = useState(userProfile?.displayName || user?.displayName || '');
-  const [storeName, setStoreName] = useState('');
-  const [email, setEmail] = useState(user?.email || '');
-  const [phone, setPhone] = useState('');
-  const [description, setDescription] = useState('');
-  const [location, setLocation] = useState('Nairobi CBD');
+  const [checkingStatus, setCheckingStatus] = useState(true);
+  const [statusResult, setStatusResult] = useState<SellPageStatusResult>({
+    state: 'guest',
+    appliedDate: '',
+  });
+  const [showReapplyForm, setShowReapplyForm] = useState(false);
+
+  // Application form fields (only rendered for new_user or rejected -> Edit and Re-apply)
+  const [fullName, setFullName] = useState('');
+  const [shopName, setShopName] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [phone, setPhone] = useState('+254');
+  const [whatsapp, setWhatsapp] = useState('+254');
+  const [county, setCounty] = useState('Nairobi');
+  const [town, setTown] = useState(KENYA_COUNTY_TOWNS.Nairobi?.[0] || 'CBD / City Centre');
+  const [locationDetail, setLocationDetail] = useState('');
   const [idDocumentRef, setIdDocumentRef] = useState('');
+  const [description, setDescription] = useState('');
   const [documentUrls, setDocumentUrls] = useState<string[]>([]);
-  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [uploadingDoc, setUploadingDoc] = useState(false);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [payoutMethod, setPayoutMethod] = useState<'mpesa' | 'bank'>('mpesa');
-  const [payoutAccountMasked, setPayoutAccountMasked] = useState('');
   const [agreedPolicy, setAgreedPolicy] = useState(false);
-  const [contactWarnings, setContactWarnings] = useState<string[]>([]);
-  const [confirmedSimilarContact, setConfirmedSimilarContact] = useState(false);
+  const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
-  const inputClass =
-    'w-full h-9 px-3 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-[#737373] text-[13px] focus:outline-none focus:border-[#1DB954]';
+  const loadBackendStatus = useCallback(async () => {
+    if (!authReady) return;
+    if (!user) {
+      setStatusResult({ state: 'guest', appliedDate: '' });
+      setCheckingStatus(false);
+      return;
+    }
 
-  if (!user) {
-    return (
-      <div className="w-full sm:max-w-lg sm:mx-auto px-0 sm:px-4 py-6 sm:py-12">
-        <SeoHead title="Sell on adBay | Vendor, Company & Brand Registration" description="Register as an independent seller, registered company, or official brand on adBay and reach shoppers nationwide." />
-        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 text-center space-y-3 shadow-xs dark:shadow-none">
-          <Store className="w-10 h-10 text-[#15803D] dark:text-[#1DB954] mx-auto" />
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Sell on adBay</h1>
-          <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Reach retail shoppers nationwide with M-Pesa &amp; Mastercard/Visa card checkout, automated suborder management, and tracked pickups.
-          </p>
-          <Link to="/auth" className="inline-block px-5 py-2.5 bg-[#1DB954] hover:bg-[#1ED760] text-black text-[13px] font-bold rounded-[6px]">
-            Sign In to Apply
-          </Link>
-        </div>
-      </div>
-    );
-  }
+    setCheckingStatus(true);
+    try {
+      const [sellerSnap, userSnap, appsSnap] = await Promise.all([
+        getDoc(doc(db, 'sellers', user.uid)).catch(() => null),
+        getDoc(doc(db, 'users', user.uid)).catch(() => null),
+        getDocs(
+          query(
+            collection(db, 'partner_applications'),
+            where('applicantUid', '==', user.uid),
+            limit(10)
+          )
+        ).catch(() => null),
+      ]);
 
-  if (sellerProfile) {
-    const isPending = sellerProfile.status === 'pending' || sellerProfile.status === 'under_review';
-    return (
-      <div className="w-full sm:max-w-lg sm:mx-auto px-0 sm:px-4 py-6 sm:py-12">
-        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 text-center space-y-3 shadow-xs dark:shadow-none">
-          {sellerProfile.status === 'approved' ? (
-            <CheckCircle2 className="w-10 h-10 text-[#15803D] dark:text-[#1DB954] mx-auto" />
-          ) : (
-            <Clock className="w-10 h-10 text-amber-500 dark:text-[#F59E0B] mx-auto" />
-          )}
-          <h1 className="text-lg font-bold text-slate-900 dark:text-white">
-            Store: {sellerProfile.storeName}
-          </h1>
-          <div className="flex justify-center">
-            <AccountBadges
-              accountType={sellerProfile.accountType}
-              status={sellerProfile.status}
-              verified={sellerProfile.verified}
-              isOfficial={sellerProfile.isOfficial}
-              documentReviewStatus={sellerProfile.documentReviewStatus}
-              verificationStatus={sellerProfile.verificationStatus}
-            />
-          </div>
-          <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
-            {isPending
-              ? 'Status: Awaiting Approval. An adBay administrator is reviewing your application and supporting documents. Once approved, you can publish products.'
-              : sellerProfile.status === 'rejected' || sellerProfile.status === 'suspended'
-              ? 'Your seller account requires review. Contact contact@adbay.co.ke for assistance.'
-              : 'Access your dashboard to manage products, official documents, verification, orders, and payouts.'}
-          </p>
-          <Link to="/seller" className="inline-block px-5 py-2 bg-[#1DB954] hover:bg-[#1ED760] text-black text-[13px] font-bold rounded-[6px]">
-            Open Seller Dashboard
-          </Link>
-        </div>
-      </div>
-    );
-  }
+      const sellerDoc = sellerSnap?.exists()
+        ? ({ id: sellerSnap.id, ...(sellerSnap.data() as Omit<Seller, 'id'>) } as Seller)
+        : null;
+      const freshUserProfile = userSnap?.exists()
+        ? ({ uid: userSnap.id, ...(userSnap.data() as Omit<UserProfile, 'uid'>) } as UserProfile)
+        : userProfile;
+      const applications = appsSnap
+        ? appsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<PartnerApplication, 'id'>),
+          }))
+        : [];
 
-  if (!isAdmin) {
-    return (
-      <div className="w-full sm:max-w-lg sm:mx-auto px-0 sm:px-4 py-6 sm:py-12">
-        <SeoHead title="Become a Seller | adBay" description="Apply to sell on adBay through our guided partner application." />
-        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 text-center space-y-4 shadow-xs dark:shadow-none">
-          <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#9dfc03] mx-auto" />
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Apply to Sell on adBay</h1>
-          <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Only adBay administrators register seller accounts directly. Submit your details through the guided Become a Seller form for review.
-          </p>
-          <button
-            type="button"
-            onClick={() => openBecomePartnerModal('seller')}
-            className="inline-flex items-center justify-center px-5 py-2.5 bg-[#9dfc03] hover:bg-[#8de600] text-[#171717] text-[13px] font-bold rounded-full cursor-pointer"
-          >
-            Become a Seller
-          </button>
-        </div>
-      </div>
-    );
-  }
+      const resolved = resolveSellPageStatus({
+        isAuthenticated: true,
+        userProfile: freshUserProfile,
+        sellerDoc,
+        applications,
+        isAdmin,
+        hasLogisticsPortalAccess,
+        hasCourierAccess: Boolean(courierProfile || myCourierProfile),
+      });
+      setStatusResult(resolved);
+
+      if (resolved.state === 'rejected' && resolved.prefill) {
+        const pf = resolved.prefill;
+        setFullName(pf.fullName || user.displayName || '');
+        setShopName(pf.storeName || '');
+        setCategoryId(pf.category || '');
+        setPhone(pf.phone ? normalizeKenyaPhone(pf.phone) : '+254');
+        setWhatsapp(pf.whatsapp ? normalizeKenyaPhone(pf.whatsapp) : pf.phone ? normalizeKenyaPhone(pf.phone) : '+254');
+        const nextCounty = KENYA_COUNTIES.includes(pf.county) ? pf.county : 'Nairobi';
+        setCounty(nextCounty);
+        const towns = KENYA_COUNTY_TOWNS[nextCounty] || [nextCounty];
+        setTown(towns.includes(pf.town) ? pf.town : towns[0] || nextCounty);
+        setLocationDetail(pf.location || '');
+        setIdDocumentRef(pf.idDocumentRef || '');
+        setDescription(pf.description || '');
+        setDocumentUrls(pf.documentUrls || []);
+      } else if (resolved.state === 'new_user') {
+        setFullName((prev) => prev || freshUserProfile?.displayName || user.displayName || '');
+        const defaultPhone = freshUserProfile?.phone ? normalizeKenyaPhone(freshUserProfile.phone) : '+254';
+        setPhone((prev) => (prev === '+254' || !prev ? defaultPhone : prev));
+        setWhatsapp((prev) => (prev === '+254' || !prev ? defaultPhone : prev));
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `sellers/${user.uid}`);
+    } finally {
+      setCheckingStatus(false);
+    }
+  }, [authReady, user, userProfile, isAdmin, hasLogisticsPortalAccess, courierProfile, myCourierProfile]);
+
+  useEffect(() => {
+    void loadBackendStatus();
+  }, [loadBackendStatus]);
+
+  const handleCountyChange = (nextCounty: string) => {
+    setCounty(nextCounty);
+    const nextTowns = KENYA_COUNTY_TOWNS[nextCounty] || [nextCounty];
+    setTown(nextTowns[0] || nextCounty);
+  };
 
   const handleUploadDocs = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0 || !user) return;
     setUploadingDoc(true);
     try {
       const uploaded: string[] = [];
       for (const file of Array.from(files).slice(0, 6)) {
-        const url = await uploadMarketplaceFile(`sellers/${user.uid}`, file);
+        const url = await uploadMarketplaceFile(`partner-applications/${user.uid}`, file);
         uploaded.push(url);
       }
-      setDocumentUrls((prev) => Array.from(new Set([...prev, ...uploaded])).slice(0, 12));
-      showToast(`Uploaded ${uploaded.length} supporting document(s)`);
+      setDocumentUrls((prev) => Array.from(new Set([...prev, ...uploaded])).slice(0, 10));
+      showToast(`Uploaded ${uploaded.length} document(s)`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Document upload failed', 'error');
     } finally {
@@ -136,319 +158,377 @@ export function SellOnboardingPage() {
     }
   };
 
-  const handleUploadPhotos = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setUploadingPhoto(true);
-    try {
-      const uploaded: string[] = [];
-      for (const file of Array.from(files).slice(0, 6)) {
-        const url = await uploadMarketplaceFile(`sellers/${user.uid}`, file);
-        uploaded.push(url);
-      }
-      setPhotoUrls((prev) => Array.from(new Set([...prev, ...uploaded])).slice(0, 12));
-      showToast(`Uploaded ${uploaded.length} supporting photo(s)`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Photo upload failed', 'error');
-    } finally {
-      setUploadingPhoto(false);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user.emailVerified) {
-      showToast('Please verify your email address first', 'error');
+    if (!user || submittingRef.current || submitting) return;
+    setFormError('');
+
+    const cleanShopName = shopName.trim();
+    const cleanFullName = fullName.trim() || userProfile?.displayName || user.displayName || 'Applicant';
+    const cleanPhone = normalizeKenyaPhone(phone);
+    const cleanWhatsapp = normalizeKenyaPhone(whatsapp || phone);
+    const cleanLocation = locationDetail.trim() || `${town}, ${county}`;
+    const cleanIdRef = idDocumentRef.trim();
+    const cleanDesc = description.trim();
+
+    if (cleanShopName.length < 2) {
+      setFormError('Please enter your shop name.');
+      return;
+    }
+    if (!isValidKenyaPhone(cleanPhone)) {
+      setFormError('Enter a valid Kenyan phone number in +254 format (e.g. +254712345678).');
+      return;
+    }
+    if (!isValidKenyaPhone(cleanWhatsapp)) {
+      setFormError('Enter a valid WhatsApp number in +254 format (e.g. +254712345678).');
+      return;
+    }
+    if (cleanIdRef.length < 4) {
+      setFormError('Please enter your National ID, CR12, or Business Permit number.');
       return;
     }
     if (!agreedPolicy) {
-      showToast('Please agree to adBay Seller Policies', 'error');
+      setFormError('Please confirm your details are accurate and agree to adBay Seller Policies.');
       return;
     }
-    const ok = await confirmAction({
-      title: 'Submit Seller Application?',
-      message: `Submit "${storeName.trim()}" (${accountType}) application for administrator approval?`,
-      confirmLabel: 'Submit Application',
-    });
-    if (!ok) return;
+
+    submittingRef.current = true;
     setSubmitting(true);
     try {
-      if (!confirmedSimilarContact) {
-        const check = await checkSimilarOrRegisteredContacts({
-          user,
-          email: email.trim(),
-          phone: phone.trim(),
-        });
-        if (check.warnings.length > 0) {
-          setContactWarnings(check.warnings);
-          setSubmitting(false);
-          showToast('Review the registered/similar email or phone notice before submitting.', 'info');
-          return;
-        }
+      // Backend duplicate guard right before writing (prevents double-tab / refresh duplicates)
+      const existingApps = await getDocs(
+        query(
+          collection(db, 'partner_applications'),
+          where('applicantUid', '==', user.uid),
+          limit(10)
+        )
+      );
+      const hasPending = existingApps.docs.some((d) => {
+        const st = (d.data() as { status?: string }).status;
+        return st === 'pending' || st === 'under_review';
+      });
+      if (hasPending) {
+        setShowReapplyForm(false);
+        await loadBackendStatus();
+        showToast('You already have an application under review.', 'info');
+        return;
       }
 
-      const storeSlug = slugify(storeName) || `store-${user.uid.slice(0, 6)}`;
-      const hasAnyAssets = documentUrls.length > 0 || photoUrls.length > 0;
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'sellers', user.uid), {
-        ownerId: user.uid,
-        accountType,
-        fullName: fullName.trim(),
-        storeName: storeName.trim(),
-        slug: storeSlug,
-        email: email.trim(),
-        phone: phone.trim(),
-        description: description.trim(),
-        location: location.trim(),
-        idDocumentRef: idDocumentRef.trim(),
-        ...(documentUrls[0] ? { documentUrl: documentUrls[0] } : {}),
-        ...(photoUrls[0] ? { photoUrl: photoUrls[0] } : {}),
+      const selectedCategoryName =
+        categories.find((c) => c.id === categoryId)?.name || categoryId || 'General Retail';
+
+      const res = await submitPartnerApplication({
+        applicantUid: user.uid,
+        applicantEmail: user.email || '',
+        applicantName: cleanFullName,
+        category: 'seller',
+        orgType: 'seller_individual',
+        businessName: cleanShopName,
+        phone: cleanPhone,
+        county,
+        town,
+        address: cleanLocation,
+        description:
+          cleanDesc ||
+          `Category: ${selectedCategoryName}. WhatsApp: ${cleanWhatsapp}. ID/Business Ref: ${cleanIdRef}.`,
+        registrationNumber: cleanIdRef,
+        nationalIdLast4: cleanIdRef.replace(/\D/g, '').slice(-4) || undefined,
         documentUrls,
-        photoUrls,
-        documentReviewStatus: hasAnyAssets ? 'awaiting_review' : 'none',
-        verificationStatus: 'unsubmitted',
-        payoutMethod,
-        payoutAccountMasked: payoutAccountMasked.trim(),
-        agreedPolicy: true,
-        status: 'pending',
-        verified: false,
-        isOfficial: false,
-        ratingAvg: 5,
-        totalSalesKES: 0,
-        isDemo: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(doc(db, 'stores', user.uid), {
-        ownerId: user.uid,
-        accountType,
-        storeName: storeName.trim(),
-        slug: storeSlug,
-        description: description.trim(),
-        location: location.trim(),
-        status: 'pending',
-        verified: false,
-        isOfficial: false,
-        ratingAvg: 5,
-        totalSalesKES: 0,
-        isDemo: false,
-        updatedAt: serverTimestamp(),
-      });
-      await batch.commit();
-      await registerContactHashes({ userId: user.uid, email: email.trim(), phone: phone.trim() });
-
-      await notifyAdmins({
-        actorId: user.uid,
-        actorName: storeName.trim(),
-        entityType: 'seller',
-        entityId: user.uid,
-        title: `New ${accountType} application: ${storeName.trim()}`,
-        body: `${fullName.trim()} submitted ${documentUrls.length} document(s) and ${photoUrls.length} photo(s) awaiting approval.`,
-        link: '/admin?tab=sellers',
       });
 
-      showToast('Application submitted — Status: Awaiting Approval');
-      navigate('/seller');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `sellers/${user.uid}`);
+      setShowReapplyForm(false);
+      setStatusResult({
+        state: 'pending_approval',
+        appliedDate: new Date().toLocaleDateString('en-KE', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        }),
+        applicationId: res.applicationId,
+        shopName: cleanShopName,
+      });
+      showToast('Application submitted — awaiting admin approval');
+    } catch {
+      setFormError('Could not submit your application right now. Please try again.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
+  const inputClass =
+    'w-full h-10 px-3 border border-slate-200 dark:border-white/10 rounded-[8px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-[#737373] text-[13px] focus:outline-none focus:border-[#00C853]';
+
+  const shouldShowForm =
+    !checkingStatus &&
+    (statusResult.state === 'new_user' || (statusResult.state === 'rejected' && showReapplyForm));
+
   return (
-    <div className="w-full sm:max-w-2xl sm:mx-auto px-0 sm:px-4 py-3 sm:py-6">
-      <SeoHead title="Register as a Seller, Company or Brand | adBay" description="Apply to open your seller store, registered company, or official brand on adBay." />
-      <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-5 sm:p-6 space-y-5 shadow-xs dark:shadow-none">
-        <div className="border-b border-slate-200 dark:border-white/10 pb-3">
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Partner &amp; Seller Registration — adBay</h1>
-          <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3] mt-1">
-            All sellers, companies, and brands undergo administrator approval before publishing products. Upload supporting documents and photos below for review.
+    <div className="w-full max-w-[1200px] mx-auto px-2 sm:px-4 py-4 sm:py-8">
+      <SeoHead
+        title="Sell on adBay | adBay"
+        description="Apply to sell on adBay and reach shoppers across Kenya with M-Pesa protected checkout."
+      />
+
+      {!authReady || checkingStatus ? (
+        <div className="max-w-xl mx-auto bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[12px] p-10 text-center space-y-2">
+          <Loader2 className="w-7 h-7 animate-spin text-[#00C853] mx-auto" />
+          <p className="text-[13px] font-medium text-slate-600 dark:text-[#B3B3B3]">
+            Checking your account status...
           </p>
         </div>
-
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-[13px]">
-          <div className="sm:col-span-2">
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Account Type</label>
-            <select
-              value={accountType}
-              onChange={(e) => setAccountType(e.target.value as SellerAccountType)}
-              className={inputClass}
-            >
-              <option value="seller">Independent Seller</option>
-              <option value="company">Registered Company / Business</option>
-              <option value="brand">Official Brand</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Full Name</label>
-            <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className={inputClass} />
-          </div>
-          <div>
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Business / Brand / Store Name</label>
-            <input type="text" required value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="e.g. Kilimani Electronics" className={inputClass} />
-          </div>
-          <div>
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Business Email</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                setContactWarnings([]);
-                setConfirmedSimilarContact(false);
-              }}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Phone Number</label>
-            <input
-              type="tel"
-              required
-              value={phone}
-              onChange={(e) => {
-                setPhone(e.target.value);
-                setContactWarnings([]);
-                setConfirmedSimilarContact(false);
-              }}
-              placeholder="0712345678"
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Physical Location</label>
-            <input type="text" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Nairobi CBD, Luthuli Ave" className={inputClass} />
-          </div>
-          <div>
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">National ID / CR12 / Business Permit Ref</label>
-            <input type="text" required value={idDocumentRef} onChange={(e) => setIdDocumentRef(e.target.value)} placeholder="ID / CR12 / Business Permit No." className={inputClass} />
+      ) : !shouldShowForm ? (
+        <SellStatusPanel
+          status={statusResult}
+          onEditReapply={() => setShowReapplyForm(true)}
+        />
+      ) : (
+        <div className="max-w-2xl mx-auto bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[12px] p-5 sm:p-7 space-y-5 shadow-xs dark:shadow-none">
+          <div className="border-b border-slate-200 dark:border-white/10 pb-3">
+            <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
+              Sell on adBay
+            </h1>
+            <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3] mt-1">
+              {statusResult.state === 'rejected'
+                ? 'Update your details below and re-submit your application for approval.'
+                : 'Submit your shop details below. Once approved, you can list products and start selling across Kenya.'}
+            </p>
           </div>
 
-          <div className="sm:col-span-2 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-3">
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-[13px]">
             <div>
-              <label className="block font-semibold text-slate-900 dark:text-white mb-1">
-                Supporting Documents &amp; Photos (PDF / Image, max 5MB each)
+              <label htmlFor="sell-shop-name" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                Shop Name *
               </label>
-              <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
-                Attach ID/Business Permit/CR12/Brand authorization documents and storefront or product photos so admins can review your application.
-              </p>
+              <input
+                id="sell-shop-name"
+                type="text"
+                required
+                value={shopName}
+                onChange={(e) => setShopName(e.target.value)}
+                placeholder="e.g. RiftTech Electronics"
+                className={inputClass}
+              />
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 dark:border-white/15 bg-white hover:bg-slate-100 dark:bg-[#181818] dark:hover:bg-[#2A2A2A] rounded-[6px] cursor-pointer text-[12.5px] font-medium text-slate-900 dark:text-white">
-                <Upload className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
-                <span>{uploadingDoc ? 'Uploading Docs...' : 'Upload Supporting Documents'}</span>
+
+            <div>
+              <label htmlFor="sell-category" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                Category *
+              </label>
+              <select
+                id="sell-category"
+                required
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className={inputClass}
+              >
+                <option value="">Select primary category...</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+                <option value="other">Other</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="sell-full-name" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                Owner / Contact Name *
+              </label>
+              <input
+                id="sell-full-name"
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Full legal name"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sell-id-ref" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                ID / Business Permit / CR12 *
+              </label>
+              <input
+                id="sell-id-ref"
+                type="text"
+                required
+                value={idDocumentRef}
+                onChange={(e) => setIdDocumentRef(e.target.value)}
+                placeholder="e.g. National ID or Business Permit No."
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sell-phone" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                Phone (+254) *
+              </label>
+              <input
+                id="sell-phone"
+                type="tel"
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                onBlur={() => {
+                  if (phone.trim()) setPhone(normalizeKenyaPhone(phone));
+                }}
+                placeholder="+254712345678"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sell-whatsapp" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                WhatsApp (+254) *
+              </label>
+              <input
+                id="sell-whatsapp"
+                type="tel"
+                required
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(e.target.value)}
+                onBlur={() => {
+                  if (whatsapp.trim()) setWhatsapp(normalizeKenyaPhone(whatsapp));
+                }}
+                placeholder="+254712345678"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sell-county" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                County *
+              </label>
+              <select
+                id="sell-county"
+                value={county}
+                onChange={(e) => handleCountyChange(e.target.value)}
+                className={inputClass}
+              >
+                {KENYA_COUNTIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="sell-town" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                Town *
+              </label>
+              <select
+                id="sell-town"
+                value={town}
+                onChange={(e) => setTown(e.target.value)}
+                className={inputClass}
+              >
+                {(KENYA_COUNTY_TOWNS[county] || [county]).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="sell-location" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                Shop / Street Location *
+              </label>
+              <input
+                id="sell-location"
+                type="text"
+                required
+                value={locationDetail}
+                onChange={(e) => setLocationDetail(e.target.value)}
+                placeholder="e.g. Luthuli Avenue, Building Name, Shop 4B"
+                className={inputClass}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="sell-description" className="block text-[12px] font-semibold text-slate-700 dark:text-[#D4D4D4] mb-1">
+                Business Details (Optional)
+              </label>
+              <textarea
+                id="sell-description"
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Tell buyers what products you sell..."
+                className="w-full p-3 border border-slate-200 dark:border-white/10 rounded-[8px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-[#737373] text-[13px] focus:outline-none focus:border-[#00C853]"
+              />
+            </div>
+
+            <div className="sm:col-span-2 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-2.5">
+              <p className="text-[12px] font-semibold text-slate-900 dark:text-white">
+                Supporting Documents (Optional — ID, Business Permit, or CR12)
+              </p>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 dark:border-white/15 bg-white hover:bg-slate-100 dark:bg-[#181818] rounded-[6px] cursor-pointer text-[12px] font-semibold text-slate-900 dark:text-white">
+                <Upload className="w-3.5 h-3.5 text-[#15803D] dark:text-[#4ADE80]" />
+                <span>{uploadingDoc ? 'Uploading...' : 'Attach Documents'}</span>
                 <input
                   type="file"
                   multiple
                   accept="image/*,application/pdf"
+                  disabled={uploadingDoc}
                   className="hidden"
-                  onChange={(e) => handleUploadDocs(e.target.files)}
+                  onChange={(e) => void handleUploadDocs(e.target.files)}
                 />
               </label>
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 dark:border-white/15 bg-white hover:bg-slate-100 dark:bg-[#181818] dark:hover:bg-[#2A2A2A] rounded-[6px] cursor-pointer text-[12.5px] font-medium text-slate-900 dark:text-white">
-                <ImageIcon className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
-                <span>{uploadingPhoto ? 'Uploading Photos...' : 'Upload Supporting Photos'}</span>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleUploadPhotos(e.target.files)}
+              {documentUrls.length > 0 && (
+                <DocumentsGallery
+                  documentUrls={documentUrls}
+                  photoUrls={[]}
+                  compact
+                  onRemoveDoc={(u) => setDocumentUrls((p) => p.filter((x) => x !== u))}
                 />
-              </label>
+              )}
             </div>
-            {(documentUrls.length > 0 || photoUrls.length > 0) && (
-              <DocumentsGallery
-                documentUrls={documentUrls}
-                photoUrls={photoUrls}
-                compact
-                onRemoveDoc={(u) => setDocumentUrls((p) => p.filter((x) => x !== u))}
-                onRemovePhoto={(u) => setPhotoUrls((p) => p.filter((x) => x !== u))}
-              />
-            )}
-          </div>
 
-          <div>
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Payout Method</label>
-            <select value={payoutMethod} onChange={(e) => setPayoutMethod(e.target.value as 'mpesa' | 'bank')} className={inputClass}>
-              <option value="mpesa">M-Pesa Till / Phone</option>
-              <option value="bank">Bank Account (EFT / PesaLink)</option>
-            </select>
-          </div>
-          <div>
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Payout Account (Masked/Ref)</label>
-            <input type="text" required value={payoutAccountMasked} onChange={(e) => setPayoutAccountMasked(e.target.value)} placeholder="e.g. M-Pesa 0712***678" className={inputClass} />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Business Description</label>
-            <textarea rows={3} required minLength={10} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe the retail products your business or brand sells..." className="w-full p-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-[#737373] focus:outline-none focus:border-[#1DB954]" />
-          </div>
-          <div className="sm:col-span-2 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-1.5 text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
-            <p className="font-bold text-slate-900 dark:text-white">
-              adBay Commission ({settings.defaultCommissionRate}% / {(settings.defaultCommissionRate / 100).toFixed(2)}) &amp; Weekly {settings.settlementDay || 'Monday'} Settlement Policy
-            </p>
-            <ul className="list-disc pl-4 space-y-1 text-[12px]">
-              <li>
-                Default marketplace commission is <strong className="text-slate-900 dark:text-white">{settings.defaultCommissionRate}%</strong> ({(settings.defaultCommissionRate / 100).toFixed(2)}) applied to actual product selling prices after applicable discounts. Delivery charges are excluded from commission.
-              </li>
-              <li>
-                Example: On a <strong className="text-slate-900 dark:text-white">KSh 10,000</strong> product order, adBay retains{' '}
-                <strong className="text-slate-900 dark:text-white">
-                  KSh {Math.round((10000 * settings.defaultCommissionRate) / 100).toLocaleString()}
-                </strong>{' '}
-                ({settings.defaultCommissionRate}%) and your net earnings are{' '}
-                <strong className="text-[#15803D] dark:text-[#1DB954]">
-                  KSh {(10000 - Math.round((10000 * settings.defaultCommissionRate) / 100)).toLocaleString()}
-                </strong>.
-              </li>
-              <li>
-                Weekly settlements run every <strong className="text-slate-900 dark:text-white">{settings.settlementDay || 'Monday'}</strong> for eligible completed orders. Disputed orders and open refund requests are withheld until resolved.
-              </li>
-            </ul>
-          </div>
-          {contactWarnings.length > 0 && (
-            <div className="sm:col-span-2 p-3 bg-amber-50 dark:bg-[#F59E0B]/10 border border-amber-300 dark:border-[#F59E0B]/30 rounded-[6px] space-y-2 text-[12px] text-amber-900 dark:text-[#FDE68A]">
-              <div className="flex items-start gap-2 font-semibold">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <div>
-                  <p>Similar or Registered Email / Phone Detected</p>
-                  <ul className="list-disc pl-4 font-normal mt-1 space-y-0.5">
-                    {contactWarnings.map((w) => (
-                      <li key={w}>{w}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-              <label className="flex items-center gap-2 font-medium cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={confirmedSimilarContact}
-                  onChange={(e) => setConfirmedSimilarContact(e.target.checked)}
-                  className="accent-[#1DB954]"
-                />
-                <span>Confirm this business email and phone belong to me and continue application</span>
-              </label>
+            <label className="sm:col-span-2 flex items-start gap-2 text-[12px] text-slate-600 dark:text-[#B3B3B3] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={agreedPolicy}
+                onChange={(e) => setAgreedPolicy(e.target.checked)}
+                className="mt-0.5 accent-[#00C853]"
+              />
+              <span>
+                I confirm these details are accurate and agree to adBay&apos;s Seller Terms ({settings.defaultCommissionRate}% commission on completed product orders).
+              </span>
+            </label>
+
+            {formError && (
+              <p className="sm:col-span-2 text-[12px] font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-[8px] px-3 py-2">
+                {formError}
+              </p>
+            )}
+
+            <div className="sm:col-span-2 flex flex-wrap gap-2">
+              {statusResult.state === 'rejected' && showReapplyForm && (
+                <button
+                  type="button"
+                  onClick={() => setShowReapplyForm(false)}
+                  className="px-4 h-11 rounded-full border border-slate-300 dark:border-white/20 text-slate-800 dark:text-white text-[13px] font-bold cursor-pointer"
+                >
+                  Back
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={submitting || uploadingDoc}
+                className="flex-1 h-11 bg-[#00C853] hover:bg-[#00B248] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-full flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>{submitting ? 'Submitting...' : 'Submit for Approval'}</span>
+              </button>
             </div>
-          )}
-          <label className="sm:col-span-2 flex items-center gap-2 text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
-            <input type="checkbox" checked={agreedPolicy} onChange={(e) => setAgreedPolicy(e.target.checked)} className="accent-[#1DB954]" />
-            <span>
-              I agree to the adBay Marketplace Seller Terms, the {settings.defaultCommissionRate}% marketplace commission policy, weekly {settings.settlementDay || 'Monday'} settlement schedule, and B2C retail standards.
-            </span>
-          </label>
-          <div className="sm:col-span-2">
-            <button
-              type="submit"
-              disabled={submitting || (contactWarnings.length > 0 && !confirmedSimilarContact)}
-              className="w-full py-2.5 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 text-black font-bold rounded-[6px] flex items-center justify-center gap-2"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>{submitting ? 'Submitting Application...' : 'Submit Application for Approval'}</span>
-            </button>
-          </div>
-        </form>
-      </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

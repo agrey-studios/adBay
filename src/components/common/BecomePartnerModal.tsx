@@ -1,5 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,17 +6,24 @@ import {
   Building2,
   CheckCircle2,
   FileText,
+  Loader2,
   MapPin,
   Store,
   Upload,
   X,
 } from 'lucide-react';
+import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { KENYA_COUNTIES, KENYA_COUNTY_TOWNS } from '../../data/kenyaLocations';
 import { useMarketplace } from '../../context/MarketplaceContext';
-import { uploadMarketplaceFile } from '../../lib/firebase';
+import { db, uploadMarketplaceFile } from '../../lib/firebase';
 import { submitPartnerApplication } from '../../services/logisticsService';
+import {
+  resolveSellPageStatus,
+  type SellPageStatusResult,
+} from '../../lib/sellApplicationStatus';
+import { SellStatusPanel } from '../sell/SellStatusPanel';
 import type { PartnerApplication, PartnerApplicationCategory } from '../../types/logistics';
-import type { VehicleKind } from '../../types/marketplace';
+import type { Seller, UserProfile, VehicleKind } from '../../types/marketplace';
 
 interface BecomePartnerModalProps {
   open: boolean;
@@ -67,7 +73,19 @@ export function BecomePartnerModal({
   initialCategory = null,
   onClose,
 }: BecomePartnerModalProps) {
-  const { user, userProfile, showToast } = useMarketplace();
+  const {
+    user,
+    userProfile,
+    isAdmin,
+    hasLogisticsPortalAccess,
+    courierProfile,
+    myCourierProfile,
+    showToast,
+  } = useMarketplace();
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [statusResult, setStatusResult] = useState<SellPageStatusResult | null>(null);
+  const [allowReapply, setAllowReapply] = useState(false);
+  const submittingRef = useRef(false);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(initialCategory ? 2 : 1);
   const [category, setCategory] = useState<PartnerApplicationCategory>(initialCategory || 'seller');
@@ -122,7 +140,69 @@ export function BecomePartnerModal({
     setPhone((prev) => prev || userProfile?.phone || '');
     setApplicationRef('');
     setFormError('');
-  }, [open, initialCategory, user, userProfile]);
+    setAllowReapply(false);
+
+    if (!user) {
+      setStatusResult({ state: 'guest', appliedDate: '' });
+      setCheckingStatus(false);
+      return;
+    }
+
+    let active = true;
+    setCheckingStatus(true);
+    Promise.all([
+      getDoc(doc(db, 'sellers', user.uid)).catch(() => null),
+      getDoc(doc(db, 'users', user.uid)).catch(() => null),
+      getDocs(
+        query(
+          collection(db, 'partner_applications'),
+          where('applicantUid', '==', user.uid),
+          limit(10)
+        )
+      ).catch(() => null),
+    ])
+      .then(([sellerSnap, userSnap, appsSnap]) => {
+        if (!active) return;
+        const sellerDoc = sellerSnap?.exists()
+          ? ({ id: sellerSnap.id, ...(sellerSnap.data() as Omit<Seller, 'id'>) } as Seller)
+          : null;
+        const freshProfile = userSnap?.exists()
+          ? ({ uid: userSnap.id, ...(userSnap.data() as Omit<UserProfile, 'uid'>) } as UserProfile)
+          : userProfile;
+        const applications = appsSnap
+          ? appsSnap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<PartnerApplication, 'id'>),
+            }))
+          : [];
+        const resolved = resolveSellPageStatus({
+          isAuthenticated: true,
+          userProfile: freshProfile,
+          sellerDoc,
+          applications,
+          isAdmin,
+          hasLogisticsPortalAccess,
+          hasCourierAccess: Boolean(courierProfile || myCourierProfile),
+        });
+        setStatusResult(resolved);
+        if (resolved.state === 'rejected' && resolved.prefill) {
+          setBusinessName(resolved.prefill.storeName || '');
+          setContactName(resolved.prefill.fullName || user.displayName || '');
+          setPhone(resolved.prefill.phone || '');
+          setAddress(resolved.prefill.location || '');
+          setDescription(resolved.prefill.description || '');
+          setRegistrationNumber(resolved.prefill.idDocumentRef || '');
+          setDocumentUrls(resolved.prefill.documentUrls || []);
+        }
+      })
+      .finally(() => {
+        if (active) setCheckingStatus(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [open, initialCategory, user, userProfile, isAdmin, hasLogisticsPortalAccess, courierProfile, myCourierProfile]);
 
   useEffect(() => {
     if (!open) return;
@@ -205,12 +285,13 @@ export function BecomePartnerModal({
   };
 
   const handleSubmit = async () => {
-    if (!user) return;
+    if (!user || submittingRef.current || submitting) return;
     if (!agreedTerms) {
       setFormError('Please confirm that your details are accurate before submitting.');
       return;
     }
     setFormError('');
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const maskedPayout = payoutAccount.trim()
@@ -301,6 +382,7 @@ export function BecomePartnerModal({
     } catch {
       setFormError('Unable to submit your application right now. Please try again.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -333,16 +415,18 @@ export function BecomePartnerModal({
         <div className="bg-[#171717] text-white px-5 py-3.5 flex items-center justify-between gap-3">
           <div>
             <h2 id="become-partner-modal-title" className="text-[16px] font-extrabold tracking-tight">
-              Become Partner
+              Sell on adBay
             </h2>
             <p className="text-[11.5px] text-white/75">
-              {step === 1
-                ? 'Step 1 of 3 · Choose your partner category'
-                : step === 2
-                  ? `Step 2 of 3 · ${selectedLabel} details`
-                  : step === 3
-                    ? 'Step 3 of 3 · Documents & submit for admin registration'
-                    : 'Application received'}
+              {statusResult && statusResult.state !== 'new_user' && !(statusResult.state === 'rejected' && allowReapply)
+                ? 'Account status'
+                : step === 1
+                  ? 'Step 1 of 3 · Choose your category'
+                  : step === 2
+                    ? `Step 2 of 3 · ${selectedLabel} details`
+                    : step === 3
+                      ? 'Step 3 of 3 · Documents & submit for approval'
+                      : 'Application received'}
             </p>
           </div>
           <button
@@ -356,7 +440,10 @@ export function BecomePartnerModal({
         </div>
 
         {/* Step Indicator */}
-        {step < 4 && (
+        {user &&
+          !checkingStatus &&
+          (!statusResult || statusResult.state === 'new_user' || (statusResult.state === 'rejected' && allowReapply)) &&
+          step < 4 && (
           <div className="px-5 pt-3 pb-2 border-b border-slate-200 dark:border-white/10 flex items-center gap-2 text-[11.5px] font-semibold">
             {[
               { id: 1, label: '1. Partner Type' },
@@ -381,23 +468,20 @@ export function BecomePartnerModal({
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4 text-[13px]">
-          {!user ? (
-            <div className="text-center py-6 space-y-3">
-              <Building2 className="w-10 h-10 text-[#171717] dark:text-[#9DFC03] mx-auto" />
-              <h3 className="text-[16px] font-bold text-slate-900 dark:text-white">
-                Sign in to apply as an adBay Partner
-              </h3>
-              <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3] max-w-md mx-auto">
-                Only administrators can register partner accounts. Sign in to submit your Seller, Courier, or Logistics Partner application for review.
+          {checkingStatus ? (
+            <div className="text-center py-10 space-y-2">
+              <Loader2 className="w-7 h-7 animate-spin text-[#00C853] mx-auto" />
+              <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
+                Checking your account status...
               </p>
-              <Link
-                to="/auth"
-                onClick={onClose}
-                className="inline-block px-5 py-2.5 bg-[#9DFC03] hover:bg-[#8de600] text-[#171717] font-bold rounded-[6px] text-[13px]"
-              >
-                Sign In / Create Account
-              </Link>
             </div>
+          ) : !user || (statusResult && statusResult.state !== 'new_user' && !(statusResult.state === 'rejected' && allowReapply)) ? (
+            <SellStatusPanel
+              compact
+              status={statusResult || { state: 'guest', appliedDate: '' }}
+              onEditReapply={() => setAllowReapply(true)}
+              onNavigateAction={onClose}
+            />
           ) : step === 1 ? (
             <div className="space-y-4">
               <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
@@ -897,7 +981,10 @@ export function BecomePartnerModal({
         </div>
 
         {/* Footer Actions */}
-        {user && step < 4 && (
+        {user &&
+          !checkingStatus &&
+          (!statusResult || statusResult.state === 'new_user' || (statusResult.state === 'rejected' && allowReapply)) &&
+          step < 4 && (
           <div className="px-4 py-2.5 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#141414] flex items-center justify-between gap-2">
             {step > 1 ? (
               <button

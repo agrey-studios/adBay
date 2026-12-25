@@ -347,7 +347,7 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
           to="/sell"
           className="block w-full py-1.5 text-center bg-[#171717] hover:bg-[#262626] text-[#9DFC03] font-bold text-[12px] rounded-full transition-colors"
         >
-          Apply as Seller
+          Sell on adBay
         </Link>
       </div>
     </div>
@@ -572,21 +572,18 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
 
       {!isAdmin && (
         <div className="border-t border-slate-200 dark:border-white/10 pt-3">
-          <p className={sectionLabelCls}>Partner With adBay</p>
+          <p className={sectionLabelCls}>Sell With adBay</p>
           <nav className="space-y-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                onCloseMobile?.();
-                openBecomePartnerModal();
-              }}
-              className={`w-full text-left cursor-pointer ${linkCls(false)}`}
+            <Link
+              to="/sell"
+              onClick={onCloseMobile}
+              className={`w-full text-left ${linkCls(location.pathname === '/sell')}`}
             >
               <span className="inline-flex items-center gap-2">
                 <Store className="w-4 h-4 text-emerald-600 dark:text-[#1DB954]" />
-                <span>Become a Seller</span>
+                <span>Become Seller</span>
               </span>
-            </button>
+            </Link>
           </nav>
         </div>
       )}
@@ -704,19 +701,16 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
               </Link>
             )}
             {!isAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  onCloseMobile();
-                  openBecomePartnerModal('seller');
-                }}
-                className={`w-full text-left cursor-pointer ${linkCls(false)}`}
+              <Link
+                to="/sell"
+                onClick={onCloseMobile}
+                className={`w-full text-left ${linkCls(location.pathname === '/sell')}`}
               >
                 <span className="inline-flex items-center gap-2">
                   <Store className="w-4 h-4 text-emerald-600 dark:text-[#4ADE80] shrink-0" />
-                  <span>Become a Seller</span>
+                  <span>Become Seller</span>
                 </span>
-              </button>
+              </Link>
             )}
             <PWAInstallButton
               variant="menu-item"

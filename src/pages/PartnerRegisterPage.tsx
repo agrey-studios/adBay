@@ -283,8 +283,8 @@ export function PartnerRegisterPage() {
     return (
       <div className="max-w-lg mx-auto px-4 py-12 text-center">
         <SeoHead
-          title="Become Partner | adBay"
-          description="Submit your partner application to join adBay as a Seller, Courier, or Logistics Partner."
+          title="Sell on adBay | adBay"
+          description="Submit your application to join adBay as a Seller, Courier, or Logistics Partner."
         />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 space-y-4">
           <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#9dfc03] mx-auto" />
@@ -292,14 +292,14 @@ export function PartnerRegisterPage() {
             Admin-Only Partner Registration
           </h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Only adBay administrators register partner accounts directly. Apply through the multistep partner application form and our team will review and activate your account.
+            Only adBay administrators register partner accounts directly. Apply through the application form and our team will review and activate your account.
           </p>
           <button
             type="button"
             onClick={() => openBecomePartnerModal('logistics_partner')}
             className="inline-flex items-center justify-center px-5 py-2.5 bg-[#9dfc03] hover:bg-[#8de600] text-[#171717] font-bold rounded-full text-[13px] cursor-pointer"
           >
-            Become Partner
+            Sell on adBay
           </button>
         </div>
       </div>

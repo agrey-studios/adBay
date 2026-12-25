@@ -27,6 +27,7 @@ import { RoleActionButton } from '../common/RoleActionButton';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { formatKES } from '../../utils/format';
 import { maskEmail } from '../../utils/privacy';
+import { getSellCtaTarget } from '../../lib/sellApplicationStatus';
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
@@ -54,6 +55,7 @@ export function Header({
     products,
     cart,
     wishlistIds,
+    openGuestAuthSheet,
     notifications,
     unreadNotificationCount,
     markNotificationRead,
@@ -593,25 +595,42 @@ export function Header({
                 )}
               </div>
 
-              {/* Mobile User Avatar ONLY (34x34px, bg #4C1D95, white text, border 1px #84CC16) */}
-              {user && (
-                <Link
-                  to="/account"
-                  aria-label="My Account"
-                  title={firstName}
-                  className="lg:hidden w-[34px] h-[34px] rounded-full overflow-hidden border border-[#84CC16] shrink-0 flex items-center justify-center bg-[#4C1D95] text-white text-[13px] font-bold"
-                >
-                  {userProfile?.photoUrl || user.photoURL ? (
-                    <img
-                      src={userProfile?.photoUrl || user.photoURL || ''}
-                      alt={firstName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span>{firstName.slice(0, 1).toUpperCase()}</span>
-                  )}
-                </Link>
+              {/* Mobile User Avatar or Sign In */}
+              {user ? (
+                <>
+                  <Link
+                    to="/account"
+                    aria-label="My Account"
+                    title={firstName}
+                    className="lg:hidden w-[34px] h-[34px] rounded-full overflow-hidden border border-[#84CC16] shrink-0 flex items-center justify-center bg-[#4C1D95] text-white text-[13px] font-bold"
+                  >
+                    {userProfile?.photoUrl || user.photoURL ? (
+                      <img
+                        src={userProfile?.photoUrl || user.photoURL || ''}
+                        alt={firstName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span>{firstName.slice(0, 1).toUpperCase()}</span>
+                    )}
+                  </Link>
+                </>
+              ) : (
+                <div className="lg:hidden flex items-center gap-[4px] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openGuestAuthSheet({
+                        title: 'Sign in to adBay',
+                        subtitle: 'Sign in to message sellers, save favourites, and sell on adBay.',
+                      })
+                    }
+                    className="h-[30px] px-2 rounded-full border border-[#E5E7EB] bg-white text-[#171717] text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                  >
+                    Sign In
+                  </button>
+                </div>
               )}
 
               {/* Mobile Menu Button (36x36px, icon 20x20px, border 1px #E5E7EB, white bg) */}
@@ -628,7 +647,8 @@ export function Header({
 
               {/* User Profile / Account Dropdown (Desktop — FIRST NAME ONLY) */}
               {user ? (
-                <div ref={accountMenuRef} className="relative hidden lg:block">
+                <div className="hidden lg:flex items-center gap-2 shrink-0">
+                  <div ref={accountMenuRef} className="relative">
                   <button
                     type="button"
                     onClick={() => {
@@ -698,17 +718,14 @@ export function Header({
                           <span>Wishlist ({wishlistCount})</span>
                         </Link>
                         {!isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAccountOpen(false);
-                              openBecomePartnerModal();
-                            }}
-                            className="w-full flex items-center gap-2.5 h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px] md:h-auto md:min-h-0 md:px-4 md:py-2 md:text-[12.5px] text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] cursor-pointer text-left"
+                          <Link
+                            to={getSellCtaTarget({ isAuthenticated: true, sellerDoc: sellerProfile }).to}
+                            onClick={() => setAccountOpen(false)}
+                            className="w-full flex items-center gap-2.5 h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px] md:h-auto md:min-h-0 md:px-4 md:py-2 md:text-[12.5px] text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] text-left"
                           >
                             <Store className="w-[18px] h-[18px] md:w-4 md:h-4 text-emerald-600 dark:text-[#9DFC03] shrink-0" />
-                            <span>Become a Seller</span>
-                          </button>
+                            <span>Become Seller</span>
+                          </Link>
                         )}
                         <PWAInstallButton
                           variant="menu-item"
@@ -731,17 +748,20 @@ export function Header({
                       </div>
                     </div>
                   )}
+                  </div>
                 </div>
               ) : (
-                <Link
-                  to="/auth"
-                  className="hidden lg:inline-flex items-center gap-2 h-10 pl-1.5 pr-3.5 rounded-full border border-[#171717] dark:border-[#9DFC03] bg-white hover:bg-[#171717] text-[#171717] hover:text-[#9DFC03] dark:bg-transparent dark:text-[#9DFC03] dark:hover:bg-[#9DFC03] dark:hover:text-[#171717] text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0"
-                >
-                  <span className="w-7 h-7 rounded-full bg-[#9DFC03] text-[#171717] flex items-center justify-center shrink-0">
-                    <UserIcon className="w-4 h-4" />
-                  </span>
-                  <span>Log in</span>
-                </Link>
+                <div className="hidden lg:flex items-center gap-2 shrink-0">
+                  <Link
+                    to="/auth"
+                    className="inline-flex items-center gap-2 h-10 pl-1.5 pr-3.5 rounded-full border border-[#171717] dark:border-[#9DFC03] bg-white hover:bg-[#171717] text-[#171717] hover:text-[#9DFC03] dark:bg-transparent dark:text-[#9DFC03] dark:hover:bg-[#9DFC03] dark:hover:text-[#171717] text-[12.5px] font-bold transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span className="w-7 h-7 rounded-full bg-[#9DFC03] text-[#171717] flex items-center justify-center shrink-0">
+                      <UserIcon className="w-4 h-4" />
+                    </span>
+                    <span>Sign In</span>
+                  </Link>
+                </div>
               )}
             </div>
           </div>

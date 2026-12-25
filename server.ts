@@ -44,6 +44,15 @@ import type {
   PickupStation,
 } from './src/types/logistics.ts';
 import type { AdminRecord, UserProfile } from './src/types/marketplace.ts';
+import {
+  computeProductRecommendationsCache,
+  DEFAULT_RECOMMENDATION_CONFIG,
+  type OrderCoPurchaseInput,
+  type ProductRecommendationCacheEntry,
+  RECOMMENDATION_CACHE_TTL_MS,
+  type RecommendationAdminConfig,
+  type RecommendationStats,
+} from './src/lib/recommendations.ts';
 
 dotenv.config();
 
@@ -415,6 +424,174 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
     });
   });
 
+  // Public authoritative server clock endpoint for Flash Sale Nairobi (EAT, UTC+3) sync
+  router.get('/time', (_req, res) => {
+    const serverTimeMs = Date.now();
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({
+      ok: true,
+      serverTimeMs,
+      isoUtc: new Date(serverTimeMs).toISOString(),
+      timezone: 'Africa/Nairobi',
+      utcOffsetMinutes: 180,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Product Recommendations Engine (daily cached co-purchase + anonymised stats)
+  // ---------------------------------------------------------------------------
+  let recAdminConfig: RecommendationAdminConfig = {
+    complementaryCategories: { ...DEFAULT_RECOMMENDATION_CONFIG.complementaryCategories },
+    disabledCategories: [],
+    pinnedPairs: [],
+    blockedPairs: [],
+    sponsoredProductIds: [],
+  };
+  let recCache: Record<string, ProductRecommendationCacheEntry> = {};
+  let recCacheUpdatedAtMs = 0;
+  const recStats: RecommendationStats = {
+    fbt: { impressions: 0, clicks: 0, addToCart: 0, purchases: 0 },
+    also_bought: { impressions: 0, clicks: 0, addToCart: 0, purchases: 0 },
+    cacheUpdatedAtMs: 0,
+    cachedProductsCount: 0,
+  };
+
+  router.get('/recommendations/config', (_req, res) => {
+    res.json({ ok: true, config: recAdminConfig });
+  });
+
+  router.put(
+    '/recommendations/config',
+    requireAuth,
+    requirePermission('promotions', 'edit'),
+    (req: AuthedRequest, res: Response) => {
+      const body = (req.body || {}) as Partial<RecommendationAdminConfig>;
+      const cleanStrList = (arr: unknown, max = 100) =>
+        Array.isArray(arr)
+          ? arr
+              .filter((v): v is string => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= 128)
+              .map((v) => v.trim())
+              .slice(0, max)
+          : [];
+      const cleanPairs = (arr: unknown) =>
+        Array.isArray(arr)
+          ? arr
+              .filter(
+                (p): p is { sourceProductId: string; targetProductId: string } =>
+                  Boolean(p) &&
+                  typeof (p as { sourceProductId?: unknown }).sourceProductId === 'string' &&
+                  typeof (p as { targetProductId?: unknown }).targetProductId === 'string' &&
+                  isValidSafeId((p as { sourceProductId: string }).sourceProductId) &&
+                  isValidSafeId((p as { targetProductId: string }).targetProductId)
+              )
+              .slice(0, 100)
+          : [];
+      const cleanCatMap: Record<string, string[]> = {};
+      if (body.complementaryCategories && typeof body.complementaryCategories === 'object') {
+        for (const [k, v] of Object.entries(body.complementaryCategories).slice(0, 60)) {
+          if (typeof k === 'string' && k.trim().length <= 80) {
+            cleanCatMap[k.trim()] = cleanStrList(v, 15);
+          }
+        }
+      }
+
+      recAdminConfig = {
+        complementaryCategories:
+          Object.keys(cleanCatMap).length > 0 ? cleanCatMap : recAdminConfig.complementaryCategories,
+        disabledCategories:
+          body.disabledCategories !== undefined
+            ? cleanStrList(body.disabledCategories, 60)
+            : recAdminConfig.disabledCategories,
+        pinnedPairs:
+          body.pinnedPairs !== undefined ? cleanPairs(body.pinnedPairs) : recAdminConfig.pinnedPairs,
+        blockedPairs:
+          body.blockedPairs !== undefined ? cleanPairs(body.blockedPairs) : recAdminConfig.blockedPairs,
+        sponsoredProductIds:
+          body.sponsoredProductIds !== undefined
+            ? cleanStrList(body.sponsoredProductIds, 80)
+            : recAdminConfig.sponsoredProductIds,
+      };
+      res.json({ ok: true, config: recAdminConfig });
+    }
+  );
+
+  router.get('/recommendations/cache/:productId', (req, res) => {
+    const productId = String(req.params.productId || '');
+    if (!isValidSafeId(productId)) {
+      res.status(400).json({ ok: false, message: 'Invalid productId.' });
+      return;
+    }
+    const isStale = Date.now() - recCacheUpdatedAtMs > RECOMMENDATION_CACHE_TTL_MS;
+    res.json({
+      ok: true,
+      entry: recCache[productId] || null,
+      cacheUpdatedAtMs: recCacheUpdatedAtMs,
+      isStale,
+    });
+  });
+
+  router.post(
+    '/recommendations/refresh',
+    requireAuth,
+    requirePermission('promotions', 'edit'),
+    (req: AuthedRequest, res: Response) => {
+      const { orders } = (req.body || {}) as { orders?: OrderCoPurchaseInput[] };
+      const safeOrders = Array.isArray(orders) ? orders.slice(0, 5000) : [];
+      const now = Date.now();
+      recCache = computeProductRecommendationsCache(safeOrders, now);
+      recCacheUpdatedAtMs = now;
+      recStats.cacheUpdatedAtMs = now;
+      recStats.cachedProductsCount = Object.keys(recCache).length;
+      res.json({
+        ok: true,
+        cachedProductsCount: recStats.cachedProductsCount,
+        cacheUpdatedAtMs: recCacheUpdatedAtMs,
+      });
+    }
+  );
+
+  // Anonymised aggregate event counter (zero PII stored)
+  router.post('/recommendations/event', (req, res) => {
+    const { section, event, productId } = (req.body || {}) as {
+      section?: unknown;
+      event?: unknown;
+      productId?: unknown;
+    };
+    if (
+      (section !== 'fbt' && section !== 'also_bought') ||
+      (event !== 'impression' &&
+        event !== 'click' &&
+        event !== 'add_to_cart' &&
+        event !== 'purchase') ||
+      !isValidSafeId(productId)
+    ) {
+      res.status(400).json({ ok: false, message: 'Invalid event payload.' });
+      return;
+    }
+    const bucket = recStats[section];
+    if (event === 'impression') bucket.impressions += 1;
+    else if (event === 'click') bucket.clicks += 1;
+    else if (event === 'add_to_cart') bucket.addToCart += 1;
+    else if (event === 'purchase') bucket.purchases += 1;
+    res.json({ ok: true });
+  });
+
+  router.get(
+    '/recommendations/admin/stats',
+    requireAuth,
+    requirePermission('promotions', 'view'),
+    (_req: AuthedRequest, res: Response) => {
+      res.json({
+        ok: true,
+        stats: {
+          ...recStats,
+          cacheUpdatedAtMs: recCacheUpdatedAtMs,
+          cachedProductsCount: Object.keys(recCache).length,
+        },
+      });
+    }
+  );
+
   // Protected RBAC verification endpoint (evaluates caller token + Firestore role & permissions)
   router.get('/admin/rbac/check', requireAuth, async (req: AuthedRequest, res: Response) => {
     const moduleKey = String(req.query.module || 'overview') as AdminModuleKey;
@@ -729,7 +906,12 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
       await Promise.all([
         ...sellerIds.map(async (sid) => {
           const storeDoc = await fetchFirestoreDocWithToken('stores', sid, token);
-          if (storeDoc && typeof storeDoc.commissionRate === 'number' && storeDoc.commissionRate > 0) {
+          if (
+            storeDoc &&
+            typeof storeDoc.commissionRate === 'number' &&
+            storeDoc.commissionRate >= 0 &&
+            storeDoc.commissionRate <= 50
+          ) {
             sellerRates[sid] = storeDoc.commissionRate;
             if (typeof storeDoc.ownerId === 'string' && storeDoc.ownerId) {
               sellerRates[storeDoc.ownerId] = storeDoc.commissionRate;

@@ -300,14 +300,14 @@ export function CourierDashboardPage() {
             Courier Partner Applications
           </h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Only adBay administrators register courier accounts directly. Submit your application through the guided Become Partner form.
+            Only adBay administrators register courier accounts directly. Submit your application through the guided Sell on adBay form.
           </p>
           <button
             type="button"
             onClick={() => openBecomePartnerModal('courier')}
             className="inline-flex items-center justify-center px-5 py-2.5 bg-[#9dfc03] hover:bg-[#8de600] text-[#171717] text-[13px] font-bold rounded-full cursor-pointer"
           >
-            Become Partner
+            Sell on adBay
           </button>
         </div>
       </div>

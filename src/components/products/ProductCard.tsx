@@ -37,12 +37,16 @@ interface ProductCardProps {
   compact?: boolean;
   accentColor?: string;
   showStockBar?: boolean;
+  hideCounts?: boolean;
+  onCardClick?: () => void;
 }
 
 export function ProductCard({
   product,
   accentColor = '#15803D',
   showStockBar = false,
+  hideCounts = false,
+  onCardClick,
 }: ProductCardProps) {
   const { addToCart, toggleWishlist, wishlistIds, showToast } = useMarketplace();
   const [imgError, setImgError] = useState(false);
@@ -98,6 +102,7 @@ export function ProductCard({
       <div className="relative">
         <Link
           to={`/product/${product.slug}`}
+          onClick={onCardClick}
           className="block relative aspect-square bg-white dark:bg-[#242424] rounded-[8px] overflow-hidden"
         >
           {product.images[0] && !imgError ? (
@@ -154,27 +159,40 @@ export function ProductCard({
         {/* Exact 2-Line Product Title with fixed 2-line height and full-title tooltip */}
         <Link
           to={`/product/${product.slug}`}
+          onClick={onCardClick}
           title={product.name}
           className="product-title-2lines text-[13px] lg:text-[14px] font-bold leading-[1.3] text-slate-950 dark:text-white hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors break-words"
         >
           {product.name}
         </Link>
 
-        {/* Stars (12px) + Rating + Count (11px grey, 1 line) */}
-        <div className="flex items-center gap-1 text-[11px] leading-none text-slate-500 dark:text-[#B3B3B3] whitespace-nowrap overflow-hidden">
-          <StarRating
-            rating={product.ratingAvg ?? 4.5}
-            size="xs"
-            showScore
-            scoreClassName="text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3]"
-          />
-          <span className="tabular-nums text-[11px]">({product.reviewCount ?? 0})</span>
-          {!product.isDemo && (product.reviewCount ?? 0) > 0 && (
-            <span className="text-[10px] font-semibold text-[#15803D] dark:text-[#4ADE80] truncate">
-              · Verified Purchase
-            </span>
-          )}
-        </div>
+        {/* Stars (12px) + Rating + Count (hidden in Users Also Bought to avoid showing counts) */}
+        {!hideCounts ? (
+          <div className="flex items-center gap-1 text-[11px] leading-none text-slate-500 dark:text-[#B3B3B3] whitespace-nowrap overflow-hidden">
+            <StarRating
+              rating={product.ratingAvg ?? 4.5}
+              size="xs"
+              showScore
+              scoreClassName="text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3]"
+            />
+            <span className="tabular-nums text-[11px]">({product.reviewCount ?? 0})</span>
+            {!product.isDemo && (product.reviewCount ?? 0) > 0 && (
+              <span className="text-[10px] font-semibold text-[#15803D] dark:text-[#4ADE80] truncate">
+                · Verified Purchase
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 text-[11px] leading-none text-slate-500 dark:text-[#B3B3B3] whitespace-nowrap overflow-hidden">
+            <span className="capitalize truncate">{product.condition}</span>
+            {product.deliveryLocations?.[0] && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="truncate">{product.deliveryLocations[0]}</span>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Price + Old Price + Stock Bar + Compact Pill Add to Cart */}
         <div className="mt-auto pt-[2px] flex flex-col gap-[6px]">

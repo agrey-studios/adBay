@@ -143,11 +143,11 @@ export function CartPage() {
   );
 
   const subtotalKES = sellerGroups.reduce((s, g) => s + g.subtotalKES, 0);
-  const baseDeliveryKES = sellerGroups.reduce((s, g) => s + g.deliveryFeeKES, 0);
+  const hasDeliveryLocation = Boolean(deliverySelection?.isValid);
   const deliveryKES =
-    deliverySelection && enrichedItems.length > 0
+    hasDeliveryLocation && deliverySelection && enrichedItems.length > 0
       ? deliverySelection.deliveryFeeKES
-      : baseDeliveryKES;
+      : 0;
 
   const discountKES = useMemo(() => {
     if (!appliedCoupon || subtotalKES < appliedCoupon.minSpendKES) return 0;
@@ -310,10 +310,17 @@ export function CartPage() {
                     <Store className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
                     <span>Shipment from {group.sellerName}</span>
                   </div>
-                  <span className="text-slate-600 dark:text-[#B3B3B3] inline-flex items-center gap-1 font-medium">
-                    <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-                    {deliverySelection?.method === 'pickup_station' ? 'Pickup' : 'Delivery'}: {formatKES(deliverySelection?.method === 'pickup_station' ? Math.round(deliveryKES / Math.max(1, sellerGroups.length)) : group.deliveryFeeKES)}
-                  </span>
+                  {hasDeliveryLocation ? (
+                    <span className="text-slate-600 dark:text-[#B3B3B3] inline-flex items-center gap-1 font-medium">
+                      <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
+                      {deliverySelection?.method === 'pickup_station' ? 'Pickup' : 'Delivery'}: {formatKES(deliverySelection?.method === 'pickup_station' ? Math.round(deliveryKES / Math.max(1, sellerGroups.length)) : group.deliveryFeeKES)}
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 dark:text-[#B3B3B3] inline-flex items-center gap-1 font-medium">
+                      <Truck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      Select pickup location
+                    </span>
+                  )}
                 </div>
 
                 <div className="divide-y divide-slate-200 dark:divide-white/10">
@@ -543,10 +550,16 @@ export function CartPage() {
               </div>
               <div className="flex justify-between">
                 <dt className="text-slate-600 dark:text-[#B3B3B3]">
-                  Delivery ({sellerGroups.length}) · {deliverySelection?.etaText || 'Select option'}
+                  {hasDeliveryLocation
+                    ? `Delivery (${sellerGroups.length}) · ${deliverySelection?.etaText || ''}`
+                    : `Delivery (${sellerGroups.length})`}
                 </dt>
                 <dd className="font-semibold text-slate-900 dark:text-white tabular-nums shrink-0">
-                  {formatKES(deliveryKES)}
+                  {hasDeliveryLocation ? (
+                    formatKES(deliveryKES)
+                  ) : (
+                    <span className="text-slate-500 dark:text-[#B3B3B3] font-medium">Set location</span>
+                  )}
                 </dd>
               </div>
               {discountKES > 0 && (

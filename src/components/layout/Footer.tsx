@@ -15,6 +15,12 @@ export function Footer() {
 
         <div className="flex items-center gap-4">
           <Link
+            to="/sell"
+            className="font-semibold text-[#15803D] dark:text-[#4ADE80] hover:underline transition-colors"
+          >
+            Sell on adBay
+          </Link>
+          <Link
             to="/page/terms-and-conditions"
             className="font-medium hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors"
           >

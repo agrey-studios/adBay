@@ -1,4 +1,4 @@
-const CACHE_NAME = 'adbay-pwa-v6';
+const CACHE_NAME = 'adbay-pwa-v7';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -35,9 +35,45 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  e.respondWith(
-    fetch(e.request).catch(() => caches.match(e.request))
-  );
+  // Immutable Vite hashed bundles: cache-first for instant loads
+  if (url.pathname.startsWith('/assets/')) {
+    e.respondWith(
+      caches.match(e.request).then(
+        (cached) =>
+          cached ||
+          fetch(e.request).then((res) => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy));
+            }
+            return res;
+          })
+      )
+    );
+    return;
+  }
+
+  // Static images & icons: stale-while-revalidate
+  if (url.pathname.startsWith('/icons/') || url.pathname.startsWith('/src/assets/images/')) {
+    e.respondWith(
+      caches.match(e.request).then((cached) => {
+        const networkFetch = fetch(e.request)
+          .then((res) => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy));
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || networkFetch;
+      })
+    );
+    return;
+  }
+
+  // HTML navigations & other requests: network-first with cache fallback
+  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
 });
 
 self.addEventListener('push', (e) => {

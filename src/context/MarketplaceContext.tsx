@@ -26,6 +26,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import { getPublicProductView, getPublicStoreView } from '../lib/sellerContinuity';
 import {
   ActiveRoleOption,
   AdminModuleKey,
@@ -79,6 +80,7 @@ import {
   DEFAULT_LOGISTICS_BRANCHES,
   DEFAULT_PICKUP_STATIONS,
 } from '../data/kenyaLocations';
+import { resetDeliveryPreference } from '../utils/deliveryPreference';
 import {
   DEFAULT_FAQS,
   DEFAULT_SITE_CONTENT,
@@ -184,6 +186,20 @@ interface MarketplaceContextValue {
   partnerModalInitialCategory: PartnerApplicationCategory | null;
   openBecomePartnerModal: (category?: PartnerApplicationCategory | null) => void;
   closeBecomePartnerModal: () => void;
+  guestAuthSheet: {
+    open: boolean;
+    title: string;
+    subtitle?: string;
+    returnUrl?: string;
+    onAuthenticated?: () => void;
+  } | null;
+  openGuestAuthSheet: (opts?: {
+    title?: string;
+    subtitle?: string;
+    returnUrl?: string;
+    onAuthenticated?: () => void;
+  }) => void;
+  closeGuestAuthSheet: () => void;
 }
 
 const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
@@ -211,6 +227,32 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [partnerModalOpen, setPartnerModalOpen] = useState(false);
   const [partnerModalInitialCategory, setPartnerModalInitialCategory] =
     useState<PartnerApplicationCategory | null>(null);
+  const [guestAuthSheet, setGuestAuthSheet] = useState<{
+    open: boolean;
+    title: string;
+    subtitle?: string;
+    returnUrl?: string;
+    onAuthenticated?: () => void;
+  } | null>(null);
+
+  const openGuestAuthSheet = useCallback(
+    (opts?: {
+      title?: string;
+      subtitle?: string;
+      returnUrl?: string;
+      onAuthenticated?: () => void;
+    }) => {
+      setGuestAuthSheet({
+        open: true,
+        title: opts?.title || 'Sign in to contact seller',
+        subtitle: opts?.subtitle,
+        returnUrl: opts?.returnUrl,
+        onAuthenticated: opts?.onAuthenticated,
+      });
+    },
+    []
+  );
+  const closeGuestAuthSheet = useCallback(() => setGuestAuthSheet(null), []);
 
   const openBecomePartnerModal = useCallback((category?: PartnerApplicationCategory | null) => {
     setPartnerModalInitialCategory(category ?? null);
@@ -450,7 +492,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     const unsubProducts = onSnapshot(
       query(collection(db, 'products'), where('status', '==', 'active')),
       (snap) => {
-        setLiveProducts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })));
+        setLiveProducts(
+          snap.docs.map((d) =>
+            getPublicProductView({ id: d.id, ...(d.data() as Omit<Product, 'id'>) })
+          )
+        );
         setCatalogReady(true);
       },
       (err) => {
@@ -460,8 +506,13 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     );
 
     const unsubStores = onSnapshot(
-      query(collection(db, 'stores'), where('status', '==', 'approved')),
-      (snap) => setLiveStores(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Store, 'id'>) }))),
+      query(collection(db, 'stores'), where('status', 'in', ['approved', 'approved_with_pending_changes'])),
+      (snap) =>
+        setLiveStores(
+          snap.docs.map((d) =>
+            getPublicStoreView({ id: d.id, ...(d.data() as Omit<Store, 'id'>) })
+          )
+        ),
       (err) => console.warn('Stores listener fallback:', err.message)
     );
 
@@ -1188,6 +1239,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   };
 
   const logout = async () => {
+    resetDeliveryPreference();
     await signOut(auth);
     showToast('Signed out');
   };
@@ -1303,6 +1355,13 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   };
 
   const toggleWishlist = async (productId: string) => {
+    if (!user) {
+      openGuestAuthSheet({
+        title: 'Sign in to save favourite',
+        subtitle: 'Save items to your favourites and access them on any device.',
+      });
+      return;
+    }
     if (isSuspended) {
       showToast('Your account is suspended.', 'error');
       return;
@@ -1484,6 +1543,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         partnerModalInitialCategory,
         openBecomePartnerModal,
         closeBecomePartnerModal,
+        guestAuthSheet,
+        openGuestAuthSheet,
+        closeGuestAuthSheet,
       }}
     >
       {children}

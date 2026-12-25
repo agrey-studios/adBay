@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AlertTriangle, LogOut } from 'lucide-react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { ToastContainer } from './components/common/ToastContainer';
 import { OfflineIndicator, PWAInstallBanner } from './components/common/PWAInstallButton';
-import { BecomePartnerModal } from './components/common/BecomePartnerModal';
+import { GuestSignInSheet } from './components/common/GuestSignInSheet';
 import { getSidebarVariantForPath, LeftSidebar } from './components/layout/LeftSidebar';
 import { Header } from './components/layout/Header';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
@@ -12,25 +12,86 @@ import { Footer } from './components/layout/Footer';
 import { ConfirmActionProvider } from './context/ConfirmActionContext';
 import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
 import { HomePage } from './pages/HomePage';
-import { ListingPage } from './pages/ListingPage';
-import { FlashSalesPage } from './pages/FlashSalesPage';
-import { CategoriesPage } from './pages/CategoriesPage';
-import { StoresPage } from './pages/StoresPage';
-import { CmsPageView } from './pages/CmsPageView';
-import { ProductDetailPage } from './pages/ProductDetailPage';
-import { CartPage } from './pages/CartPage';
-import { CheckoutPage } from './pages/CheckoutPage';
-import { AuthPage } from './pages/AuthPage';
-import { CustomerDashboardPage } from './pages/CustomerDashboardPage';
-import { SellOnboardingPage } from './pages/SellOnboardingPage';
-import { SellerDashboardPage } from './pages/SellerDashboardPage';
-import { CourierDashboardPage } from './pages/CourierDashboardPage';
-import { LogisticsDashboardPage } from './pages/LogisticsDashboardPage';
-import { CourierCompanyDashboardPage } from './pages/CourierCompanyDashboardPage';
-import { PickupStationDashboardPage } from './pages/PickupStationDashboardPage';
-import { PartnerRegisterPage } from './pages/PartnerRegisterPage';
-import { ShipmentDetailPage } from './pages/ShipmentDetailPage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
+
+const BecomePartnerModal = lazy(() =>
+  import('./components/common/BecomePartnerModal').then((m) => ({ default: m.BecomePartnerModal }))
+);
+const ListingPage = lazy(() =>
+  import('./pages/ListingPage').then((m) => ({ default: m.ListingPage }))
+);
+const FlashSalesPage = lazy(() =>
+  import('./pages/FlashSalesPage').then((m) => ({ default: m.FlashSalesPage }))
+);
+const CategoriesPage = lazy(() =>
+  import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
+);
+const StoresPage = lazy(() =>
+  import('./pages/StoresPage').then((m) => ({ default: m.StoresPage }))
+);
+const CmsPageView = lazy(() =>
+  import('./pages/CmsPageView').then((m) => ({ default: m.CmsPageView }))
+);
+const ProductDetailPage = lazy(() =>
+  import('./pages/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }))
+);
+const CartPage = lazy(() =>
+  import('./pages/CartPage').then((m) => ({ default: m.CartPage }))
+);
+const CheckoutPage = lazy(() =>
+  import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage }))
+);
+const AuthPage = lazy(() =>
+  import('./pages/AuthPage').then((m) => ({ default: m.AuthPage }))
+);
+const CustomerDashboardPage = lazy(() =>
+  import('./pages/CustomerDashboardPage').then((m) => ({ default: m.CustomerDashboardPage }))
+);
+const SellOnboardingPage = lazy(() =>
+  import('./pages/SellOnboardingPage').then((m) => ({ default: m.SellOnboardingPage }))
+);
+const SellerDashboardPage = lazy(() =>
+  import('./pages/SellerDashboardPage').then((m) => ({ default: m.SellerDashboardPage }))
+);
+const CourierDashboardPage = lazy(() =>
+  import('./pages/CourierDashboardPage').then((m) => ({ default: m.CourierDashboardPage }))
+);
+const LogisticsDashboardPage = lazy(() =>
+  import('./pages/LogisticsDashboardPage').then((m) => ({ default: m.LogisticsDashboardPage }))
+);
+const CourierCompanyDashboardPage = lazy(() =>
+  import('./pages/CourierCompanyDashboardPage').then((m) => ({ default: m.CourierCompanyDashboardPage }))
+);
+const PickupStationDashboardPage = lazy(() =>
+  import('./pages/PickupStationDashboardPage').then((m) => ({ default: m.PickupStationDashboardPage }))
+);
+const PartnerRegisterPage = lazy(() =>
+  import('./pages/PartnerRegisterPage').then((m) => ({ default: m.PartnerRegisterPage }))
+);
+const ShipmentDetailPage = lazy(() =>
+  import('./pages/ShipmentDetailPage').then((m) => ({ default: m.ShipmentDetailPage }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+
+function RouteFallback() {
+  return (
+    <div className="min-h-[50vh] w-full flex items-center justify-center p-6" aria-busy="true">
+      <div className="w-7 h-7 rounded-full border-2 border-[#00C853]/30 border-t-[#00C853] animate-spin" />
+    </div>
+  );
+}
+
+function ProtectedRoute({ children }: { children: React.ReactElement }) {
+  const { user, authReady } = useMarketplace();
+  const location = useLocation();
+  if (!authReady) return <RouteFallback />;
+  if (!user) {
+    const returnUrl = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to={`/auth?returnUrl=${encodeURIComponent(returnUrl)}`} replace />;
+  }
+  return children;
+}
 
 function ScrollToTop() {
   const { pathname, search, hash } = useLocation();
@@ -171,48 +232,93 @@ function AppShell() {
         )}
 
         <main className="flex-1 min-w-0 w-full overflow-x-clip">
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/shop" element={<ListingPage />} />
-            <Route path="/deals" element={<FlashSalesPage />} />
-            <Route path="/flash-sales" element={<FlashSalesPage />} />
-            <Route path="/search" element={<ListingPage />} />
-            <Route path="/category/:slug" element={<ListingPage />} />
-            <Route path="/categories" element={<CategoriesPage />} />
-            <Route path="/brands" element={<StoresPage />} />
-            <Route path="/stores" element={<StoresPage />} />
-            <Route path="/page/:slug" element={<CmsPageView />} />
-            <Route path="/product/:slug" element={<ProductDetailPage />} />
-            <Route path="/cart" element={<CartPage />} />
-            <Route path="/checkout" element={<CheckoutPage />} />
-            <Route path="/auth" element={<AuthPage />} />
-            <Route path="/account" element={<CustomerDashboardPage />} />
-            <Route path="/track" element={<Navigate to="/account?tab=tracking" replace />} />
-            <Route path="/sell" element={<SellOnboardingPage />} />
-            <Route path="/seller" element={<SellerDashboardPage />} />
-            <Route path="/courier" element={<CourierDashboardPage />} />
-            <Route path="/logistics" element={<LogisticsDashboardPage />} />
-            <Route path="/logistics/:companyId" element={<LogisticsDashboardPage />} />
-            <Route path="/partner/register" element={<PartnerRegisterPage />} />
-            <Route path="/courier-company" element={<CourierCompanyDashboardPage />} />
-            <Route path="/courier-company/:orgId" element={<CourierCompanyDashboardPage />} />
-            <Route path="/station" element={<PickupStationDashboardPage />} />
-            <Route path="/station/:stationId" element={<PickupStationDashboardPage />} />
-            <Route path="/shipments/:shipmentId" element={<ShipmentDetailPage />} />
-            <Route path="/admin" element={<AdminDashboardPage />} />
-            <Route path="/admin/*" element={<AdminDashboardPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/shop" element={<ListingPage />} />
+              <Route path="/deals" element={<FlashSalesPage />} />
+              <Route path="/flash-sales" element={<FlashSalesPage />} />
+              <Route path="/search" element={<ListingPage />} />
+              <Route path="/category/:slug" element={<ListingPage />} />
+              <Route path="/categories" element={<CategoriesPage />} />
+              <Route path="/brands" element={<StoresPage />} />
+              <Route path="/stores" element={<StoresPage />} />
+              <Route path="/shop/:sellerId" element={<ListingPage />} />
+              <Route path="/page/:slug" element={<CmsPageView />} />
+              <Route path="/product/:slug" element={<ProductDetailPage />} />
+              <Route path="/listing/:slug" element={<ProductDetailPage />} />
+              <Route path="/cart" element={<CartPage />} />
+              <Route path="/checkout" element={<CheckoutPage />} />
+              <Route path="/auth" element={<AuthPage />} />
+              <Route path="/account" element={<CustomerDashboardPage />} />
+              <Route
+                path="/my-ads"
+                element={
+                  <ProtectedRoute>
+                    <SellerDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/chat"
+                element={
+                  <ProtectedRoute>
+                    <Navigate to="/account?tab=messages" replace />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/favourites"
+                element={
+                  <ProtectedRoute>
+                    <Navigate to="/account?tab=wishlist" replace />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/settings"
+                element={
+                  <ProtectedRoute>
+                    <Navigate to="/account?tab=profile" replace />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/track" element={<Navigate to="/account?tab=tracking" replace />} />
+              <Route path="/sell" element={<SellOnboardingPage />} />
+              <Route path="/become-seller" element={<Navigate to="/sell" replace />} />
+              <Route path="/become-partner" element={<Navigate to="/sell" replace />} />
+              <Route path="/start-selling" element={<Navigate to="/sell" replace />} />
+              <Route path="/open-shop" element={<Navigate to="/sell" replace />} />
+              <Route path="/seller" element={<SellerDashboardPage />} />
+              <Route path="/courier" element={<CourierDashboardPage />} />
+              <Route path="/logistics" element={<LogisticsDashboardPage />} />
+              <Route path="/logistics/:companyId" element={<LogisticsDashboardPage />} />
+              <Route path="/partner/register" element={<PartnerRegisterPage />} />
+              <Route path="/courier-company" element={<CourierCompanyDashboardPage />} />
+              <Route path="/courier-company/:orgId" element={<CourierCompanyDashboardPage />} />
+              <Route path="/station" element={<PickupStationDashboardPage />} />
+              <Route path="/station/:stationId" element={<PickupStationDashboardPage />} />
+              <Route path="/shipments/:shipmentId" element={<ShipmentDetailPage />} />
+              <Route path="/admin" element={<AdminDashboardPage />} />
+              <Route path="/admin/*" element={<AdminDashboardPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </main>
       </div>
 
       {!isAdminRoute && !isPortalRoute && <Footer />}
       {!isAdminRoute && !isPortalRoute && <MobileBottomNav />}
-      <BecomePartnerModal
-        open={partnerModalOpen}
-        initialCategory={partnerModalInitialCategory}
-        onClose={closeBecomePartnerModal}
-      />
+      {partnerModalOpen && (
+        <Suspense fallback={null}>
+          <BecomePartnerModal
+            open={partnerModalOpen}
+            initialCategory={partnerModalInitialCategory}
+            onClose={closeBecomePartnerModal}
+          />
+        </Suspense>
+      )}
+      <GuestSignInSheet />
       <PWAInstallBanner />
       <OfflineIndicator />
       <ToastContainer />

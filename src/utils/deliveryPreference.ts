@@ -14,6 +14,8 @@ export interface StoredDeliveryPreference {
   addressId: string;
   county: string;
   town: string;
+  userId?: string;
+  explicit?: boolean;
 }
 
 const LOCAL_PREF_KEY = 'adbay_delivery_pref_v1';
@@ -22,30 +24,61 @@ const GUEST_ADDRESSES_KEY = 'adbay_guest_addresses_v1';
 
 export const DELIVERY_PREF_EVENT = 'adbay:delivery-pref-changed';
 
-export function loadDeliveryPreference(): StoredDeliveryPreference {
+export function loadDeliveryPreference(expectedUserId?: string): StoredDeliveryPreference {
   const fallback: StoredDeliveryPreference = {
     method: null,
     stationId: '',
     addressId: '',
     county: 'Nairobi',
     town: 'CBD / City Centre',
+    userId: expectedUserId ?? '',
+    explicit: false,
   };
   try {
     const localRaw = localStorage.getItem(LOCAL_PREF_KEY);
     if (localRaw) {
       const parsed = JSON.parse(localRaw) as Partial<StoredDeliveryPreference>;
-      const method =
+      const storedUserId = typeof parsed.userId === 'string' ? parsed.userId : '';
+      const hasUserScope = expectedUserId !== undefined;
+
+      // Ignore preference belonging to a different account or guest session
+      if (hasUserScope && storedUserId && storedUserId !== expectedUserId) {
+        return fallback;
+      }
+
+      const rawMethod =
         parsed.method === 'pickup_station' ||
         parsed.method === 'home_delivery' ||
         parsed.method === 'office_delivery'
           ? parsed.method
           : null;
+
+      // Clear legacy pre-fix auto-selected pickup_station entries that were never explicitly chosen
+      const isLegacyUnconfirmedPickup =
+        rawMethod === 'pickup_station' && parsed.explicit !== true;
+      if (isLegacyUnconfirmedPickup) {
+        return fallback;
+      }
+
+      // When a user is signed in, ignore unscoped guest pickup station preferences
+      if (hasUserScope && expectedUserId && !storedUserId && rawMethod === 'pickup_station') {
+        return fallback;
+      }
+
       return {
-        method,
-        stationId: typeof parsed.stationId === 'string' ? parsed.stationId : '',
-        addressId: typeof parsed.addressId === 'string' ? parsed.addressId : '',
+        method: rawMethod,
+        stationId:
+          rawMethod === 'pickup_station' && typeof parsed.stationId === 'string'
+            ? parsed.stationId
+            : '',
+        addressId:
+          rawMethod !== 'pickup_station' && typeof parsed.addressId === 'string'
+            ? parsed.addressId
+            : '',
         county: typeof parsed.county === 'string' && parsed.county.trim() ? parsed.county : 'Nairobi',
         town: typeof parsed.town === 'string' && parsed.town.trim() ? parsed.town : 'CBD / City Centre',
+        userId: storedUserId,
+        explicit: parsed.explicit === true,
       };
     }
     const sessionRaw = sessionStorage.getItem(SESSION_PREF_KEY);
@@ -53,13 +86,11 @@ export function loadDeliveryPreference(): StoredDeliveryPreference {
       const parsed = JSON.parse(sessionRaw) as {
         county?: string;
         town?: string;
-        pickupPointId?: string;
       };
       return {
         ...fallback,
         county: parsed.county || 'Nairobi',
         town: parsed.town || 'CBD / City Centre',
-        stationId: parsed.pickupPointId || '',
       };
     }
   } catch {
@@ -68,14 +99,27 @@ export function loadDeliveryPreference(): StoredDeliveryPreference {
   return fallback;
 }
 
-export function saveDeliveryPreference(partial: Partial<StoredDeliveryPreference>): StoredDeliveryPreference {
-  const current = loadDeliveryPreference();
+export function saveDeliveryPreference(
+  partial: Partial<StoredDeliveryPreference>,
+  userId?: string
+): StoredDeliveryPreference {
+  const effectiveUserId = partial.userId !== undefined ? partial.userId : (userId ?? undefined);
+  const current = loadDeliveryPreference(effectiveUserId);
+  const nextMethod = partial.method !== undefined ? partial.method : current.method;
   const next: StoredDeliveryPreference = {
-    method: partial.method !== undefined ? partial.method : current.method,
-    stationId: partial.stationId !== undefined ? partial.stationId : current.stationId,
-    addressId: partial.addressId !== undefined ? partial.addressId : current.addressId,
+    method: nextMethod,
+    stationId:
+      nextMethod === 'pickup_station'
+        ? (partial.stationId !== undefined ? partial.stationId : current.stationId)
+        : '',
+    addressId:
+      nextMethod === 'home_delivery' || nextMethod === 'office_delivery'
+        ? (partial.addressId !== undefined ? partial.addressId : current.addressId)
+        : '',
     county: partial.county !== undefined && partial.county ? partial.county : current.county,
     town: partial.town !== undefined ? partial.town : current.town,
+    userId: effectiveUserId !== undefined ? effectiveUserId : (current.userId || ''),
+    explicit: partial.explicit !== undefined ? partial.explicit : true,
   };
   try {
     localStorage.setItem(LOCAL_PREF_KEY, JSON.stringify(next));
@@ -109,6 +153,8 @@ export function resetDeliveryPreference(): StoredDeliveryPreference {
     addressId: '',
     county: 'Nairobi',
     town: 'CBD / City Centre',
+    userId: '',
+    explicit: false,
   };
   try {
     localStorage.setItem(LOCAL_PREF_KEY, JSON.stringify(cleared));

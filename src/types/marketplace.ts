@@ -232,7 +232,23 @@ export interface Seller {
   payoutMethod: 'mpesa' | 'bank';
   payoutAccountMasked: string;
   agreedPolicy: boolean;
-  status: 'pending' | 'under_review' | 'approved' | 'rejected' | 'suspended';
+  status:
+    | 'pending'
+    | 'pending_first_approval'
+    | 'under_review'
+    | 'approved'
+    | 'approved_with_pending_changes'
+    | 'rejected'
+    | 'rejected_first_application'
+    | 'suspended';
+  everApproved?: boolean;
+  whatsapp?: string;
+  openingHours?: string;
+  live_data?: Record<string, unknown>;
+  pending_data?: Record<string, unknown> | null;
+  hasPendingChanges?: boolean;
+  pendingSubmittedAt?: unknown;
+  pendingRejectionReason?: string;
   verified: boolean;
   isOfficial?: boolean;
   commissionRate?: number;
@@ -254,7 +270,23 @@ export interface Store {
   location: string;
   logoUrl?: string;
   bannerUrl?: string;
-  status: 'pending' | 'under_review' | 'approved' | 'rejected' | 'suspended';
+  whatsapp?: string;
+  openingHours?: string;
+  live_data?: Record<string, unknown>;
+  pending_data?: Record<string, unknown> | null;
+  hasPendingChanges?: boolean;
+  pendingSubmittedAt?: unknown;
+  pendingRejectionReason?: string;
+  everApproved?: boolean;
+  status:
+    | 'pending'
+    | 'pending_first_approval'
+    | 'under_review'
+    | 'approved'
+    | 'approved_with_pending_changes'
+    | 'rejected'
+    | 'rejected_first_application'
+    | 'suspended';
   verified: boolean;
   isOfficial?: boolean;
   commissionRate?: number;
@@ -499,6 +531,12 @@ export interface Product {
   isFeatured?: boolean;
   isDemo?: boolean;
   staffUids?: string[];
+  everApproved?: boolean;
+  live_data?: Record<string, unknown>;
+  pending_data?: Record<string, unknown> | null;
+  hasPendingChanges?: boolean;
+  pendingSubmittedAt?: unknown;
+  pendingRejectionReason?: string;
   status: 'active' | 'draft' | 'pending' | 'suspended';
   createdAt?: unknown;
   updatedAt?: unknown;

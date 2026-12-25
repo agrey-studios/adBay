@@ -57,6 +57,19 @@ import {
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useConfirmAction } from '../context/ConfirmActionContext';
 import {
+  buildListingLiveSnapshot,
+  buildSellerLiveSnapshot,
+  canSellerStayLive,
+  getSellerContinuityState,
+  hasMajorListingEdit,
+  hasMajorSellerEdit,
+} from '../lib/sellerContinuity';
+import {
+  resolveSellerDeliveryConfig,
+  SellerDeliveryConfig,
+} from '../lib/checkoutDeliveryOptions';
+import { SellerDeliverySettingsSection } from '../components/seller/SellerDeliverySettingsSection';
+import {
   Brand,
   ChatMessage,
   CommissionRecord,
@@ -188,7 +201,26 @@ export function SellerDashboardPage() {
   } = useMarketplace();
   const { confirmAction } = useConfirmAction();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [tab, setTab] = useState<SellerTab>('overview');
+  const [tab, setTab] = useState<SellerTab>(() => {
+    const q = (searchParams.get('tab') || '').trim();
+    const valid: SellerTab[] = [
+      'overview', 'orders', 'products', 'add_product', 'inventory',
+      'messages', 'reviews', 'promotions', 'payouts', 'documents',
+      'verification', 'team', 'settings',
+    ];
+    return valid.includes(q as SellerTab) ? (q as SellerTab) : 'overview';
+  });
+  useEffect(() => {
+    const q = (searchParams.get('tab') || '').trim();
+    const valid: SellerTab[] = [
+      'overview', 'orders', 'products', 'add_product', 'inventory',
+      'messages', 'reviews', 'promotions', 'payouts', 'documents',
+      'verification', 'team', 'settings',
+    ];
+    if (q && valid.includes(q as SellerTab)) {
+      setTab(q as SellerTab);
+    }
+  }, [searchParams]);
   const [assignedSellers, setAssignedSellers] = useState<Seller[]>([]);
   const [selectedSellerId, setSelectedSellerId] = useState<string>('');
   const requestedSellerId = (searchParams.get('sellerId') || '').trim();
@@ -339,8 +371,8 @@ export function SellerDashboardPage() {
   // Coupon form
   const [cCode, setCCode] = useState('');
   const [cType, setCType] = useState<'percent' | 'fixed'>('percent');
-  const [cVal, setCVal] = useState('10');
-  const [cMin, setCMin] = useState('1000');
+  const [cVal, setCVal] = useState('');
+  const [cMin, setCMin] = useState('');
 
   // Payout form
   const [payoutAmount, setPayoutAmount] = useState('');
@@ -352,10 +384,15 @@ export function SellerDashboardPage() {
   const [storeName, setStoreName] = useState('');
   const [storeLocation, setStoreLocation] = useState('');
   const [storeDesc, setStoreDesc] = useState('');
+  const [storeWhatsapp, setStoreWhatsapp] = useState('');
+  const [storeOpeningHours, setStoreOpeningHours] = useState('');
   const [payoutAcct, setPayoutAcct] = useState('');
   const [storeLogoUrl, setStoreLogoUrl] = useState('');
   const [storeBannerUrl, setStoreBannerUrl] = useState('');
   const [uploadingBrandAsset, setUploadingBrandAsset] = useState<'logo' | 'banner' | 'avatar' | null>(null);
+  const [deliveryConfig, setDeliveryConfig] = useState<SellerDeliveryConfig>(() =>
+    resolveSellerDeliveryConfig(null, null)
+  );
 
   // Support ticket
   const [tSubj, setTSubj] = useState('');
@@ -405,9 +442,13 @@ export function SellerDashboardPage() {
     setStoreName(activeSeller.storeName);
     setStoreLocation(activeSeller.location);
     setStoreDesc(activeSeller.description);
+    setStoreWhatsapp(activeSeller.whatsapp || activeSeller.phone || '');
+    setStoreOpeningHours(activeSeller.openingHours || sellerStore?.openingHours || '');
     setPayoutAcct(activeSeller.payoutAccountMasked);
     setStoreLogoUrl(sellerStore?.logoUrl || '');
     setStoreBannerUrl(sellerStore?.bannerUrl || '');
+    const resolvedDelCfg = resolveSellerDeliveryConfig(activeSeller, sellerStore);
+    setDeliveryConfig(resolvedDelCfg);
     setDocRefEdit(activeSeller.idDocumentRef || '');
     setDocUrls(
       Array.from(new Set([activeSeller.documentUrl, ...(activeSeller.documentUrls || [])].filter((u): u is string => Boolean(u))))
@@ -723,7 +764,8 @@ export function SellerDashboardPage() {
     );
   }
 
-  const isApproved = activeSeller.status === 'approved';
+  const sellerContinuityState = getSellerContinuityState(activeSeller);
+  const isApproved = canSellerStayLive(activeSeller);
   const ownedBrands: Brand[] = brands.filter((b) => b.ownerId === activeSeller.id);
 
   const handleSyncSellerStaffUids = async (uids: string[]) => {
@@ -893,40 +935,85 @@ export function SellerDashboardPage() {
 
     try {
       if (editingProduct) {
-        await updateDoc(doc(db, 'products', editingProduct.id), {
+        const isLiveListing = editingProduct.status === 'active';
+        const liveSnap = buildListingLiveSnapshot(editingProduct);
+        const proposedMajor = {
           name: data.name,
           slug: data.slug,
-          sku: data.sku.toUpperCase(),
-          categoryId: data.categoryId,
-          subcategory: data.subcategory,
-          brand: data.brand,
-          description: data.description,
-          specs: data.specs,
-          categoryAttributes: data.categoryAttributes,
           priceKES: data.priceKES,
-          originalPriceKES: data.originalPriceKES,
-          discountPercent: data.discountPercent,
-          stock: data.stock,
+          originalPriceKES: data.originalPriceKES ?? null,
+          discountPercent: data.discountPercent ?? null,
+          categoryId: data.categoryId,
+          subcategory: data.subcategory || '',
           images: data.images,
-          variations: data.variations,
-          weightKg: data.weightKg,
-          weightValue: data.weightValue,
-          weightUnit: data.weightUnit,
-          dimensionsCm: data.dimensionsCm,
-          shippingInfo: data.shippingInfo,
-          handlingTags: data.handlingTags,
-          expressDeliveryEnabled: data.expressDeliveryEnabled,
-          expressDeliveryFeeKES: data.expressDeliveryFeeKES,
           condition: data.condition,
-          freeDelivery: data.freeDelivery,
-          deliveryFeeKES: data.deliveryFeeKES,
-          deliveryLocations: data.deliveryLocations,
-          isFlashDeal: data.isFlashDeal,
-          status: data.status,
-          updatedAt: serverTimestamp(),
-        });
-        showToast('Product listing updated');
+        };
+        const majorChanged = hasMajorListingEdit(liveSnap, proposedMajor);
+
+        if (isLiveListing && majorChanged) {
+          // Keep live listing active and untouched; queue major edit in pending_data
+          await updateDoc(doc(db, 'products', editingProduct.id), {
+            description: data.description,
+            stock: data.stock,
+            shippingInfo: data.shippingInfo,
+            freeDelivery: data.freeDelivery,
+            deliveryFeeKES: data.deliveryFeeKES,
+            everApproved: true,
+            live_data: liveSnap,
+            pending_data: proposedMajor,
+            hasPendingChanges: true,
+            pendingSubmittedAt: serverTimestamp(),
+            status: 'active',
+            updatedAt: serverTimestamp(),
+          });
+          await notifyAdmins({
+            actorId: user.uid,
+            actorName: activeSeller.storeName,
+            entityType: 'seller',
+            entityId: editingProduct.id,
+            title: `Listing edit pending review: ${data.name}`,
+            body: `${activeSeller.storeName} edited a live listing. Old version remains live until approved.`,
+            link: '/admin?tab=products',
+          });
+          showToast('Changes submitted. Your listing remains live while we review.');
+        } else {
+          // Minor instant-live edit (description typo fix, stock, shipping, pause/resume)
+          await updateDoc(doc(db, 'products', editingProduct.id), {
+            name: isLiveListing ? (liveSnap.name as string) || data.name : data.name,
+            slug: isLiveListing ? (liveSnap.slug as string) || data.slug : data.slug,
+            sku: data.sku.toUpperCase(),
+            categoryId: isLiveListing ? (liveSnap.categoryId as string) || data.categoryId : data.categoryId,
+            subcategory: isLiveListing ? (liveSnap.subcategory as string) ?? data.subcategory : data.subcategory,
+            brand: data.brand,
+            description: data.description,
+            specs: data.specs,
+            categoryAttributes: data.categoryAttributes,
+            priceKES: isLiveListing ? Number(liveSnap.priceKES || data.priceKES) : data.priceKES,
+            originalPriceKES: isLiveListing ? (liveSnap.originalPriceKES ?? data.originalPriceKES) : data.originalPriceKES,
+            discountPercent: isLiveListing ? (liveSnap.discountPercent ?? data.discountPercent) : data.discountPercent,
+            stock: data.stock,
+            images: isLiveListing ? ((liveSnap.images as string[])?.length ? liveSnap.images : data.images) : data.images,
+            variations: data.variations,
+            weightKg: data.weightKg,
+            weightValue: data.weightValue,
+            weightUnit: data.weightUnit,
+            dimensionsCm: data.dimensionsCm,
+            shippingInfo: data.shippingInfo,
+            handlingTags: data.handlingTags,
+            expressDeliveryEnabled: data.expressDeliveryEnabled,
+            expressDeliveryFeeKES: data.expressDeliveryFeeKES,
+            condition: data.condition,
+            freeDelivery: data.freeDelivery,
+            deliveryFeeKES: data.deliveryFeeKES,
+            deliveryLocations: data.deliveryLocations,
+            isFlashDeal: data.isFlashDeal,
+            status: data.status,
+            updatedAt: serverTimestamp(),
+          });
+          showToast('Listing updated live');
+        }
       } else {
+        // New listings go to pending approval while existing live listings remain live
         await addDoc(collection(db, 'products'), {
           sellerId: activeSeller.id,
           storeId: activeSeller.id,
@@ -968,11 +1055,16 @@ export function SellerDashboardPage() {
           isFlashDeal: data.isFlashDeal,
           isFeatured: false,
           isDemo: false,
-          status: data.status,
+          everApproved: false,
+          status: data.status === 'draft' ? 'draft' : 'pending',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        showToast('Product published to adBay');
+        showToast(
+          data.status === 'draft'
+            ? 'Draft saved'
+            : 'Listing submitted for approval. Your existing live listings stay active.'
+        );
       }
       setEditingProduct(null);
       setTab('products');
@@ -1359,38 +1451,129 @@ export function SellerDashboardPage() {
         }
       }
 
-      const ok = await confirmAction({
-        title: 'Save Store Settings',
-        message: `Save changes to "${storeName.trim()}"? Updating store details sets review status to Pending Admin Approval.`,
-        confirmLabel: 'Save Settings',
-      });
-      if (!ok) return;
-
-      const batch = writeBatch(db);
       const sSlug = slugify(storeName) || activeSeller.slug;
       const trimmedOwner = ownerFullName.trim() || activeSeller.fullName;
-      batch.update(doc(db, 'sellers', activeSeller.id), {
+      const trimmedWhatsapp = storeWhatsapp.trim() || trimmedPhone;
+      const trimmedHours = storeOpeningHours.trim();
+      const liveSnap = buildSellerLiveSnapshot(activeSeller, sellerStore);
+      const proposed = {
         fullName: trimmedOwner,
         phone: trimmedPhone,
+        whatsapp: trimmedWhatsapp,
         storeName: storeName.trim(),
         slug: sSlug,
         location: storeLocation.trim(),
         description: storeDesc.trim(),
+        openingHours: trimmedHours,
+        logoUrl: storeLogoUrl.trim(),
+        bannerUrl: storeBannerUrl.trim(),
         payoutAccountMasked: payoutAcct.trim(),
-        status: 'pending',
-        updatedAt: serverTimestamp(),
+      };
+      const majorChanged = hasMajorSellerEdit(liveSnap, proposed);
+      const sellerIsCurrentlyLive = canSellerStayLive(activeSeller);
+
+      const ok = await confirmAction({
+        title: sellerIsCurrentlyLive && majorChanged ? 'Submit Changes for Review' : 'Save Store Settings',
+        message:
+          sellerIsCurrentlyLive && majorChanged
+            ? `Your shop "${activeSeller.storeName}" will STAY LIVE with the old approved version while admin reviews your changes.`
+            : `Save changes to "${storeName.trim()}"?`,
+        confirmLabel: sellerIsCurrentlyLive && majorChanged ? 'Submit Changes' : 'Save Settings',
       });
-      if (sellerStore) {
-        batch.update(doc(db, 'stores', activeSeller.id), {
+      if (!ok) return;
+
+      const existingLiveData =
+        ((activeSeller.live_data as Record<string, unknown> | undefined) && {
+          ...(activeSeller.live_data as Record<string, unknown>),
+        }) || {};
+      const { pickupExactAddress: _privatePickupAddr, ...publicDeliveryConfig } = deliveryConfig;
+      void _privatePickupAddr;
+      const nextLiveData = {
+        ...existingLiveData,
+        deliveryConfig: JSON.parse(JSON.stringify(publicDeliveryConfig)),
+      };
+
+      const batch = writeBatch(db);
+      if (sellerIsCurrentlyLive) {
+        if (majorChanged) {
+          // Version the edit in pending_data — DO NOT overwrite live fields or take shop offline!
+          batch.update(doc(db, 'sellers', activeSeller.id), {
+            description: storeDesc.trim(),
+            openingHours: trimmedHours,
+            everApproved: true,
+            live_data: { ...liveSnap, deliveryConfig: nextLiveData.deliveryConfig },
+            pending_data: proposed,
+            hasPendingChanges: true,
+            pendingSubmittedAt: serverTimestamp(),
+            status: 'approved_with_pending_changes',
+            updatedAt: serverTimestamp(),
+          });
+          if (sellerStore) {
+            batch.update(doc(db, 'stores', activeSeller.id), {
+              description: storeDesc.trim(),
+              openingHours: trimmedHours,
+              everApproved: true,
+              live_data: { ...liveSnap, deliveryConfig: nextLiveData.deliveryConfig },
+              pending_data: {
+                storeName: proposed.storeName,
+                slug: proposed.slug,
+                location: proposed.location,
+                description: proposed.description,
+                logoUrl: proposed.logoUrl,
+                bannerUrl: proposed.bannerUrl,
+              },
+              hasPendingChanges: true,
+              status: 'approved_with_pending_changes',
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } else {
+          // Minor instant-live edit (opening hours / delivery settings / description typo fix) — zero admin queue!
+          batch.update(doc(db, 'sellers', activeSeller.id), {
+            description: storeDesc.trim(),
+            openingHours: trimmedHours,
+            live_data: nextLiveData,
+            updatedAt: serverTimestamp(),
+          });
+          if (sellerStore) {
+            batch.update(doc(db, 'stores', activeSeller.id), {
+              description: storeDesc.trim(),
+              openingHours: trimmedHours,
+              live_data: nextLiveData,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      } else {
+        // First-time pending/rejected seller edits their application
+        batch.update(doc(db, 'sellers', activeSeller.id), {
+          fullName: trimmedOwner,
+          phone: trimmedPhone,
+          whatsapp: trimmedWhatsapp,
+          openingHours: trimmedHours,
           storeName: storeName.trim(),
           slug: sSlug,
           location: storeLocation.trim(),
           description: storeDesc.trim(),
-          logoUrl: storeLogoUrl.trim(),
-          bannerUrl: storeBannerUrl.trim(),
+          payoutAccountMasked: payoutAcct.trim(),
+          live_data: nextLiveData,
           status: 'pending',
           updatedAt: serverTimestamp(),
         });
+        if (sellerStore) {
+          batch.update(doc(db, 'stores', activeSeller.id), {
+            storeName: storeName.trim(),
+            slug: sSlug,
+            location: storeLocation.trim(),
+            description: storeDesc.trim(),
+            openingHours: trimmedHours,
+            logoUrl: storeLogoUrl.trim(),
+            bannerUrl: storeBannerUrl.trim(),
+            live_data: nextLiveData,
+            status: 'pending',
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
       if (isActiveSellerOwner) {
         batch.update(doc(db, 'users', user.uid), {
@@ -1408,16 +1591,28 @@ export function SellerDashboardPage() {
         });
         await registerContactHashes({ userId: user.uid, email: activeSeller.email, phone: trimmedPhone });
       }
-      await notifyAdmins({
-        actorId: user.uid,
-        actorName: storeName.trim() || activeSeller.storeName,
-        entityType: 'seller',
-        entityId: activeSeller.id,
-        title: `Store / seller settings updated: ${storeName.trim() || activeSeller.storeName}`,
-        body: `${storeName.trim()} updated store/seller settings. Both store and seller status set to Pending Admin Approval.`,
-        link: '/admin?tab=sellers',
-      });
-      showToast('Store & profile settings saved — Pending Admin Approval');
+      if (majorChanged || !sellerIsCurrentlyLive) {
+        await notifyAdmins({
+          actorId: user.uid,
+          actorName: storeName.trim() || activeSeller.storeName,
+          entityType: 'seller',
+          entityId: activeSeller.id,
+          title: sellerIsCurrentlyLive
+            ? `Pending shop edits: ${activeSeller.storeName}`
+            : `Store application updated: ${storeName.trim() || activeSeller.storeName}`,
+          body: sellerIsCurrentlyLive
+            ? `${activeSeller.storeName} submitted profile/shop changes. Shop remains live while awaiting review.`
+            : `${storeName.trim()} updated their seller application.`,
+          link: '/admin?tab=sellers',
+        });
+      }
+      showToast(
+        sellerIsCurrentlyLive && majorChanged
+          ? 'Changes submitted. Your shop remains live while we review.'
+          : sellerIsCurrentlyLive
+          ? 'Store details updated live.'
+          : 'Application saved — awaiting review.'
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `sellers/${activeSeller.id}`);
     }
@@ -1593,17 +1788,52 @@ export function SellerDashboardPage() {
           }
         />
 
-        {!isApproved && (
+        {sellerContinuityState === 'approved_with_pending_changes' && (
+          <div className="p-3.5 bg-emerald-50 dark:bg-[#1DB954]/10 border border-emerald-300 dark:border-[#1DB954]/30 rounded-[8px] text-[12.5px] text-emerald-950 dark:text-[#BBF7D0] space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-[#00C853] shrink-0" />
+                <span>Changes pending approval — you can still sell</span>
+              </p>
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-[11px] font-bold">
+                Pending Approval
+              </span>
+            </div>
+            <p className="text-[12px] text-emerald-900/90 dark:text-[#D1FAE5]">
+              Your shop and existing approved listings stay live with your previous approved details while our team reviews your submitted edits.
+            </p>
+          </div>
+        )}
+
+        {sellerContinuityState === 'suspended' && (
+          <div className="p-3.5 bg-red-50 dark:bg-red-500/10 border border-red-300 dark:border-red-500/30 rounded-[8px] text-[12.5px] text-red-900 dark:text-red-200">
+            <p className="font-bold">Account suspended by admin</p>
+            <p className="text-[12px] mt-0.5">Your listings are hidden until an administrator reinstates your shop.</p>
+          </div>
+        )}
+
+        {!isApproved && sellerContinuityState !== 'suspended' && (
           <div className="p-3.5 bg-amber-50 dark:bg-[#F59E0B]/10 border border-amber-300 dark:border-[#F59E0B]/30 rounded-[8px] text-[12.5px] text-amber-900 dark:text-[#FDE68A] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <p>
-                  Status: <strong>{formatApprovalStatusLabel(activeSeller.status)}</strong>. Your store is under review — you can prepare draft products now, and they will go live once approved.
+                  {sellerContinuityState === 'rejected_first_application' ? (
+                    <>
+                      <strong>Application not approved.</strong>{' '}
+                      {activeSeller.pendingRejectionReason || activeSeller.documentReviewNote || 'Please update your details and re-apply.'}
+                    </>
+                  ) : (
+                    <>
+                      <strong>Application under review.</strong> Your listings are not live yet — you can prepare drafts now and start selling once approved.
+                    </>
+                  )}
                 </p>
-                <p className="text-[11.5px] text-amber-800/90 dark:text-[#FDE68A]/85">
-                  Approval usually takes 1–2 working days after documents are submitted. Need help? Support / WhatsApp:{' '}
-                  <strong>{siteContent.contactPhone || siteContent.whatsappNumber}</strong>
-                </p>
+                {(siteContent.contactPhone || siteContent.whatsappNumber) && (
+                  <p className="text-[11.5px] text-amber-800/90 dark:text-[#FDE68A]/85">
+                    Approval usually takes 1–2 working days after documents are submitted. Need help?{' '}
+                    <strong>{siteContent.contactPhone || siteContent.whatsappNumber}</strong>
+                  </p>
+                )}
               </div>
               {canEditDocs && (
                 <button
@@ -1762,6 +1992,33 @@ export function SellerDashboardPage() {
                         <img src={p.images[0]} alt="" className="w-12 h-12 object-contain border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424]" />
                         <div className="min-w-0">
                           <p className="font-semibold text-slate-900 dark:text-white truncate">{p.name}</p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            {p.status === 'active' && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-[#15803D] dark:bg-[#1DB954]/20 dark:text-[#4ADE80] text-[10px] font-bold uppercase">
+                                Live
+                              </span>
+                            )}
+                            {p.hasPendingChanges && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-bold uppercase">
+                                Pending Approval
+                              </span>
+                            )}
+                            {p.status === 'pending' && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-bold uppercase">
+                                Awaiting Review
+                              </span>
+                            )}
+                          </div>
+                          {p.hasPendingChanges && p.pending_data && (
+                            <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
+                              Pending edit:{' '}
+                              <strong>{String(p.pending_data.name || p.name)}</strong>
+                              {p.pending_data.priceKES != null
+                                ? ` · ${formatKES(Number(p.pending_data.priceKES))}`
+                                : ''}{' '}
+                              (old version stays live)
+                            </p>
+                          )}
                           <p className="text-[12px] text-slate-600 dark:text-[#B3B3B3] tabular-nums">
                             Product #: <span className="font-mono text-slate-800 dark:text-white">{p.id}</span> · SKU: <span className="font-mono">{p.sku}</span> · {formatKES(p.priceKES)} · Stock: {p.stock} · Status: {p.status}
                             {p.expressDeliveryEnabled ? ` · Express: ${formatKES(p.expressDeliveryFeeKES || 0)}` : ''}
@@ -2127,7 +2384,6 @@ export function SellerDashboardPage() {
                               className="h-8 px-2 border border-slate-200 dark:border-white/10 rounded-[6px] text-[12px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white"
                             >
                               <option value="adbay_courier">adBay Managed Courier</option>
-                              <option value="seller_managed">Seller Self-Delivery</option>
                               <option value="pickup_station">Pick-Up Station</option>
                               <option value="logistics_partner">Logistics Company</option>
                               <option value="third_party">Third-Party Courier</option>
@@ -3408,6 +3664,18 @@ export function SellerDashboardPage() {
                   <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Physical Location</label>
                   <input type="text" required value={storeLocation} onChange={(e) => setStoreLocation(e.target.value)} className={`w-full ${inputClass}`} />
                 </div>
+                <div>
+                  <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                    WhatsApp Number <span className="text-[10.5px] text-amber-600">(needs approval)</span>
+                  </label>
+                  <input type="tel" value={storeWhatsapp} onChange={(e) => setStoreWhatsapp(e.target.value)} placeholder="07XX XXX XXX" className={`w-full ${inputClass}`} />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                    Opening Hours <span className="text-[10.5px] text-[#15803D]">(updates instantly)</span>
+                  </label>
+                  <input type="text" value={storeOpeningHours} onChange={(e) => setStoreOpeningHours(e.target.value)} placeholder="Mon–Sat, 8:00 AM – 6:00 PM" className={`w-full ${inputClass}`} />
+                </div>
                 <div className="sm:col-span-2">
                   <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">Payout Destination (Masked)</label>
                   <input type="text" required value={payoutAcct} onChange={(e) => setPayoutAcct(e.target.value)} className={`w-full ${inputClass}`} />
@@ -3435,6 +3703,11 @@ export function SellerDashboardPage() {
                   </label>
                 </div>
               )}
+              <SellerDeliverySettingsSection
+                config={deliveryConfig}
+                onChange={setDeliveryConfig}
+                inputClass={inputClass}
+              />
               <button type="submit" className="px-5 py-2 bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold rounded-[6px]">Save Store &amp; Profile Settings</button>
             </form>
           )}

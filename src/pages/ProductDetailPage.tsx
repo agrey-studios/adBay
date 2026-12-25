@@ -18,6 +18,7 @@ import {
   Star,
   Store as StoreIcon,
   Truck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -35,9 +36,18 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useConfirmAction } from '../context/ConfirmActionContext';
-import { Review, SellerReview, Suborder } from '../types/marketplace';
+import { Review, SellerReview, Suborder, type Product } from '../types/marketplace';
 import { ProductCard } from '../components/products/ProductCard';
+import { FrequentlyBoughtTogetherSection } from '../components/products/FrequentlyBoughtTogetherSection';
+import { UsersAlsoBoughtSection } from '../components/products/UsersAlsoBoughtSection';
 import { SellerReviewsSection } from '../components/products/SellerReviewsSection';
+import {
+  buildFrequentlyBoughtTogether,
+  buildUsersAlsoBought,
+  type ProductRecommendationCacheEntry,
+  type RecommendationAdminConfig,
+} from '../lib/recommendations';
+import { getPersonalizedRecommendationsEnabled } from '../lib/recommendationPrefs';
 import { SeoHead } from '../components/common/SeoHead';
 import { ShareMenu } from '../components/common/ShareMenu';
 import { StarRating } from '../components/common/StarRating';
@@ -49,6 +59,7 @@ import {
 } from '../lib/reviews';
 import { formatKES, formatTimestamp, getStockStatusLabel } from '../utils/format';
 import { DeliverToSelection, DeliverToSelector } from '../components/delivery/DeliverToSelector';
+import { formatProductDeliverySummary } from '../lib/checkoutDeliveryOptions';
 
 const COLOR_SHADE_MAP: Record<string, string> = {
   black: '#111827',
@@ -153,6 +164,7 @@ export function ProductDetailPage() {
     toggleWishlist,
     wishlistIds,
     recordProductView,
+    openGuestAuthSheet,
     showToast,
   } = useMarketplace();
 
@@ -175,13 +187,20 @@ export function ProductDetailPage() {
   const [selectedVariations, setSelectedVariations] = useState<Record<string, string>>({});
   const [quantity, setQuantity] = useState(1);
   const [deliverToSelection, setDeliverToSelection] = useState<DeliverToSelection | null>(null);
+  const [deliveryDetailsExpanded, setDeliveryDetailsExpanded] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [sellerReviews, setSellerReviews] = useState<SellerReview[]>([]);
   const [verifiedSellerSuborders, setVerifiedSellerSuborders] = useState<Suborder[]>([]);
   const [checkingSellerEligibility, setCheckingSellerEligibility] = useState(false);
+  const [followingSeller, setFollowingSeller] = useState(false);
   const [newRating, setNewRating] = useState(5);
   const [newComment, setNewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [recCacheEntry, setRecCacheEntry] = useState<ProductRecommendationCacheEntry | null>(null);
+  const [recConfig, setRecConfig] = useState<Partial<RecommendationAdminConfig> | undefined>(undefined);
+  const [personalizedEnabled, setPersonalizedEnabled] = useState(() =>
+    getPersonalizedRecommendationsEnabled(user?.uid)
+  );
 
   useEffect(() => {
     if (!product) return;
@@ -278,15 +297,124 @@ export function ProductDetailPage() {
     [sellerReviews]
   );
 
+  // Keep personalisation toggle synced when changed in Settings
+  useEffect(() => {
+    setPersonalizedEnabled(getPersonalizedRecommendationsEnabled(user?.uid));
+    const onPrefChange = () => {
+      setPersonalizedEnabled(getPersonalizedRecommendationsEnabled(user?.uid));
+    };
+    window.addEventListener('adbay:recs-pref-changed', onPrefChange);
+    return () => window.removeEventListener('adbay:recs-pref-changed', onPrefChange);
+  }, [user?.uid]);
+
+  // Fetch daily cached co-purchase data + admin config (never runs heavy order scans on page load)
+  useEffect(() => {
+    if (!product?.id) return;
+    let active = true;
+    fetch('/api/recommendations/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.config) setRecConfig(data.config);
+      })
+      .catch(() => {});
+
+    fetch(`/api/recommendations/cache/${encodeURIComponent(product.id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active) setRecCacheEntry(data?.entry || null);
+      })
+      .catch(() => {
+        if (active) setRecCacheEntry(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [product?.id]);
+
+  const suspendedSellerIds = useMemo(() => {
+    const set = new Set<string>();
+    stores.forEach((s) => {
+      if (s.status === 'suspended') {
+        set.add(s.ownerId);
+        set.add(s.id);
+      }
+    });
+    return set;
+  }, [stores]);
+
+  const viewedCategoryIds = useMemo(() => {
+    const set = new Set<string>();
+    recentlyViewedIds.forEach((id) => {
+      const found = products.find((p) => p.id === id);
+      if (found?.categoryId) set.add(found.categoryId);
+    });
+    return set;
+  }, [recentlyViewedIds, products]);
+
+  const purchasedProductIds = useMemo(() => {
+    const set = new Set<string>();
+    verifiedSellerSuborders.forEach((sub) => {
+      (sub.items || []).forEach((it) => {
+        if (it.productId) set.add(it.productId);
+      });
+    });
+    return set;
+  }, [verifiedSellerSuborders]);
+
+  const fbtResult = useMemo(() => {
+    if (!product) return { companions: [] as Product[], source: 'none' as const, sponsoredIds: new Set<string>() };
+    return buildFrequentlyBoughtTogether(product, products, {
+      cacheEntry: recCacheEntry,
+      config: recConfig,
+      suspendedSellerIds,
+    });
+  }, [product, products, recCacheEntry, recConfig, suspendedSellerIds]);
+
+  const usersAlsoBoughtResult = useMemo(() => {
+    if (!product) return { products: [] as Product[], source: 'none' as const };
+    return buildUsersAlsoBought(
+      product,
+      products,
+      fbtResult.companions.map((p) => p.id),
+      {
+        cacheEntry: recCacheEntry,
+        config: recConfig,
+        suspendedSellerIds,
+        currentUserId: user?.uid,
+        personalizedEnabled,
+        wishlistIds,
+        purchasedProductIds,
+        viewedCategoryIds,
+        userTown: deliverToSelection?.town,
+      }
+    );
+  }, [
+    product,
+    products,
+    fbtResult.companions,
+    recCacheEntry,
+    recConfig,
+    suspendedSellerIds,
+    user?.uid,
+    personalizedEnabled,
+    wishlistIds,
+    purchasedProductIds,
+    viewedCategoryIds,
+    deliverToSelection?.town,
+  ]);
+
   const relatedProducts = useMemo(() => {
     if (!product) return [];
-    return products.filter((p) => p.id !== product.id && p.categoryId === product.categoryId).slice(0, 4);
-  }, [products, product]);
-
-  const frequentlyBought = useMemo(() => {
-    if (!product) return [];
-    return products.filter((p) => p.id !== product.id && p.categoryId !== product.categoryId).slice(0, 4);
-  }, [products, product]);
+    const exclude = new Set([
+      product.id,
+      ...fbtResult.companions.map((p) => p.id),
+      ...usersAlsoBoughtResult.products.map((p) => p.id),
+    ]);
+    return products
+      .filter((p) => !exclude.has(p.id) && p.status === 'active' && p.stock > 0 && p.categoryId === product.categoryId)
+      .slice(0, 4);
+  }, [products, product, fbtResult.companions, usersAlsoBoughtResult.products]);
 
   const recentlyViewedProducts = useMemo(() => {
     if (!product) return [];
@@ -296,6 +424,23 @@ export function ProductDetailPage() {
       .filter((p): p is NonNullable<typeof p> => Boolean(p))
       .slice(0, 6);
   }, [recentlyViewedIds, products, product]);
+
+  const handleAddSelectedBundle = async (selected: Product[]) => {
+    for (const item of selected) {
+      await addToCart(
+        item,
+        1,
+        item.id === product?.id
+          ? Object.values(selectedVariations).filter(Boolean).join(' / ') || undefined
+          : item.variations?.[0]?.options?.[0]
+      );
+    }
+    showToast(
+      `Added ${selected.length} ${selected.length === 1 ? 'item' : 'items'} to cart`,
+      'success',
+      { actionLabel: 'View Cart', actionLink: '/cart' }
+    );
+  };
 
   // Build 5-6 gallery views using all real product images (with distinct crop framing if fewer than 5 uploaded)
   const galleryItems = useMemo(() => {
@@ -373,7 +518,10 @@ export function ProductDetailPage() {
 
   const handleMessageSeller = async () => {
     if (!user) {
-      navigate('/auth');
+      openGuestAuthSheet({
+        title: 'Sign in to contact seller',
+        subtitle: `Sign in to message ${product.sellerName} and return straight to this listing.`,
+      });
       return;
     }
     if (!user.emailVerified) {
@@ -412,7 +560,10 @@ export function ProductDetailPage() {
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
-      navigate('/auth');
+      openGuestAuthSheet({
+        title: 'Sign in to leave a review',
+        subtitle: 'Sign in to share feedback and return to this listing.',
+      });
       return;
     }
     if (!user.emailVerified) {
@@ -458,7 +609,10 @@ export function ProductDetailPage() {
 
   const handleReportReview = async (reviewId: string) => {
     if (!user) {
-      navigate('/auth');
+      openGuestAuthSheet({
+        title: 'Sign in to report listing',
+        subtitle: 'Sign in to submit a report and return straight to this listing.',
+      });
       return;
     }
     const ok = await confirmAction({
@@ -872,6 +1026,39 @@ export function ProductDetailPage() {
               <p className="text-[13px] lg:text-[15px] font-bold text-slate-950 dark:text-white">Delivery Estimate &amp; Returns</p>
             </div>
 
+            {(() => {
+              const delSummary = formatProductDeliverySummary(
+                product,
+                null,
+                store,
+                deliverToSelection?.isValid ? deliverToSelection.town : undefined,
+                deliverToSelection?.isValid ? deliverToSelection.county : undefined
+              );
+              return (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryDetailsExpanded((v) => !v)}
+                    className="w-full text-left text-[11.5px] font-medium text-slate-700 dark:text-[#D4D4D4] hover:text-[#15803D] dark:hover:text-[#4ADE80] cursor-pointer leading-snug"
+                  >
+                    {delSummary.summary}
+                  </button>
+                  {delSummary.notDeliveredToTown && delSummary.notDeliveredMessage && (
+                    <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                      {delSummary.notDeliveredMessage}
+                    </p>
+                  )}
+                  {deliveryDetailsExpanded && (
+                    <ul className="pl-3.5 list-disc space-y-0.5 text-[11px] text-slate-600 dark:text-[#B3B3B3]">
+                      {delSummary.details.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })()}
+
             <DeliverToSelector
               layout="compact"
               variant="dropdown"
@@ -958,14 +1145,67 @@ export function ProductDetailPage() {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleMessageSeller}
-              className="w-full h-[28px] lg:h-[30px] px-[10px] border border-[#15803D] dark:border-[#1DB954] text-[#15803D] dark:text-[#1DB954] hover:bg-[#1DB954]/10 font-bold rounded-full flex items-center justify-center gap-1.5 text-[12px] cursor-pointer"
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>Message Seller</span>
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={handleMessageSeller}
+                aria-label="Message Seller"
+                className="w-full h-[30px] px-2 border border-[#15803D] dark:border-[#1DB954] text-[#15803D] dark:text-[#1DB954] hover:bg-[#1DB954]/10 font-bold rounded-full flex items-center justify-center gap-1 text-[12px] cursor-pointer"
+              >
+                <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                <span>Message</span>
+              </button>
+              <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!user) {
+                      openGuestAuthSheet({
+                        title: 'Sign in to follow seller',
+                        subtitle: `Follow ${product.sellerName} to see their new listings first.`,
+                        onAuthenticated: () => {
+                          setFollowingSeller(true);
+                          showToast(`Following ${product.sellerName}`);
+                        },
+                      });
+                      return;
+                    }
+                    setFollowingSeller((prev) => {
+                      const next = !prev;
+                      showToast(next ? `Following ${product.sellerName}` : `Unfollowed ${product.sellerName}`, 'info');
+                      return next;
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 text-slate-600 dark:text-[#B3B3B3] hover:text-[#15803D] font-semibold cursor-pointer"
+                >
+                  <UserPlus className="w-3 h-3" />
+                  <span>{followingSeller ? 'Following' : 'Follow Seller'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!user) {
+                      openGuestAuthSheet({
+                        title: 'Sign in to report listing',
+                        subtitle: 'Sign in to flag suspicious listings for review.',
+                      });
+                      return;
+                    }
+                    const ok = await confirmAction({
+                      title: 'Report Listing?',
+                      message: `Flag "${product.name}" for admin moderation?`,
+                      confirmLabel: 'Report Listing',
+                      destructive: true,
+                    });
+                    if (ok) showToast('Listing reported for review', 'info');
+                  }}
+                  className="inline-flex items-center gap-1 text-slate-500 dark:text-[#A3A3A3] hover:text-red-600 font-medium cursor-pointer"
+                >
+                  <Flag className="w-3 h-3" />
+                  <span>Report</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1026,6 +1266,24 @@ export function ProductDetailPage() {
           })()}
         </section>
       </div>
+
+      {/* Frequently Bought Together — below product description & specs, never covering buy buttons */}
+      {fbtResult.companions.length > 0 && (
+        <FrequentlyBoughtTogetherSection
+          mainProduct={product}
+          companions={fbtResult.companions}
+          sponsoredIds={fbtResult.sponsoredIds}
+          onAddSelected={handleAddSelectedBundle}
+        />
+      )}
+
+      {/* Users Also Bought — horizontal carousel with zero counts */}
+      {usersAlsoBoughtResult.products.length > 0 && (
+        <UsersAlsoBoughtSection
+          productId={product.id}
+          products={usersAlsoBoughtResult.products}
+        />
+      )}
 
       {/* Customer Reviews — Shows 2 reviews immediately + Write a Review toggle */}
       <section id="product-reviews" className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-4 sm:p-5 space-y-3 shadow-xs dark:shadow-none">
@@ -1144,23 +1402,14 @@ export function ProductDetailPage() {
         user={user}
         verifiedSuborders={verifiedSellerSuborders}
         checkingEligibility={checkingSellerEligibility}
-        onRequireAuth={() => navigate('/auth')}
+        onRequireAuth={() =>
+          openGuestAuthSheet({
+            title: 'Sign in to rate seller',
+            subtitle: `Sign in to review ${product.sellerName} and return straight to this listing.`,
+          })
+        }
         showToast={showToast}
       />
-
-      {/* Frequently Bought Together */}
-      {frequentlyBought.length > 0 && (
-        <section className="space-y-[7px]">
-          <div className="rounded-[8px] bg-[#0F766E] px-3 py-2 flex items-center justify-between">
-            <h2 className="text-[14px] sm:text-[15px] font-extrabold text-white">Frequently Bought Together</h2>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-[3px] items-stretch">
-            {frequentlyBought.map((p) => (
-              <ProductCard key={p.id} product={p} accentColor="#0F766E" />
-            ))}
-          </div>
-        </section>
-      )}
 
       {/* Related Products */}
       {relatedProducts.length > 0 && (

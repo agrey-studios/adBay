@@ -15,8 +15,10 @@ import {
 import {
   addDoc,
   collection,
+  doc,
   getDocs,
   serverTimestamp,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { useMarketplace } from '../../context/MarketplaceContext';
@@ -130,9 +132,12 @@ export function DeliverToSelector({
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressesLoaded, setAddressesLoaded] = useState(false);
 
-  const initialPref = useMemo(() => loadDeliveryPreference(), []);
+  const activeUserId = user?.uid || '';
+  const initialPref = useMemo(() => loadDeliveryPreference(activeUserId), [activeUserId]);
   const [selectedMethod, setSelectedMethod] = useState<DeliverToMode | null>(initialPref.method);
-  const [selectedStationId, setSelectedStationId] = useState<string>(initialPref.stationId || '');
+  const [selectedStationId, setSelectedStationId] = useState<string>(
+    initialPref.method === 'pickup_station' ? initialPref.stationId || '' : ''
+  );
   const [selectedHomeId, setSelectedHomeId] = useState<string>('');
   const [selectedOfficeId, setSelectedOfficeId] = useState<string>('');
 
@@ -143,7 +148,7 @@ export function DeliverToSelector({
   const [isEditingSelection, setIsEditingSelection] = useState(false);
 
   // Simplified Add New Address form (County + Town + Phone required; more details collapsed)
-  const [formCounty, setFormCounty] = useState('Nairobi');
+  const [formCounty, setFormCounty] = useState('');
   const [formTown, setFormTown] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [showMoreDetails, setShowMoreDetails] = useState(false);
@@ -154,16 +159,24 @@ export function DeliverToSelector({
   const [formError, setFormError] = useState('');
   const [savingAddress, setSavingAddress] = useState(false);
 
-  // Load saved addresses from Firestore (signed-in) or localStorage (guest)
+  // Load saved addresses from Firestore (signed-in) or localStorage (guest) and sync user-scoped preference
   useEffect(() => {
     let active = true;
-    if (!user?.uid) {
+    setAddressesLoaded(false);
+    const scopedPref = loadDeliveryPreference(activeUserId);
+    setSelectedMethod(scopedPref.method);
+    setSelectedStationId(scopedPref.method === 'pickup_station' ? scopedPref.stationId || '' : '');
+    setSelectedHomeId('');
+    setSelectedOfficeId('');
+    setIsEditingSelection(false);
+
+    if (!activeUserId) {
       const guest = loadGuestAddresses();
       setAddresses(guest);
       setAddressesLoaded(true);
       return;
     }
-    getDocs(collection(db, 'users', user.uid, 'addresses'))
+    getDocs(collection(db, 'users', activeUserId, 'addresses'))
       .then((snap) => {
         if (!active) return;
         const list = snap.docs.map((d) => ({
@@ -181,18 +194,29 @@ export function DeliverToSelector({
     return () => {
       active = false;
     };
-  }, [user?.uid]);
+  }, [activeUserId]);
 
-  // Listen to cross-component preference updates (e.g. from another mounted selector)
+  // Listen to cross-component preference updates (e.g. from another mounted selector or Account page)
   useEffect(() => {
     const handler = (ev: Event) => {
       const detail = (ev as CustomEvent<ReturnType<typeof loadDeliveryPreference>>).detail;
       if (!detail) return;
+      if (detail.method === null) {
+        setSelectedMethod(null);
+        setSelectedStationId('');
+        setIsEditingSelection(true);
+        return;
+      }
+      if (detail.userId && detail.userId !== activeUserId) return;
       if (detail.method !== undefined) {
         setSelectedMethod(detail.method);
-        setIsEditingSelection(detail.method === null);
+        setIsEditingSelection(false);
       }
-      if (detail.stationId !== undefined) setSelectedStationId(detail.stationId);
+      if (detail.method === 'pickup_station') {
+        setSelectedStationId(detail.stationId || '');
+      } else {
+        setSelectedStationId('');
+      }
       if (detail.addressId) {
         const matched = addresses.find((a) => a.id === detail.addressId);
         if (matched) {
@@ -204,7 +228,7 @@ export function DeliverToSelector({
     };
     window.addEventListener(DELIVERY_PREF_EVENT, handler);
     return () => window.removeEventListener(DELIVERY_PREF_EVENT, handler);
-  }, [addresses]);
+  }, [addresses, activeUserId]);
 
   const homeAddresses = useMemo(
     () => addresses.filter((a) => classifyAddressType(a) === 'home_delivery'),
@@ -219,7 +243,7 @@ export function DeliverToSelector({
   // Initialize selected Home / Office / default method after addresses load
   useEffect(() => {
     if (!addressesLoaded) return;
-    const pref = loadDeliveryPreference();
+    const pref = loadDeliveryPreference(activeUserId);
 
     const defaultHome =
       homeAddresses.find((a) => a.id === pref.addressId) ||
@@ -239,16 +263,37 @@ export function DeliverToSelector({
       setSelectedOfficeId(defaultOffice?.id || '');
     }
 
-    // Remember last selection; otherwise auto-select Default address on first load (unless user clicked Reset Address)
-    if (pref.method) {
-      setSelectedMethod(pref.method);
-    } else if (selectedMethod === null && !isEditingSelection) {
+    // Honor an explicit user-scoped preference if its target is still valid;
+    // otherwise fall back to the user's saved Default address (never auto-pick a pickup station!)
+    if (pref.method === 'pickup_station' && pref.explicit && pref.stationId) {
+      const stillOpen = approvedStations.some(
+        (s) => s.id === pref.stationId && !isStationFull(s)
+      );
+      if (stillOpen) {
+        setSelectedMethod('pickup_station');
+        setSelectedStationId(pref.stationId);
+        return;
+      }
+    } else if (
+      (pref.method === 'home_delivery' || pref.method === 'office_delivery') &&
+      pref.explicit
+    ) {
+      const matchingPool = pref.method === 'home_delivery' ? homeAddresses : officeAddresses;
+      if (matchingPool.length > 0) {
+        setSelectedMethod(pref.method);
+        setSelectedStationId('');
+        return;
+      }
+    }
+
+    if (selectedMethod === null && !isEditingSelection) {
       const defAddr = addresses.find((a) => a.isDefault) || addresses[0];
       if (defAddr) {
         setSelectedMethod(classifyAddressType(defAddr));
+        setSelectedStationId('');
       }
     }
-  }, [addressesLoaded, addresses, homeAddresses, officeAddresses, isEditingSelection]);
+  }, [addressesLoaded, addresses, homeAddresses, officeAddresses, approvedStations, isEditingSelection, activeUserId]);
 
   const selectedStation = useMemo(() => {
     if (!selectedStationId) return null;
@@ -256,11 +301,6 @@ export function DeliverToSelector({
     if (found && isStationFull(found)) return null;
     return found;
   }, [approvedStations, selectedStationId]);
-
-  const previewOpenStation = useMemo(
-    () => selectedStation || approvedStations.find((s) => !isStationFull(s)) || approvedStations[0] || null,
-    [selectedStation, approvedStations]
-  );
 
   const filteredStations = useMemo(() => {
     const q = stationSearch.trim().toLowerCase();
@@ -335,8 +375,8 @@ export function DeliverToSelector({
 
   const activeCounty =
     selectedMethod === 'pickup_station'
-      ? selectedStation?.county || initialPref.county || 'Nairobi'
-      : activeAddress?.county || initialPref.county || 'Nairobi';
+      ? selectedStation?.county || (initialPref.explicit ? initialPref.county || '' : '')
+      : activeAddress?.county || (initialPref.explicit ? initialPref.county || '' : '');
 
   const activeTown =
     selectedMethod === 'pickup_station'
@@ -349,7 +389,7 @@ export function DeliverToSelector({
         method: 'pickup_station',
         county: selectedStation?.county || activeCounty,
         town: selectedStation?.town || activeTown,
-        pickupStation: selectedStation || previewOpenStation,
+        pickupStation: selectedStation || null,
         items,
         productsById: effectiveProductsMap,
         categoryRates: mathRates.categoryRates,
@@ -360,7 +400,6 @@ export function DeliverToSelector({
       }),
     [
       selectedStation,
-      previewOpenStation,
       activeCounty,
       activeTown,
       items,
@@ -484,72 +523,85 @@ export function DeliverToSelector({
   const handleSelectCard = (method: DeliverToMode) => {
     setSelectedMethod(method);
 
-    let nextStationId = selectedStationId;
-    let nextAddrId = '';
-    let nextCounty = activeCounty;
-    let nextTown = activeTown;
-
     if (method === 'pickup_station') {
       const currentValid = approvedStations.find(
         (s) => s.id === selectedStationId && !isStationFull(s)
       );
-      const firstOpen = currentValid || approvedStations.find((s) => !isStationFull(s)) || null;
-      nextStationId = firstOpen?.id || '';
-      setSelectedStationId(nextStationId);
-      if (firstOpen) {
-        nextCounty = firstOpen.county;
-        nextTown = firstOpen.town;
+      if (!currentValid) {
+        // Never auto-select the first station (e.g. Port Victoria); let the user choose explicitly
+        setSelectedStationId('');
+        setSheetView('list');
+        setStationSearch('');
+        setFormError('');
+        setSheetOpen(true);
+        return;
       }
-    } else if (method === 'home_delivery') {
-      // Auto-select single/active Home address without extra dropdown
-      const chosen = activeHomeAddress || homeAddresses[0] || null;
-      if (chosen) {
-        setSelectedHomeId(chosen.id);
-        nextAddrId = chosen.id;
-        nextCounty = chosen.county;
-        nextTown = chosen.town;
-      }
-    } else if (method === 'office_delivery') {
-      // Auto-select single/active Office address without extra dropdown
-      const chosen = activeOfficeAddress || officeAddresses[0] || null;
-      if (chosen) {
-        setSelectedOfficeId(chosen.id);
-        nextAddrId = chosen.id;
-        nextCounty = chosen.county;
-        nextTown = chosen.town;
-      }
+      saveDeliveryPreference(
+        {
+          method: 'pickup_station',
+          stationId: currentValid.id,
+          addressId: '',
+          county: currentValid.county,
+          town: currentValid.town,
+          explicit: true,
+        },
+        activeUserId
+      );
+      setIsEditingSelection(false);
+      return;
     }
 
-    saveDeliveryPreference({
-      method,
-      stationId: nextStationId,
-      addressId: nextAddrId,
-      county: nextCounty,
-      town: nextTown,
-    });
-    const hasValidTarget =
-      (method === 'pickup_station' && Boolean(nextStationId)) ||
-      (method === 'home_delivery' && Boolean(nextAddrId)) ||
-      (method === 'office_delivery' && Boolean(nextAddrId));
-    if (hasValidTarget) {
-      setIsEditingSelection(false);
+    // Home / Office: clear any previous pickup station so it never sticks
+    setSelectedStationId('');
+    const chosen =
+      method === 'home_delivery'
+        ? activeHomeAddress || homeAddresses[0] || null
+        : activeOfficeAddress || officeAddresses[0] || null;
+
+    if (!chosen) {
+      openAddFormInSheet(method);
+      return;
     }
+
+    if (method === 'home_delivery') {
+      setSelectedHomeId(chosen.id);
+    } else {
+      setSelectedOfficeId(chosen.id);
+    }
+    saveDeliveryPreference(
+      {
+        method,
+        stationId: '',
+        addressId: chosen.id,
+        county: chosen.county,
+        town: chosen.town,
+        explicit: true,
+      },
+      activeUserId
+    );
+    setIsEditingSelection(false);
   };
 
   const handleUseSavedAddress = (addr: Address) => {
     const kind = classifyAddressType(addr);
     setSelectedMethod(kind);
+    setSelectedStationId('');
     if (kind === 'home_delivery') {
       setSelectedHomeId(addr.id);
     } else {
       setSelectedOfficeId(addr.id);
     }
-    saveDeliveryPreference({
-      method: kind,
-      addressId: addr.id,
-      county: addr.county,
-      town: addr.town,
-    });
+    saveDeliveryPreference(
+      {
+        method: kind,
+        stationId: '',
+        addressId: addr.id,
+        county: addr.county,
+        town: addr.town,
+        explicit: true,
+      },
+      activeUserId
+    );
     setIsEditingSelection(false);
     setSheetOpen(false);
   };
@@ -561,12 +613,17 @@ export function DeliverToSelector({
     }
     setSelectedStationId(st.id);
     setSelectedMethod('pickup_station');
-    saveDeliveryPreference({
-      method: 'pickup_station',
-      stationId: st.id,
-      county: st.county,
-      town: st.town,
-    });
+    saveDeliveryPreference(
+      {
+        method: 'pickup_station',
+        stationId: st.id,
+        addressId: '',
+        county: st.county,
+        town: st.town,
+        explicit: true,
+      },
+      activeUserId
+    );
     setIsEditingSelection(false);
     setSheetOpen(false);
   };
@@ -585,9 +642,11 @@ export function DeliverToSelector({
     setSheetOpen(true);
   };
 
-  const openAddFormInSheet = () => {
-    setFormType(selectedMethod === 'office_delivery' ? 'office_delivery' : 'home_delivery');
-    setFormCounty(activeCounty || 'Nairobi');
+  const openAddFormInSheet = (preferredType?: 'home_delivery' | 'office_delivery') => {
+    setFormType(
+      preferredType || (selectedMethod === 'office_delivery' ? 'office_delivery' : 'home_delivery')
+    );
+    setFormCounty(activeCounty || '');
     setFormTown('');
     setFormPhone(userProfile?.phone || '');
     setFormEstate('');
@@ -638,6 +697,15 @@ export function DeliverToSelector({
           updatedAt: serverTimestamp(),
         };
         const ref = await addDoc(collection(db, 'users', user.uid, 'addresses'), payload);
+        if (formIsDefault && addresses.some((a) => a.isDefault)) {
+          const batch = writeBatch(db);
+          addresses.forEach((a) => {
+            if (a.isDefault) {
+              batch.update(doc(db, 'users', user.uid, 'addresses', a.id), { isDefault: false });
+            }
+          });
+          await batch.commit();
+        }
         savedAddr = {
           id: ref.id,
           userId: user.uid,
@@ -674,17 +742,23 @@ export function DeliverToSelector({
       }
 
       setSelectedMethod(formType);
+      setSelectedStationId('');
       if (formType === 'home_delivery') {
         setSelectedHomeId(savedAddr.id);
       } else {
         setSelectedOfficeId(savedAddr.id);
       }
-      saveDeliveryPreference({
-        method: formType,
-        addressId: savedAddr.id,
-        county: savedAddr.county,
-        town: savedAddr.town,
-      });
+      saveDeliveryPreference(
+        {
+          method: formType,
+          stationId: '',
+          addressId: savedAddr.id,
+          county: savedAddr.county,
+          town: savedAddr.town,
+          explicit: true,
+        },
+        activeUserId
+      );
 
       setIsEditingSelection(false);
       setSheetOpen(false);
@@ -707,9 +781,7 @@ export function DeliverToSelector({
   // Build concise subtitle for each of the 3 cards
   const pickupSubtitle = selectedStation
     ? `${selectedStation.name} - ${selectedStation.town}`
-    : previewOpenStation
-      ? `${previewOpenStation.name} - ${previewOpenStation.town}`
-      : 'Choose a station';
+    : 'Choose a station';
 
   const homeSubtitle = activeHomeAddress
     ? formatShortAddressLine(activeHomeAddress)
@@ -730,21 +802,21 @@ export function DeliverToSelector({
       id: 'pickup_station',
       label: 'Pick Up Station',
       subtitle: pickupSubtitle,
-      feeLabel: formatKES(pickupFeeKES),
+      feeLabel: selectedStation && !isStationFull(selectedStation) ? formatKES(pickupFeeKES) : '',
       Icon: Store,
     },
     {
       id: 'home_delivery',
       label: 'Home',
       subtitle: homeSubtitle,
-      feeLabel: formatKES(homeFeeKES),
+      feeLabel: activeHomeAddress ? formatKES(homeFeeKES) : '',
       Icon: Home,
     },
     {
       id: 'office_delivery',
       label: 'Office',
       subtitle: officeSubtitle,
-      feeLabel: formatKES(officeFeeKES),
+      feeLabel: activeOfficeAddress ? formatKES(officeFeeKES) : '',
       Icon: Building2,
     },
   ];
@@ -810,7 +882,7 @@ export function DeliverToSelector({
               )}
               {optionCards.map(({ id, label, subtitle, feeLabel }) => (
                 <option key={id} value={id}>
-                  {label} — {feeLabel} ({subtitle})
+                  {label}{feeLabel ? ` — ${feeLabel}` : ''} ({subtitle})
                 </option>
               ))}
             </select>
@@ -863,15 +935,17 @@ export function DeliverToSelector({
                   <span className="min-w-0 flex-1 leading-tight">
                     <span className="flex items-center justify-between gap-2">
                       <span className="text-[12px] font-bold truncate">{label}</span>
-                      <span
-                        className={`text-[12px] font-bold tabular-nums shrink-0 ${
-                          selected
-                            ? 'text-[#15803D] dark:text-[#4ADE80]'
-                            : 'text-slate-700 dark:text-[#E5E5E5]'
-                        }`}
-                      >
-                        {feeLabel}
-                      </span>
+                      {feeLabel && (
+                        <span
+                          className={`text-[12px] font-bold tabular-nums shrink-0 ${
+                            selected
+                              ? 'text-[#15803D] dark:text-[#4ADE80]'
+                              : 'text-slate-700 dark:text-[#E5E5E5]'
+                          }`}
+                        >
+                          {feeLabel}
+                        </span>
+                      )}
                     </span>
                     <span className="block text-[11px] font-medium text-slate-500 dark:text-[#D4D4D4] truncate mt-0.5">
                       {subtitle}
@@ -925,14 +999,23 @@ export function DeliverToSelector({
           )}
         </p>
         {isSelectionValid && !isEditingSelection && !privacySummaryOnly ? (
-          <button
-            type="button"
-            onClick={handleResetAddress}
-            className="px-2.5 h-[24px] rounded-full border border-[#15803D] bg-white hover:bg-[#E6F4EA] dark:bg-[#242424] dark:hover:bg-[#15803D]/25 text-[#15803D] dark:text-[#4ADE80] text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <RotateCcw className="w-3 h-3 shrink-0" />
-            <span>Reset Address</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={openChangeSheet}
+              className="px-2.5 h-[24px] rounded-full border border-[#15803D] bg-white hover:bg-[#E6F4EA] dark:bg-[#242424] dark:hover:bg-[#15803D]/25 text-[#15803D] dark:text-[#4ADE80] text-[11.5px] font-bold shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              Change
+            </button>
+            <button
+              type="button"
+              onClick={handleResetAddress}
+              className="px-2.5 h-[24px] rounded-full border border-slate-300 dark:border-white/25 bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-white/10 text-slate-700 dark:text-[#E5E5E5] text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-3 h-3 shrink-0" />
+              <span>Reset Address</span>
+            </button>
+          </div>
         ) : (
           <button
             type="button"
@@ -946,8 +1029,8 @@ export function DeliverToSelector({
         )}
       </div>
 
-      {/* Pick Up Station prepaid reassurance (no Home/Office fields shown) */}
-      {selectedMethod === 'pickup_station' && (
+      {/* Pick Up Station prepaid reassurance (only once a station is selected) */}
+      {selectedMethod === 'pickup_station' && isSelectionValid && selectedStation && (
         <p className="text-[11px] font-medium text-[#15803D] dark:text-[#4ADE80] px-1 leading-snug">
           Shipping: {formatKES(pickupFeeKES)} prepaid • Pickup: Free • Ready in 12-36 hrs • Your Pickup Code will be sent after payment
         </p>
@@ -1047,7 +1130,7 @@ export function DeliverToSelector({
                 {/* + Add New Address Button */}
                 <button
                   type="button"
-                  onClick={openAddFormInSheet}
+                  onClick={() => openAddFormInSheet()}
                   className="w-full min-h-[44px] px-3 py-2 rounded-[8px] border-[1.5px] border-dashed border-[#15803D] bg-white hover:bg-[#E6F4EA] dark:bg-[#181818] dark:hover:bg-[#15803D]/20 text-[#15803D] dark:text-[#4ADE80] text-[12.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 shrink-0" />

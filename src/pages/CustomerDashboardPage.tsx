@@ -39,6 +39,7 @@ import {
   serverTimestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, syncAuthUserProfile, uploadMarketplaceFile } from '../lib/firebase';
 import { useMarketplace } from '../context/MarketplaceContext';
@@ -69,6 +70,10 @@ import {
   matchesProductSearch,
 } from '../utils/format';
 import { maskEmail, maskPhone } from '../utils/privacy';
+import {
+  getPersonalizedRecommendationsEnabled,
+  setPersonalizedRecommendationsEnabled,
+} from '../lib/recommendationPrefs';
 import { deriveParentOrderStatus } from '../lib/checkoutMath';
 import {
   getCanonicalTown,
@@ -91,6 +96,12 @@ import type {
 import { ParcelLabelModal } from '../components/logistics/ParcelLabelModal';
 import { ExceptionCenterPanel } from '../components/logistics/ExceptionCenterPanel';
 import { PresetPickupAddressPicker } from '../components/common/PresetPickupAddressPicker';
+import {
+  classifyAddressType,
+  loadDeliveryPreference,
+  resetDeliveryPreference,
+  saveDeliveryPreference,
+} from '../utils/deliveryPreference';
 
 type TabId =
   | 'overview'
@@ -207,6 +218,9 @@ export function CustomerDashboardPage() {
   );
   const [contactWarnings, setContactWarnings] = useState<string[]>([]);
   const [contactConfirmed, setContactConfirmed] = useState(false);
+  const [personalizedRecs, setPersonalizedRecs] = useState(() =>
+    getPersonalizedRecommendationsEnabled(user?.uid)
+  );
 
   // Inline quick M-Pesa form state on Overview
   const [showQuickMpesaForm, setShowQuickMpesaForm] = useState(false);
@@ -234,6 +248,7 @@ export function CustomerDashboardPage() {
         ? userProfile.preferredPayment
         : 'mpesa_stk'
     );
+    setPersonalizedRecs(getPersonalizedRecommendationsEnabled(user.uid));
   }, [user, userProfile]);
 
   useEffect(() => {
@@ -332,16 +347,15 @@ export function CustomerDashboardPage() {
     const portalItems: Array<{ key: string; node: React.ReactNode }> = [];
     if (!isAdmin) {
       portalItems.push({
-        key: 'become-partner',
+        key: 'sell-on-adbay',
         node: (
-          <button
-            type="button"
-            onClick={() => openBecomePartnerModal()}
-            className="h-full flex items-center gap-2 px-3 py-2.5 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-200/70 dark:border-white/5 text-slate-800 dark:text-white font-medium cursor-pointer text-left"
+          <Link
+            to="/sell"
+            className="h-full flex items-center gap-2 px-3 py-2.5 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-200/70 dark:border-white/5 text-slate-800 dark:text-white font-medium text-left"
           >
             <Store className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-            <span className="truncate">Become a Seller</span>
-          </button>
+            <span className="truncate">Sell on adBay</span>
+          </Link>
         ),
       });
     }
@@ -612,6 +626,7 @@ export function CustomerDashboardPage() {
       });
       if (!ok) return;
       try {
+        const isFirst = addresses.length === 0;
         await addDoc(collection(db, 'users', user.uid, 'addresses'), {
           userId: user.uid,
           label,
@@ -620,10 +635,23 @@ export function CustomerDashboardPage() {
           county: normalizeDeliveryCounty(station.county),
           town: townVal,
           street: streetVal,
-          isDefault: addresses.length === 0,
+          isDefault: isFirst,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        if (isFirst) {
+          saveDeliveryPreference(
+            {
+              method: 'pickup_station',
+              stationId: station.id,
+              addressId: '',
+              county: normalizeDeliveryCounty(station.county),
+              town: townVal,
+              explicit: true,
+            },
+            user.uid
+          );
+        }
         setSelectedPresetStationId('');
         showToast('Preset pickup address saved');
       } catch (err) {
@@ -660,18 +688,33 @@ export function CustomerDashboardPage() {
     });
     if (!ok) return;
     try {
-      await addDoc(collection(db, 'users', user.uid, 'addresses'), {
+      const isFirst = addresses.length === 0;
+      const addrLabelClean = (addrLabel.trim() || 'Home').slice(0, 60);
+      const ref = await addDoc(collection(db, 'users', user.uid, 'addresses'), {
         userId: user.uid,
-        label: (addrLabel.trim() || 'Home').slice(0, 60),
+        label: addrLabelClean,
         recipientName: cleanFullName,
         phone: cleanPhone,
         county: canonicalCounty,
         town: canonicalTown,
         street: combinedStreet,
-        isDefault: addresses.length === 0,
+        isDefault: isFirst,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      if (isFirst) {
+        saveDeliveryPreference(
+          {
+            method: classifyAddressType({ label: addrLabelClean }),
+            stationId: '',
+            addressId: ref.id,
+            county: canonicalCounty,
+            town: canonicalTown,
+            explicit: true,
+          },
+          user.uid
+        );
+      }
       setAddrFullName('');
       setAddrPhone('');
       setAddrCounty('');
@@ -682,6 +725,58 @@ export function CustomerDashboardPage() {
       showToast('Delivery address saved');
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}/addresses`);
+    }
+  };
+
+  const handleSetDefaultAddress = async (target: Address) => {
+    if (!user?.uid) return;
+    try {
+      const batch = writeBatch(db);
+      addresses.forEach((a) => {
+        batch.update(doc(db, 'users', user.uid, 'addresses', a.id), {
+          isDefault: a.id === target.id,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+
+      const kind = classifyAddressType(target);
+      if (kind === 'pickup_station') {
+        const matchedStation = pickupStations.find(
+          (st) =>
+            st.active !== false &&
+            st.status === 'approved' &&
+            (target.street.includes(st.stationCode) || target.label.includes(st.name))
+        );
+        if (matchedStation) {
+          saveDeliveryPreference(
+            {
+              method: 'pickup_station',
+              stationId: matchedStation.id,
+              addressId: '',
+              county: matchedStation.county,
+              town: matchedStation.town,
+              explicit: true,
+            },
+            user.uid
+          );
+        }
+      } else {
+        saveDeliveryPreference(
+          {
+            method: kind,
+            stationId: '',
+            addressId: target.id,
+            county: target.county,
+            town: target.town,
+            explicit: true,
+          },
+          user.uid
+        );
+      }
+      showToast('Preferred delivery address updated');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}/addresses/${target.id}`);
     }
   };
 
@@ -696,6 +791,10 @@ export function CustomerDashboardPage() {
     if (!ok) return;
     try {
       await deleteDoc(doc(db, 'users', user.uid, 'addresses', id));
+      const pref = loadDeliveryPreference(user.uid);
+      if (pref.addressId === id || target?.isDefault) {
+        resetDeliveryPreference();
+      }
       showToast('Address removed', 'info');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/addresses/${id}`);
@@ -2112,18 +2211,32 @@ export function CustomerDashboardPage() {
                   .map((a) => {
                     const isPickupAddr = /^pickup:/i.test(a.label || '');
                     return (
-                      <div key={a.id} className="h-full p-[5px] bg-[#F9FAFB] dark:bg-[#242424] border border-[#E5E7EB] dark:border-white/10 rounded-[8px] flex justify-between gap-[5px] text-[12px]">
-                        <div className="min-w-0 space-y-[2px]">
+                      <div key={a.id} className={`h-full p-[7px] bg-[#F9FAFB] dark:bg-[#242424] border rounded-[8px] flex justify-between gap-[5px] text-[12px] ${a.isDefault ? 'border-[#15803D] bg-[#E6F4EA]/50 dark:bg-[#15803D]/10' : 'border-[#E5E7EB] dark:border-white/10'}`}>
+                        <div className="min-w-0 space-y-[3px]">
                           <div className="flex flex-wrap items-center gap-[5px]">
                             <p className="font-semibold text-slate-900 dark:text-white truncate">{a.label}</p>
+                            {a.isDefault && (
+                              <span className="text-[10.5px] font-bold px-[7px] py-[2px] rounded-full bg-[#15803D] text-white">
+                                Default
+                              </span>
+                            )}
                             {isPickupAddr && (
-                              <span className="text-[12px] font-semibold px-[8px] py-[2px] rounded-full bg-[#00C853]/15 text-[#15803D] dark:text-[#4ADE80]">
+                              <span className="text-[10.5px] font-semibold px-[7px] py-[2px] rounded-full bg-[#00C853]/15 text-[#15803D] dark:text-[#4ADE80]">
                                 Preset Station
                               </span>
                             )}
                           </div>
                           <p className="text-[#6B7280] dark:text-[#B3B3B3] break-words">{a.street}, {a.town}</p>
                           <p className="text-[#6B7280] dark:text-[#B3B3B3]">{a.county} · {maskPhone(a.phone)}</p>
+                          {!a.isDefault && (
+                            <button
+                              type="button"
+                              onClick={() => void handleSetDefaultAddress(a)}
+                              className="mt-1 px-2.5 h-[26px] rounded-full border border-[#15803D] bg-white hover:bg-[#E6F4EA] dark:bg-[#181818] text-[#15803D] dark:text-[#4ADE80] text-[11px] font-bold cursor-pointer"
+                            >
+                              Set as Default
+                            </button>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -2402,6 +2515,42 @@ export function CustomerDashboardPage() {
                       <option value="mpesa_paybill">M-Pesa Paybill</option>
                       <option value="card">Mastercard / Visa / Credit &amp; Debit Card</option>
                     </select>
+                  </div>
+                  <div className="sm:col-span-2 flex items-center justify-between gap-3 rounded-[8px] border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        Personalised recommendations
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">
+                        When off, Users Also Bought shows popular similar items only.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={personalizedRecs}
+                      aria-label="Personalised recommendations"
+                      onClick={() => {
+                        const next = !personalizedRecs;
+                        setPersonalizedRecs(next);
+                        setPersonalizedRecommendationsEnabled(next, user.uid);
+                        showToast(
+                          next
+                            ? 'Personalised recommendations turned On'
+                            : 'Personalised recommendations turned Off (showing popular similar only)',
+                          'info'
+                        );
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                        personalizedRecs ? 'bg-[#15803D]' : 'bg-slate-300 dark:bg-white/20'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          personalizedRecs ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
                   </div>
                 </div>
                 {contactWarnings.length > 0 && (

@@ -12,28 +12,31 @@ import {
 } from 'firebase/firestore';
 import {
   ArrowUpDown,
+  Bell,
+  BellRing,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Flame,
   PlusCircle,
   Zap,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  formatDurationCompact,
+  getCurrentAndFutureSlots,
+  isFlashItemValidForSlot,
+  type ScheduledFlashSlot,
+} from '../lib/flashSaleTime';
+import { useServerNairobiTime } from '../lib/serverTime';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Product } from '../types/marketplace';
+import { FlashSaleTabs } from '../components/flash/FlashSaleTabs';
+import { FlashSaleCountdown } from '../components/common/FlashSaleCountdown';
 import {
-  buildSampleFlashSalesForSlot,
   cleanFlashTitle,
-  FLASH_SALE_SLOTS,
-  FlashSaleItem,
-  FlashSaleSlot,
-  formatCountdownParts,
-  getCurrentActiveSlot,
+  type FlashSaleItem,
+  type FlashSaleSlot,
   getDiscountPercent,
-  getNextSlot,
-  getSlotWindow,
   getStockMeta,
   seedFlashSalesToFirestore,
 } from '../data/flashSalesSeed';
@@ -47,7 +50,8 @@ interface CachedSlotPayload {
 }
 
 const SLOT_CACHE_TTL_MS = 60_000;
-const slotCache = new Map<FlashSaleSlot, CachedSlotPayload>();
+const NOTIFY_STORAGE_KEY = 'adbay_flash_notify_v1';
+const slotCache = new Map<string, CachedSlotPayload>();
 
 function toDate(value: unknown, fallback: Date): Date {
   if (value instanceof Date) return value;
@@ -63,6 +67,25 @@ function toDate(value: unknown, fallback: Date): Date {
 
 function formatKES(amount: number): string {
   return `KSh ${Math.round(amount).toLocaleString('en-KE')}`;
+}
+
+function loadNotifySet(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(NOTIFY_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveNotifySet(ids: Set<string>) {
+  try {
+    window.localStorage.setItem(NOTIFY_STORAGE_KEY, JSON.stringify(Array.from(ids).slice(-200)));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 function FlashImage({
@@ -125,9 +148,15 @@ function FlashSaleSkeletonCard() {
 
 export function FlashSalesPage() {
   const { user, isAdmin, products, addToCart, showToast } = useMarketplace();
+  const { nowMs } = useServerNairobiTime();
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const [selectedSlot, setSelectedSlot] = useState<FlashSaleSlot>(() => getCurrentActiveSlot());
+  const schedule = useMemo(() => getCurrentAndFutureSlots(nowMs), [nowMs]);
+
+  const [selectedSlotKey, setSelectedSlotKey] = useState<string>(() => {
+    const initial = getCurrentAndFutureSlots(nowMs);
+    return initial.liveSlot?.key ?? initial.visibleSlots[0]?.key ?? '';
+  });
+
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [sortBy, setSortBy] = useState<SortMode>('discount');
   const [items, setItems] = useState<FlashSaleItem[]>([]);
@@ -139,14 +168,32 @@ export function FlashSalesPage() {
   // Per-item UI feedback states
   const [addedIds, setAddedIds] = useState<Set<string>>(() => new Set());
   const [cooldownIds, setCooldownIds] = useState<Set<string>>(() => new Set());
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
+  const [notifyIds, setNotifyIds] = useState<Set<string>>(() => loadNotifySet());
 
-  const slotStripRef = useRef<HTMLDivElement | null>(null);
-  const slotBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const lastAutoSwitchedEndRef = useRef<number | null>(null);
   const addedTimersRef = useRef<Record<string, number>>({});
   const cooldownTimersRef = useRef<Record<string, number>>({});
+
+  // Resolve active slot strictly from visible current + future slots
+  const activeSlotObj: ScheduledFlashSlot = useMemo(() => {
+    return (
+      schedule.visibleSlots.find((s) => s.key === selectedSlotKey) ??
+      schedule.liveSlot ??
+      schedule.visibleSlots[0]
+    );
+  }, [schedule.visibleSlots, schedule.liveSlot, selectedSlotKey]);
+
+  const isSelectedSlotLive = activeSlotObj.status === 'LIVE';
+
+  // Ensure selectedSlotKey always points to a current or future slot (auto-drops past slots at boundary)
+  useEffect(() => {
+    if (!schedule.visibleSlots.some((s) => s.key === selectedSlotKey)) {
+      const nextSlot = schedule.liveSlot ?? schedule.visibleSlots[0];
+      if (nextSlot && nextSlot.key !== selectedSlotKey) {
+        setSelectedSlotKey(nextSlot.key);
+        setSelectedCategory('All');
+      }
+    }
+  }, [schedule.visibleSlots, schedule.liveSlot, selectedSlotKey]);
 
   // Dock Flash Sales sticky header directly under the main site Header with zero overlap
   useEffect(() => {
@@ -178,148 +225,127 @@ export function FlashSalesPage() {
     };
   }, []);
 
-  // Tick live clock once per second
-  useEffect(() => {
-    const interval = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(interval);
-  }, []);
-
-  const now = useMemo(() => new Date(nowMs), [nowMs]);
-  const slotWindow = useMemo(() => getSlotWindow(selectedSlot, now), [selectedSlot, now]);
-
-  const countdownMs = useMemo(() => {
-    if (slotWindow.status === 'COMING UP') {
-      return Math.max(0, slotWindow.startsAt.getTime() - nowMs);
-    }
-    if (slotWindow.status === 'ON GOING') {
-      return Math.max(0, slotWindow.endsAt.getTime() - nowMs);
-    }
-    return 0;
-  }, [slotWindow, nowMs]);
-
-  const countdown = useMemo(() => formatCountdownParts(countdownMs), [countdownMs]);
-
-  // Auto-switch to next slot when live ongoing countdown reaches 00:00:00
-  useEffect(() => {
-    if (
-      slotWindow.status === 'ON GOING' &&
-      countdownMs === 0 &&
-      lastAutoSwitchedEndRef.current !== slotWindow.endsAt.getTime()
-    ) {
-      lastAutoSwitchedEndRef.current = slotWindow.endsAt.getTime();
-      const next = getNextSlot(selectedSlot);
-      setSelectedSlot(next);
-      showToast(`Flash slot switched to ${next}`, 'info');
-    }
-  }, [countdownMs, selectedSlot, slotWindow, showToast]);
-
-  // Auto-scroll active slot pill into center view
-  useEffect(() => {
-    const btn = slotBtnRefs.current[selectedSlot];
-    if (btn) {
-      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-    }
-  }, [selectedSlot]);
-
-  // Update swipe chevron indicators for the horizontal slot strip
-  const updateSlotScrollIndicators = useCallback(() => {
-    const el = slotStripRef.current;
-    if (!el) return;
-    setCanScrollLeft(el.scrollLeft > 4);
-    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
-  }, []);
-
-  useEffect(() => {
-    updateSlotScrollIndicators();
-    window.addEventListener('resize', updateSlotScrollIndicators);
-    return () => window.removeEventListener('resize', updateSlotScrollIndicators);
-  }, [updateSlotScrollIndicators]);
-
-  const scrollSlotsBy = (delta: number) => {
-    slotStripRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
-  };
-
-  // Fetch flash sales for active slot with 60s in-memory cache
-  const loadSlotSales = useCallback(async (slot: FlashSaleSlot, forceRefresh = false) => {
-    const cached = slotCache.get(slot);
-    if (!forceRefresh && cached && Date.now() - cached.fetchedAt < SLOT_CACHE_TTL_MS) {
-      setItems(cached.items);
-      setIsFromFirestore(cached.isFromFirestore);
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const q = query(
-        collection(db, 'flash_sales'),
-        where('slotTime', '==', slot),
-        limit(40)
-      );
-      const snap = await getDocs(q);
-      const fallbackWin = getSlotWindow(slot);
-
-      if (!snap.empty) {
-        const fetched: FlashSaleItem[] = snap.docs
-          .map((d) => {
-            const raw = d.data();
-            const originalPrice = Number(raw.originalPrice) || 0;
-            const flashPrice = Number(raw.flashPrice) || originalPrice;
-            const totalStock = Math.max(1, Number(raw.totalStock) || 1);
-            const soldCount = Math.min(totalStock, Math.max(0, Number(raw.soldCount) || 0));
-            return {
-              id: d.id,
-              productId: String(raw.productId || d.id),
-              slotTime: (raw.slotTime as FlashSaleSlot) || slot,
-              originalPrice,
-              flashPrice,
-              totalStock,
-              soldCount,
-              category: String(raw.category || 'Electronics'),
-              categoryId: raw.categoryId ? String(raw.categoryId) : undefined,
-              title: String(raw.title || 'Flash Deal'),
-              slug: raw.slug ? String(raw.slug) : undefined,
-              imageUrl: String(raw.imageUrl || ''),
-              sellerId: raw.sellerId ? String(raw.sellerId) : undefined,
-              sellerName: raw.sellerName ? String(raw.sellerName) : undefined,
-              startsAt: toDate(raw.startsAt, fallbackWin.startsAt),
-              endsAt: toDate(raw.endsAt, fallbackWin.endsAt),
-              active: raw.active !== false,
-              isSeedPreview: false,
-            };
-          })
-          .filter((item) => item.active !== false && item.originalPrice > 0);
-
-        slotCache.set(slot, { items: fetched, fetchedAt: Date.now(), isFromFirestore: true });
-        setItems(fetched);
-        setIsFromFirestore(true);
-      } else {
-        const previewItems = buildSampleFlashSalesForSlot(slot);
-        slotCache.set(slot, { items: previewItems, fetchedAt: Date.now(), isFromFirestore: false });
-        setItems(previewItems);
-        setIsFromFirestore(false);
+  // Fetch flash sales strictly for the selected Nairobi slotDate + slotTime
+  const loadSlotSales = useCallback(
+    async (targetSlot: ScheduledFlashSlot, currentServerMs: number, forceRefresh = false) => {
+      const cacheKey = targetSlot.key;
+      const cached = slotCache.get(cacheKey);
+      if (!forceRefresh && cached && Date.now() - cached.fetchedAt < SLOT_CACHE_TTL_MS) {
+        const stillValid = cached.items.filter((item) =>
+          isFlashItemValidForSlot(item, targetSlot, currentServerMs)
+        );
+        setItems(stillValid);
+        setIsFromFirestore(cached.isFromFirestore);
+        setLoading(false);
+        return;
       }
-    } catch (err) {
-      // Surface rich diagnostic info without crashing the storefront for guests
+
+      setLoading(true);
       try {
-        handleFirestoreError(err, OperationType.LIST, 'flash_sales');
-      } catch {
-        // Logged above; fall back cleanly to local preview deals
+        // Single-field query avoids composite index errors; date/expiry enforced client-side
+        const q = query(
+          collection(db, 'flash_sales'),
+          where('slotTime', '==', targetSlot.slot),
+          limit(60)
+        );
+        const snap = await getDocs(q);
+
+        if (!snap.empty) {
+          const fetched: FlashSaleItem[] = snap.docs
+            .map((d) => {
+              const raw = d.data();
+              const originalPrice = Number(raw.originalPrice) || 0;
+              const flashPrice = Number(raw.flashPrice) || originalPrice;
+              const totalStock = Math.max(1, Number(raw.totalStock) || 1);
+              const soldCount = Math.min(totalStock, Math.max(0, Number(raw.soldCount) || 0));
+              const startsAt = toDate(raw.startsAt, targetSlot.startsAt);
+              const endsAt = toDate(raw.endsAt, targetSlot.endsAt);
+              return {
+                id: d.id,
+                productId: String(raw.productId || d.id),
+                slotDate: raw.slotDate ? String(raw.slotDate) : '',
+                slotTime: (raw.slotTime as FlashSaleSlot) || targetSlot.slot,
+                originalPrice,
+                flashPrice,
+                totalStock,
+                soldCount,
+                category: String(raw.category || 'Electronics'),
+                categoryId: raw.categoryId ? String(raw.categoryId) : undefined,
+                title: String(raw.title || 'Flash Deal'),
+                slug: raw.slug ? String(raw.slug) : undefined,
+                imageUrl: String(raw.imageUrl || ''),
+                sellerId: raw.sellerId ? String(raw.sellerId) : undefined,
+                sellerName: raw.sellerName ? String(raw.sellerName) : undefined,
+                startsAt,
+                endsAt,
+                active: raw.active !== false,
+                isSeedPreview: false,
+              };
+            })
+            .filter(
+              (item) =>
+                item.originalPrice > 0 &&
+                isFlashItemValidForSlot(item, targetSlot, currentServerMs)
+            );
+
+          slotCache.set(cacheKey, {
+            items: fetched,
+            fetchedAt: Date.now(),
+            isFromFirestore: fetched.length > 0,
+          });
+          setItems(fetched);
+          setIsFromFirestore(fetched.length > 0);
+        } else {
+          slotCache.set(cacheKey, { items: [], fetchedAt: Date.now(), isFromFirestore: false });
+          setItems([]);
+          setIsFromFirestore(false);
+        }
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'flash_sales');
+        } catch {
+          // Keep flash sales empty if Firestore cannot be read
+        }
+        slotCache.set(cacheKey, { items: [], fetchedAt: Date.now(), isFromFirestore: false });
+        setItems([]);
+        setIsFromFirestore(false);
+      } finally {
+        setLoading(false);
       }
-      const previewItems = buildSampleFlashSalesForSlot(slot);
-      slotCache.set(slot, { items: previewItems, fetchedAt: Date.now(), isFromFirestore: false });
-      setItems(previewItems);
-      setIsFromFirestore(false);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
+
+  // Refetch whenever selected slot key changes (including automatic boundary switch)
+  const latestNowRef = useRef(nowMs);
+  latestNowRef.current = nowMs;
 
   useEffect(() => {
-    void loadSlotSales(selectedSlot);
-  }, [selectedSlot, loadSlotSales]);
+    void loadSlotSales(activeSlotObj, latestNowRef.current);
+  }, [activeSlotObj.key, loadSlotSales]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Derived category pills from live/preview items
+  // Auto-switch immediately at 00:00:00 without page refresh and refetch new slot products
+  const handleCountdownExpire = useCallback(
+    (expiredSlot: ScheduledFlashSlot) => {
+      const updatedSchedule = getCurrentAndFutureSlots(latestNowRef.current + 1000);
+      const nextSlot = updatedSchedule.liveSlot ?? updatedSchedule.visibleSlots[0];
+      if (!nextSlot || nextSlot.key === expiredSlot.key) return;
+
+      slotCache.delete(nextSlot.key);
+      setSelectedSlotKey(nextSlot.key);
+      setSelectedCategory('All');
+      void loadSlotSales(nextSlot, latestNowRef.current + 1000, true);
+      showToast(
+        nextSlot.status === 'LIVE'
+          ? `Flash Sale live now: ${nextSlot.rangeLabel}`
+          : `Next Flash Sale: ${nextSlot.dayLabel}`,
+        'info'
+      );
+    },
+    [loadSlotSales, showToast]
+  );
+
+  // Derived category pills from active slot's items
   const categories = useMemo(() => {
     const base = new Set<string>(['All', 'Grocery', 'Home & Kitchen', 'Electronics']);
     items.forEach((item) => {
@@ -341,7 +367,6 @@ export function FlashSalesPage() {
     sorted.sort((a, b) => {
       const aStock = getStockMeta(a.totalStock, a.soldCount);
       const bStock = getStockMeta(b.totalStock, b.soldCount);
-      // Push sold out items cleanly to the end while keeping urgency visible
       if ((aStock.stockLeft === 0) !== (bStock.stockLeft === 0)) {
         return aStock.stockLeft === 0 ? 1 : -1;
       }
@@ -364,15 +389,37 @@ export function FlashSalesPage() {
     if (!isAdmin || seeding) return;
     setSeeding(true);
     try {
-      const count = await seedFlashSalesToFirestore(selectedSlot);
-      slotCache.delete(selectedSlot);
-      await loadSlotSales(selectedSlot, true);
-      showToast(`Seeded ${count} flash deals for ${selectedSlot}`, 'success');
+      const count = await seedFlashSalesToFirestore(activeSlotObj);
+      slotCache.delete(activeSlotObj.key);
+      await loadSlotSales(activeSlotObj, latestNowRef.current, true);
+      showToast(
+        `Seeded ${count} flash deals for ${activeSlotObj.isTomorrow ? 'Tomorrow ' : ''}${activeSlotObj.rangeLabel}`,
+        'success'
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to seed flash deals', 'error');
     } finally {
       setSeeding(false);
     }
+  };
+
+  const handleToggleNotify = (item: FlashSaleItem) => {
+    setNotifyIds((prev) => {
+      const next = new Set(prev);
+      const willNotify = !next.has(item.id);
+      if (willNotify) {
+        next.add(item.id);
+        showToast(
+          `Reminder set for ${activeSlotObj.isTomorrow ? 'Tomorrow ' : ''}${activeSlotObj.startTimeLabel}`,
+          'success'
+        );
+      } else {
+        next.delete(item.id);
+        showToast('Reminder removed', 'info');
+      }
+      saveNotifySet(next);
+      return next;
+    });
   };
 
   const resolveCartProduct = (item: FlashSaleItem, stockLeft: number): Product => {
@@ -397,7 +444,7 @@ export function FlashSalesPage() {
       slug: item.slug || item.productId,
       sku: `FL-${item.id.slice(0, 8).toUpperCase()}`,
       categoryId: item.categoryId || 'electronics',
-      description: `Limited-time adBay Flash Sale deal (${item.slotTime} slot).`,
+      description: `Limited-time adBay Flash Sale deal (${activeSlotObj.rangeLabel} EAT).`,
       priceKES: item.flashPrice,
       originalPriceKES: item.originalPrice,
       discountPercent: getDiscountPercent(item.originalPrice, item.flashPrice),
@@ -411,6 +458,14 @@ export function FlashSalesPage() {
   };
 
   const handleGrabIt = async (item: FlashSaleItem) => {
+    // Hard guard: disallow flash-price checkout on non-live / past / future slots
+    const freshSchedule = getCurrentAndFutureSlots(latestNowRef.current);
+    const liveMatch = freshSchedule.liveSlot;
+    if (!liveMatch || liveMatch.key !== activeSlotObj.key) {
+      showToast('This flash slot is not live right now. Tap Notify Me for upcoming deals.', 'info');
+      return;
+    }
+
     const meta = getStockMeta(item.totalStock, item.soldCount);
     if (meta.stockLeft <= 0 || cooldownIds.has(item.id)) return;
 
@@ -428,6 +483,7 @@ export function FlashSalesPage() {
     }, 800);
 
     // 2. Optimistically decrement remaining stock in UI + cache
+    const cacheKey = activeSlotObj.key;
     const applyStockDelta = (delta: number) => {
       setItems((prev) => {
         const next = prev.map((entry) =>
@@ -441,9 +497,9 @@ export function FlashSalesPage() {
               }
             : entry
         );
-        const cached = slotCache.get(selectedSlot);
+        const cached = slotCache.get(cacheKey);
         if (cached) {
-          slotCache.set(selectedSlot, { ...cached, items: next });
+          slotCache.set(cacheKey, { ...cached, items: next });
         }
         return next;
       });
@@ -480,13 +536,12 @@ export function FlashSalesPage() {
         try {
           handleFirestoreError(err, OperationType.UPDATE, `flash_sales/${item.id}`);
         } catch {
-          // Roll back optimistic stock increment on failed transaction
           applyStockDelta(-1);
         }
       }
     }
 
-    // 4. Add product to cart
+    // 4. Add product to cart at flash price
     try {
       await addToCart(resolveCartProduct(item, meta.stockLeft), 1);
     } catch {
@@ -517,11 +572,8 @@ export function FlashSalesPage() {
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#121212] pb-6">
-      {/* 1. Sticky adBay Green Gradient Header + Time Slots */}
-      <div
-        style={{ top: stickyTop }}
-        className="sticky z-20 shadow-md"
-      >
+      {/* 1. Sticky adBay Green Gradient Header + Current/Future Time Slots ONLY */}
+      <div style={{ top: stickyTop }} className="sticky z-20 shadow-md">
         <div className="bg-gradient-to-r from-[#76FF03] via-[#00E676] to-[#00C853] px-2.5 sm:px-4 pt-2 pb-2">
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -529,7 +581,7 @@ export function FlashSalesPage() {
                 <Zap className="w-4.5 h-4.5 fill-[#FFD600] text-[#FFD600] drop-shadow-xs" />
               </span>
               <h1 className="flash-header-title text-white tracking-tight truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)]">
-                Flash Sales
+                {schedule.headerTitle}
               </h1>
             </div>
 
@@ -546,186 +598,81 @@ export function FlashSalesPage() {
             )}
           </div>
 
-          {/* Horizontal Scrollable Time Slots with swipe indicators */}
-          <div className="relative">
-            {canScrollLeft && (
-              <>
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-0 top-0 bottom-0 w-7 bg-gradient-to-r from-[#45EE22] to-transparent z-10 rounded-l-[8px]"
-                />
-                <button
-                  type="button"
-                  onClick={() => scrollSlotsBy(-140)}
-                  aria-label="Scroll earlier time slots"
-                  className="absolute left-0.5 top-1/2 -translate-y-1/2 z-20 w-6 h-6 rounded-full bg-white/90 text-slate-900 shadow flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-              </>
-            )}
+          <FlashSaleTabs
+            slots={schedule.visibleSlots}
+            selectedSlotKey={activeSlotObj.key}
+            onSelectSlot={setSelectedSlotKey}
+          />
+        </div>
 
-            <div
-              ref={slotStripRef}
-              onScroll={updateSlotScrollIndicators}
-              className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x snap-mandatory px-1 py-1"
-            >
-              {FLASH_SALE_SLOTS.map((slot) => {
-                const win = getSlotWindow(slot, now);
-                const isActive = slot === selectedSlot;
-                const statusPillClass =
-                  win.status === 'ON GOING'
-                    ? isActive
-                      ? 'bg-[#E53935] text-white'
-                      : 'bg-[#FFD600] text-slate-950'
-                    : win.status === 'OVER'
-                      ? isActive
-                        ? 'bg-slate-200 text-slate-700'
-                        : 'bg-black/25 text-white/85'
-                      : isActive
-                        ? 'bg-[#00C853]/15 text-[#007E33]'
-                        : 'bg-white/25 text-white';
+        {/* 2. Sticky Nairobi Server-Time Countdown Bar */}
+        <FlashSaleCountdown
+          variant="page"
+          slot={activeSlotObj}
+          nowMs={nowMs}
+          onExpire={handleCountdownExpire}
+        />
+      </div>
 
+      {/* Main Content Container */}
+      <div className="max-w-[960px] mx-auto px-[7px] sm:px-4 pt-2 space-y-2">
+        {/* Coming Up Preview Banner */}
+        {!isSelectedSlotLive && (
+          <div className="rounded-[10px] bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <p className="text-[12.5px] font-semibold text-amber-950 dark:text-amber-100 leading-snug">
+                <span className="font-extrabold">Coming Up:</span>{' '}
+                {activeSlotObj.isTomorrow
+                  ? `Tomorrow ${activeSlotObj.rangeLabel}`
+                  : activeSlotObj.rangeLabel}{' '}
+                EAT ({activeSlotObj.startsInLabel}). Flash prices unlock when this slot goes live.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* 3. Instant Category Pills + Sort Dropdown */}
+        {items.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-white dark:bg-[#181818] border border-slate-200/80 dark:border-white/10 rounded-[10px] p-[5px] sm:p-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              {categories.map((cat) => {
+                const active = selectedCategory === cat;
                 return (
                   <button
-                    key={slot}
-                    ref={(el) => {
-                      slotBtnRefs.current[slot] = el;
-                    }}
+                    key={cat}
                     type="button"
-                    onClick={() => setSelectedSlot(slot)}
-                    className={`snap-center shrink-0 min-w-[78px] px-2.5 py-1.5 rounded-[10px] flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-white text-slate-950 scale-105 shadow-md font-extrabold'
-                        : 'bg-black/15 hover:bg-black/25 text-white font-semibold'
+                    onClick={() => setSelectedCategory(cat)}
+                    className={`shrink-0 h-7 px-3 rounded-full font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#00C853] text-white shadow-xs'
+                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200'
                     }`}
                   >
-                    <span className="tabular-nums font-extrabold leading-none">{slot}</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none whitespace-nowrap ${statusPillClass}`}
-                    >
-                      {win.status}
-                    </span>
+                    {cat}
                   </button>
                 );
               })}
             </div>
 
-            {canScrollRight && (
-              <>
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-0 top-0 bottom-0 w-7 bg-gradient-to-l from-[#00C853] to-transparent z-10 rounded-r-[8px]"
-                />
-                <button
-                  type="button"
-                  onClick={() => scrollSlotsBy(140)}
-                  aria-label="Scroll later time slots"
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 z-20 w-6 h-6 rounded-full bg-white/90 text-slate-900 shadow flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* 2. Sticky Countdown + Urgency Bar */}
-        <div className="bg-white dark:bg-[#181818] border-b border-slate-200 dark:border-white/10 px-2.5 sm:px-4 py-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                  slotWindow.status === 'ON GOING'
-                    ? 'bg-[#E53935] flash-live-dot'
-                    : slotWindow.status === 'COMING UP'
-                      ? 'bg-amber-500'
-                      : 'bg-slate-400'
-                }`}
-                aria-hidden="true"
-              />
-              <span className="font-bold text-slate-800 dark:text-white whitespace-nowrap">
-                {slotWindow.status === 'COMING UP'
-                  ? 'Starts in:'
-                  : slotWindow.status === 'OVER'
-                    ? 'Slot ended'
-                    : 'Closing in:'}
-              </span>
-
-              {slotWindow.status !== 'OVER' && (
-                <div className="flex items-center gap-1 tabular-nums" aria-live="polite">
-                  <span className="flash-countdown-digit px-1.5 py-1 rounded-[5px] bg-[#E53935] text-white shadow-xs">
-                    {countdown.hh}
-                  </span>
-                  <span className="font-extrabold text-[#E53935]">:</span>
-                  <span className="flash-countdown-digit px-1.5 py-1 rounded-[5px] bg-[#E53935] text-white shadow-xs">
-                    {countdown.mm}
-                  </span>
-                  <span className="font-extrabold text-[#E53935]">:</span>
-                  <span className="flash-countdown-digit px-1.5 py-1 rounded-[5px] bg-[#E53935] text-white shadow-xs">
-                    {countdown.ss}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1 text-slate-600 dark:text-slate-300 font-semibold whitespace-nowrap">
-              <Clock className="w-3.5 h-3.5 text-[#00A844]" />
-              <span>{slotWindow.endLabel}</span>
+            <div className="flex items-center justify-end gap-1.5 shrink-0">
+              <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
+              <label htmlFor="flash-sort" className="sr-only">
+                Sort flash sales
+              </label>
+              <select
+                id="flash-sort"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortMode)}
+                className="h-7 px-2 rounded-[8px] border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00C853]"
+              >
+                <option value="discount">Biggest Discount</option>
+                <option value="price_asc">Lowest Price</option>
+                <option value="almost_gone">Almost Gone</option>
+              </select>
             </div>
           </div>
-
-          {/* Live elapsed progress bar */}
-          <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#00C853] via-[#FFD600] to-[#E53935] transition-all duration-700"
-              style={{ width: `${slotWindow.elapsedPercent}%` }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Main Content Container */}
-      <div className="max-w-[960px] mx-auto px-[7px] sm:px-4 pt-2 space-y-2">
-        {/* 3. Instant Category Pills + Sort Dropdown */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-white dark:bg-[#181818] border border-slate-200/80 dark:border-white/10 rounded-[10px] p-[5px] sm:p-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {categories.map((cat) => {
-              const active = selectedCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`shrink-0 h-7 px-3 rounded-full font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#00C853] text-white shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  {cat}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center justify-end gap-1.5 shrink-0">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
-            <label htmlFor="flash-sort" className="sr-only">
-              Sort flash sales
-            </label>
-            <select
-              id="flash-sort"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortMode)}
-              className="h-7 px-2 rounded-[8px] border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#00C853]"
-            >
-              <option value="discount">Biggest Discount</option>
-              <option value="price_asc">Lowest Price</option>
-              <option value="almost_gone">Almost Gone</option>
-            </select>
-          </div>
-        </div>
+        )}
 
         {/* 4. Flash Sale Product Cards */}
         {loading ? (
@@ -734,11 +681,33 @@ export function FlashSalesPage() {
               <FlashSaleSkeletonCard key={idx} />
             ))}
           </div>
+        ) : items.length === 0 ? (
+          <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-8 text-center space-y-2.5">
+            <Zap className="w-8 h-8 text-[#00C853] mx-auto" />
+            <p className="font-bold text-slate-900 dark:text-white">
+              No flash sale products set for{' '}
+              {activeSlotObj.isTomorrow
+                ? `Tomorrow ${activeSlotObj.rangeLabel}`
+                : activeSlotObj.rangeLabel}{' '}
+              yet.
+            </p>
+            <p className="text-[13px] text-slate-600 dark:text-slate-300">
+              {isSelectedSlotLive
+                ? 'Check back soon or browse all available products.'
+                : `Starts in ${formatDurationCompact(activeSlotObj.remainingMs)}. Browse all available products meanwhile.`}
+            </p>
+            <Link
+              to="/shop"
+              className="inline-flex items-center justify-center h-8 px-4 rounded-full bg-[#00C853] hover:bg-[#00A844] text-white font-bold"
+            >
+              Browse All Products
+            </Link>
+          </div>
         ) : visibleItems.length === 0 ? (
           <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 text-center space-y-2">
             <Flame className="w-7 h-7 text-orange-500 mx-auto" />
             <p className="font-bold text-slate-900 dark:text-white">
-              No deals in {selectedCategory} for {selectedSlot}.
+              No deals in {selectedCategory} for {activeSlotObj.rangeLabel}.
             </p>
             <button
               type="button"
@@ -754,9 +723,10 @@ export function FlashSalesPage() {
               const discountPct = getDiscountPercent(item.originalPrice, item.flashPrice);
               const savingsKES = Math.max(0, item.originalPrice - item.flashPrice);
               const stock = getStockMeta(item.totalStock, item.soldCount);
-              const isSoldOut = stock.stockLeft === 0;
+              const isSoldOut = isSelectedSlotLive && stock.stockLeft === 0;
               const isAdded = addedIds.has(item.id);
               const isCoolingDown = cooldownIds.has(item.id);
+              const isNotified = notifyIds.has(item.id);
               const cleanTitle = cleanFlashTitle(item.title);
               const productHref = item.slug ? `/product/${item.slug}` : '/shop';
 
@@ -773,10 +743,12 @@ export function FlashSalesPage() {
                 <article
                   key={item.id}
                   className={`flex gap-2.5 p-[6px] sm:p-2 rounded-[10px] bg-white dark:bg-[#181818] border border-slate-200/90 dark:border-white/10 shadow-xs transition-all ${
-                    isSoldOut ? 'opacity-75 grayscale-[35%]' : 'hover:border-[#00C853]/50 hover:shadow-md'
+                    isSoldOut
+                      ? 'opacity-75 grayscale-[35%]'
+                      : 'hover:border-[#00C853]/50 hover:shadow-md'
                   }`}
                 >
-                  {/* Left: 110x110 Clean Image + Yellow Discount Badge */}
+                  {/* Left: 110x110 Clean Image + Badge */}
                   <Link
                     to={productHref}
                     className="relative shrink-0 self-center block"
@@ -788,8 +760,19 @@ export function FlashSalesPage() {
                       soldOut={isSoldOut}
                     />
                     {discountPct > 0 && (
-                      <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-[5px] bg-[#FFD600] text-slate-950 font-extrabold leading-none shadow-xs">
+                      <span
+                        className={`absolute top-1 left-1 px-1.5 py-0.5 rounded-[5px] font-extrabold leading-none shadow-xs ${
+                          isSelectedSlotLive
+                            ? 'bg-[#FFD600] text-slate-950'
+                            : 'bg-slate-900/85 text-[#FFD600]'
+                        }`}
+                      >
                         -{discountPct}%
+                      </span>
+                    )}
+                    {!isSelectedSlotLive && (
+                      <span className="absolute inset-x-1 bottom-1 py-0.5 rounded bg-slate-900/80 text-white text-[10px] text-center font-bold leading-none">
+                        Coming Up
                       </span>
                     )}
                     {isSoldOut && (
@@ -799,7 +782,7 @@ export function FlashSalesPage() {
                     )}
                   </Link>
 
-                  {/* Right: Title, Price, Stock Bar, Grab Button */}
+                  {/* Right: Title, Price, Stock Bar / Preview, CTA */}
                   <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
                     <div>
                       <Link
@@ -808,65 +791,116 @@ export function FlashSalesPage() {
                       >
                         {cleanTitle}
                       </Link>
-                      <div className="flex items-baseline gap-2 mt-1 flex-wrap">
-                        <span className="flash-price-new tabular-nums">
-                          {formatKES(item.flashPrice)}
-                        </span>
-                        {item.originalPrice > item.flashPrice && (
-                          <span className="flash-price-old text-slate-400 dark:text-slate-500 line-through tabular-nums">
-                            {formatKES(item.originalPrice)}
-                          </span>
-                        )}
-                      </div>
-                      {savingsKES > 0 && (
-                        <p className="text-[#00A844] dark:text-[#1ED760] font-semibold leading-tight mt-0.5 tabular-nums">
-                          Save {formatKES(savingsKES)}
-                        </p>
+
+                      {isSelectedSlotLive ? (
+                        <>
+                          <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                            <span className="flash-price-new tabular-nums">
+                              {formatKES(item.flashPrice)}
+                            </span>
+                            {item.originalPrice > item.flashPrice && (
+                              <span className="flash-price-old text-slate-400 dark:text-slate-500 line-through tabular-nums">
+                                {formatKES(item.originalPrice)}
+                              </span>
+                            )}
+                          </div>
+                          {savingsKES > 0 && (
+                            <p className="text-[#00A844] dark:text-[#1ED760] font-semibold leading-tight mt-0.5 tabular-nums">
+                              Save {formatKES(savingsKES)}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <div className="mt-1 space-y-1">
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            <span className="text-[16px] font-extrabold text-slate-900 dark:text-white tabular-nums">
+                              {formatKES(item.originalPrice)}
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              Normal price
+                            </span>
+                          </div>
+                          <p className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-[#FFD600]/25 text-slate-900 dark:text-[#FFD600] text-[11.5px] font-bold tabular-nums">
+                            <Zap className="w-3 h-3 fill-[#FFD600] text-amber-600 shrink-0" />
+                            <span>Flash preview: {formatKES(item.flashPrice)}</span>
+                          </p>
+                        </div>
                       )}
                     </div>
 
-                    {/* Real Stock Progress Bar + Grab It CTA */}
-                    <div className="flex items-end justify-between gap-2">
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <div className="w-full h-2.5 rounded-full bg-slate-200/90 dark:bg-white/10 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${
-                              isSoldOut
-                                ? 'bg-slate-400'
-                                : 'bg-gradient-to-r from-orange-500 to-red-600'
-                            }`}
-                            style={{ width: `${stock.pctLeft}%` }}
-                          />
+                    {/* Footer: Real Stock Bar + Grab It (LIVE) OR Countdown + Notify Me (Coming Up) */}
+                    {isSelectedSlotLive ? (
+                      <div className="flex items-end justify-between gap-2">
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="w-full h-2.5 rounded-full bg-slate-200/90 dark:bg-white/10 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                isSoldOut
+                                  ? 'bg-slate-400'
+                                  : 'bg-gradient-to-r from-orange-500 to-red-600'
+                              }`}
+                              style={{ width: `${stock.pctLeft}%` }}
+                            />
+                          </div>
+                          <p className={`leading-none truncate ${stockTextClass}`}>
+                            {stock.label}
+                          </p>
                         </div>
-                        <p className={`leading-none truncate ${stockTextClass}`}>
-                          {stock.label}
-                        </p>
-                      </div>
 
-                      <button
-                        type="button"
-                        disabled={isSoldOut || isCoolingDown}
-                        onClick={() => handleGrabIt(item)}
-                        className={`shrink-0 h-8 min-w-[82px] px-3 rounded-[8px] font-extrabold text-white inline-flex items-center justify-center gap-1 transition-all shadow-xs ${
-                          isSoldOut
-                            ? 'bg-slate-400 dark:bg-slate-600 cursor-not-allowed'
-                            : isAdded
-                              ? 'bg-[#00C853] scale-95 cursor-pointer'
-                              : 'bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-600 hover:to-red-700 active:scale-95 cursor-pointer disabled:opacity-75'
-                        }`}
-                      >
-                        {isSoldOut ? (
-                          <span>SOLD OUT</span>
-                        ) : isAdded ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 stroke-[3]" />
-                            <span>Added</span>
-                          </>
-                        ) : (
-                          <span>Grab It</span>
-                        )}
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          disabled={isSoldOut || isCoolingDown}
+                          onClick={() => handleGrabIt(item)}
+                          className={`shrink-0 h-8 min-w-[82px] px-3 rounded-[8px] font-extrabold text-white inline-flex items-center justify-center gap-1 transition-all shadow-xs ${
+                            isSoldOut
+                              ? 'bg-slate-400 dark:bg-slate-600 cursor-not-allowed'
+                              : isAdded
+                                ? 'bg-[#00C853] scale-95 cursor-pointer'
+                                : 'bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-600 hover:to-red-700 active:scale-95 cursor-pointer disabled:opacity-75'
+                          }`}
+                        >
+                          {isSoldOut ? (
+                            <span>SOLD OUT</span>
+                          ) : isAdded ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              <span>Added</span>
+                            </>
+                          ) : (
+                            <span>Grab It</span>
+                          )}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-300 truncate tabular-nums">
+                          {activeSlotObj.isTomorrow ? 'Tomorrow ' : ''}
+                          {activeSlotObj.startTimeLabel} · {activeSlotObj.startsInLabel}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleNotify(item)}
+                          className={`shrink-0 h-8 px-3 rounded-[8px] text-[12px] font-extrabold inline-flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                            isNotified
+                              ? 'bg-[#00C853] text-white'
+                              : 'bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950'
+                          }`}
+                        >
+                          {isNotified ? (
+                            <>
+                              <BellRing className="w-3.5 h-3.5 shrink-0" />
+                              <span>Notified</span>
+                            </>
+                          ) : (
+                            <>
+                              <Bell className="w-3.5 h-3.5 shrink-0" />
+                              <span>Notify Me</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </article>
               );

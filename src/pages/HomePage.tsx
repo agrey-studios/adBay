@@ -174,7 +174,7 @@ export function HomePage() {
 
   const todaysDeals = useMemo(() => {
     const deals = products.filter((p) => p.isFlashDeal || (p.discountPercent ?? 0) >= 15);
-    return (deals.length > 0 ? deals : products).slice(0, 12);
+    return deals.slice(0, 12);
   }, [products]);
 
   const trending = useMemo(
@@ -370,13 +370,12 @@ export function HomePage() {
           </Link>
 
           {!sellerProfile && !isAdmin && (
-            <button
-              type="button"
-              onClick={() => openBecomePartnerModal('seller')}
-              className="text-[12px] font-extrabold text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.2)] hover:underline cursor-pointer whitespace-nowrap"
+            <Link
+              to="/sell"
+              className="text-[12px] font-extrabold text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.2)] hover:underline whitespace-nowrap"
             >
-              Become a Seller →
-            </button>
+              Sell on adBay →
+            </Link>
           )}
         </div>
 
@@ -412,14 +411,16 @@ export function HomePage() {
         headerColorClass="bg-[#171717] text-white"
       />
 
-      <ProductShelf
-        title="Today's Best Deals"
-        seeAllLink="/deals"
-        products={todaysDeals}
-        headerColorClass="bg-[#C2410C] text-white"
-        badge={<FlashSaleCountdown variant="shelf" />}
-        showStockBar
-      />
+      {todaysDeals.length > 0 && (
+        <ProductShelf
+          title="Today's Best Deals"
+          seeAllLink="/deals"
+          products={todaysDeals}
+          headerColorClass="bg-[#C2410C] text-white"
+          badge={<FlashSaleCountdown variant="shelf" />}
+          showStockBar
+        />
+      )}
 
       <ProductShelf
         title="Trending Products"

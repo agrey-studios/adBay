@@ -1,17 +1,22 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Lock, Mail, Phone, ShieldCheck, User } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { SeoHead } from '../components/common/SeoHead';
 import { checkSimilarOrRegisteredContacts, registerContactHashes } from '../services/orderService';
+import { isValidReturnUrl } from '../lib/sellerContinuity';
 
 export function AuthPage() {
   const { user, loginWithGoogle, loginWithEmail, registerWithEmail, sendResetEmail, resendVerification, showToast } =
     useMarketplace();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const returnUrl = isValidReturnUrl(searchParams.get('returnUrl'));
+  const hasReturnUrl = Boolean(searchParams.get('returnUrl'));
+  const initialMode = searchParams.get('mode') === 'register' ? 'register' : 'login';
 
-  const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -71,7 +76,7 @@ export function AuthPage() {
           email: auth.currentUser.email || undefined,
         }).catch(() => {});
       }
-      navigate('/');
+      navigate(hasReturnUrl ? returnUrl : '/');
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
@@ -101,7 +106,7 @@ export function AuthPage() {
             email: auth.currentUser.email || email,
           }).catch(() => {});
         }
-        navigate('/');
+        navigate(hasReturnUrl ? returnUrl : '/');
       } else if (mode === 'register') {
         if (!confirmedSimilarContact) {
           const check = await checkSimilarOrRegisteredContacts({
@@ -122,7 +127,7 @@ export function AuthPage() {
             phone: phone.trim() || undefined,
           });
         }
-        navigate('/account');
+        navigate(hasReturnUrl ? returnUrl : '/account');
       } else {
         await sendResetEmail(email);
         showToast('Password reset email dispatched', 'info');

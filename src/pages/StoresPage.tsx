@@ -121,7 +121,9 @@ export function StoresPage() {
                   <span className="font-semibold text-slate-800 dark:text-white truncate max-w-[170px]">
                     {focus}
                   </span>
-                  <span className="tabular-nums">{itemCount} product(s)</span>
+                  {itemCount > 0 && (
+                    <span className="tabular-nums">{itemCount} product(s)</span>
+                  )}
                 </div>
 
                 <Link

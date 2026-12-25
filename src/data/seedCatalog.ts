@@ -60,7 +60,7 @@ export const DEMO_CMS_PAGES: CmsPage[] = [
     published: true,
     metaTitle: 'Privacy Policy | adBay',
     metaDescription: 'How adBay protects customer, seller, and courier personal information under strict data protection standards.',
-    content: 'adBay protects your personal contact details, delivery addresses, M-Pesa phone numbers, and order records using strict role-based access controls. Payment credentials are never stored in plain text, and customer contact info is shared only with the fulfilling seller and assigned courier for delivery.',
+    content: 'adBay protects your personal contact details, delivery addresses, M-Pesa phone numbers, and order records using strict role-based access controls. Payment credentials are never stored in plain text, and customer contact info is shared only with the fulfilling seller and assigned courier for delivery. We use anonymised purchase patterns to recommend products like Users Also Bought. You can turn off personalised recommendations in Settings.',
   },
   {
     id: 'terms-and-conditions',
@@ -143,8 +143,8 @@ export const DEFAULT_FAQS: FaqItem[] = [
   {
     id: 'faq-become-partner',
     category: 'Partners & Selling',
-    question: 'How do I become a Seller, Courier, Logistics Partner, or Pick Up Store?',
-    answer: 'Click "Become a Seller" in the menu to submit your application in a few quick steps. Our team reviews every application and registers approved seller accounts directly.',
+    question: 'How do I sell on adBay or apply as a Courier, Logistics Partner, or Pick Up Store?',
+    answer: 'Click "Sell on adBay" in the menu to submit your application in a few quick steps. Our team reviews every application and activates approved accounts directly.',
     sortOrder: 7,
     active: true,
   },

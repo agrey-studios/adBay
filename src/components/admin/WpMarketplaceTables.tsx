@@ -39,6 +39,7 @@ import {
 import { DEFAULT_COMMISSION_RATE } from '../../lib/checkoutMath';
 import { convertWeightToKg, WEIGHT_UNIT_OPTIONS } from '../../data/categoryTemplates';
 import { IMG_SMARTPHONE } from '../../data/seedCatalog';
+import { computeListingDiff, computeSellerDiff } from '../../lib/sellerContinuity';
 import {
   Brand,
   Category,
@@ -974,8 +975,15 @@ export function WpSellersPage({
     if (!ok) return;
     try {
       const batch = writeBatch(db);
-      batch.update(doc(db, 'sellers', seller.id), { status, updatedAt: serverTimestamp() });
-      syncStoreFields(batch, seller, { status });
+      batch.update(doc(db, 'sellers', seller.id), {
+        status,
+        ...(status === 'approved' ? { everApproved: true } : {}),
+        updatedAt: serverTimestamp(),
+      });
+      syncStoreFields(batch, seller, {
+        status,
+        ...(status === 'approved' ? { everApproved: true } : {}),
+      });
       batch.set(doc(db, 'users', seller.ownerId, 'notifications', `notif-${Date.now()}`), {
         userId: seller.ownerId,
         title: status === 'approved' ? 'Account Approved to Sell' : `Account Status: ${status.toUpperCase()}`,
@@ -992,6 +1000,114 @@ export function WpSellersPage({
       await logAudit(`seller_${status}`, 'sellers', seller.id, `${seller.storeName} -> ${status}`, seller.status, status);
       showToast(`${seller.storeName} marked ${status}`);
       setReviewSeller((prev) => (prev?.id === seller.id ? { ...prev, status } : prev));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `sellers/${seller.id}`);
+    }
+  };
+
+  const handleApproveSellerPendingChanges = async (seller: Seller) => {
+    if (!canApprove || !seller.pending_data) return;
+    const p = seller.pending_data;
+    const ok = await confirmAction({
+      title: 'Approve Pending Shop Changes?',
+      message: `Publish "${String(p.storeName || seller.storeName)}" pending edits live right now?`,
+      confirmLabel: 'Approve & Go Live',
+    });
+    if (!ok) return;
+    try {
+      const nextLive = { ...(seller.live_data || {}), ...p };
+      const sellerPatch: Record<string, unknown> = {
+        ...(typeof p.fullName === 'string' && p.fullName ? { fullName: p.fullName } : {}),
+        ...(typeof p.storeName === 'string' && p.storeName ? { storeName: p.storeName } : {}),
+        ...(typeof p.slug === 'string' && p.slug ? { slug: p.slug } : {}),
+        ...(typeof p.phone === 'string' && p.phone ? { phone: p.phone } : {}),
+        ...(typeof p.whatsapp === 'string' ? { whatsapp: p.whatsapp } : {}),
+        ...(typeof p.location === 'string' && p.location ? { location: p.location } : {}),
+        ...(typeof p.description === 'string' && p.description ? { description: p.description } : {}),
+        ...(typeof p.payoutAccountMasked === 'string' && p.payoutAccountMasked
+          ? { payoutAccountMasked: p.payoutAccountMasked }
+          : {}),
+        live_data: nextLive,
+        pending_data: null,
+        hasPendingChanges: false,
+        pendingRejectionReason: '',
+        everApproved: true,
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      };
+      const storePatch: Record<string, unknown> = {
+        ...(typeof p.storeName === 'string' && p.storeName ? { storeName: p.storeName } : {}),
+        ...(typeof p.slug === 'string' && p.slug ? { slug: p.slug } : {}),
+        ...(typeof p.location === 'string' && p.location ? { location: p.location } : {}),
+        ...(typeof p.description === 'string' && p.description ? { description: p.description } : {}),
+        ...(typeof p.logoUrl === 'string' ? { logoUrl: p.logoUrl } : {}),
+        ...(typeof p.bannerUrl === 'string' ? { bannerUrl: p.bannerUrl } : {}),
+        live_data: nextLive,
+        pending_data: null,
+        hasPendingChanges: false,
+        everApproved: true,
+        status: 'approved',
+      };
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'sellers', seller.id), sellerPatch);
+      syncStoreFields(batch, seller, storePatch);
+      batch.set(doc(db, 'users', seller.ownerId, 'notifications', `notif-${Date.now()}`), {
+        userId: seller.ownerId,
+        title: 'Your changes are now live',
+        body: `Your updates to "${String(p.storeName || seller.storeName)}" have been approved and are now live.`,
+        type: 'seller',
+        link: '/seller',
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      await logAudit('seller_pending_approved', 'sellers', seller.id, `Approved pending edits for ${seller.storeName}`);
+      showToast('Changes approved and published live');
+      setReviewSeller(null);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `sellers/${seller.id}`);
+    }
+  };
+
+  const handleRejectSellerPendingChanges = async (seller: Seller) => {
+    if (!canApprove) return;
+    const reason = reviewNote.trim() || 'Requested edits did not meet marketplace guidelines.';
+    const ok = await confirmAction({
+      title: 'Reject Pending Shop Changes?',
+      message: `Discard pending edits for "${seller.storeName}"? Their live shop will STAY APPROVED and unchanged.`,
+      confirmLabel: 'Reject Changes',
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'sellers', seller.id), {
+        pending_data: null,
+        hasPendingChanges: false,
+        pendingRejectionReason: reason.slice(0, 300),
+        everApproved: true,
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+      syncStoreFields(batch, seller, {
+        pending_data: null,
+        hasPendingChanges: false,
+        everApproved: true,
+        status: 'approved',
+      });
+      batch.set(doc(db, 'users', seller.ownerId, 'notifications', `notif-${Date.now()}`), {
+        userId: seller.ownerId,
+        title: 'Pending shop changes not approved',
+        body: `Your recent edits were rejected: ${reason}. Your existing shop remains live.`,
+        type: 'seller',
+        link: '/seller',
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      await logAudit('seller_pending_rejected', 'sellers', seller.id, `Rejected pending edits: ${reason}`);
+      showToast('Pending changes discarded — seller remains live');
+      setReviewSeller(null);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `sellers/${seller.id}`);
     }
@@ -1223,7 +1339,8 @@ export function WpSellersPage({
             onChange: (v) => setStatusFilter(v as typeof statusFilter),
             options: [
               { value: 'all', label: 'All Statuses' },
-              { value: 'pending', label: 'Pending' },
+              { value: 'approved_with_pending_changes', label: 'Changes Pending (Live)' },
+              { value: 'pending', label: 'Pending First Approval' },
               { value: 'under_review', label: 'Under Review' },
               { value: 'approved', label: 'Approved' },
               { value: 'rejected', label: 'Rejected' },
@@ -1352,6 +1469,75 @@ export function WpSellersPage({
               </p>
               <p className="text-[12.5px] text-[#1D2327] dark:text-white">{reviewSeller.description}</p>
             </div>
+
+            {reviewSeller.hasPendingChanges && reviewSeller.pending_data && (() => {
+              const diffRows = computeSellerDiff(
+                (reviewSeller.live_data as Record<string, unknown>) || (reviewSeller as unknown as Record<string, unknown>),
+                reviewSeller.pending_data
+              );
+              return (
+                <div className="p-3 bg-amber-50/70 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-[6px] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-[13px] font-bold text-amber-900 dark:text-amber-200">
+                      Pending Profile / Shop Changes (Shop Remains Live)
+                    </h4>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-[#15803D] text-[10.5px] font-bold">
+                      Old Version Live
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[12px] border-collapse">
+                      <thead>
+                        <tr className="border-b border-amber-200 dark:border-amber-500/20 text-left">
+                          <th className="py-1.5 pr-2 font-bold">Field</th>
+                          <th className="py-1.5 px-2 font-bold text-slate-600 dark:text-[#B3B3B3]">Old Live Value</th>
+                          <th className="py-1.5 pl-2 font-bold text-[#15803D] dark:text-[#4ADE80]">New Pending Value</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-amber-200/70 dark:divide-amber-500/15">
+                        {diffRows.map((row) => (
+                          <tr key={row.key}>
+                            <td className="py-1.5 pr-2 font-semibold whitespace-nowrap">{row.label}</td>
+                            <td className="py-1.5 px-2 text-slate-600 dark:text-[#B3B3B3]">
+                              {row.isImage && row.oldValue !== '—' ? (
+                                <img src={row.oldValue} alt={`Old ${row.label}`} className="w-10 h-10 object-cover rounded border" />
+                              ) : (
+                                row.oldValue
+                              )}
+                            </td>
+                            <td className="py-1.5 pl-2 font-semibold text-[#15803D] dark:text-[#4ADE80]">
+                              {row.isImage && row.newValue !== '—' ? (
+                                <img src={row.newValue} alt={`New ${row.label}`} className="w-10 h-10 object-cover rounded border border-emerald-400" />
+                              ) : (
+                                row.newValue
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {canApprove && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleApproveSellerPendingChanges(reviewSeller)}
+                        className="h-[32px] px-3.5 bg-[#00C853] hover:bg-[#00B248] text-white font-bold rounded-[4px] text-[12px] cursor-pointer"
+                      >
+                        Approve Changes (Go Live)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRejectSellerPendingChanges(reviewSeller)}
+                        className="h-[32px] px-3 border border-red-400 text-red-700 dark:text-red-300 font-semibold rounded-[4px] text-[12px] cursor-pointer"
+                      >
+                        Reject Changes (Keep Live)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {canEdit && (
               <div className="flex flex-wrap items-center gap-2">
@@ -2126,8 +2312,9 @@ export function WpProductsPage({
 }: WpProductsPageProps) {
   const { confirmAction } = useConfirmAction();
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | Product['status']>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending_changes' | Product['status']>('all');
   const [catFilter, setCatFilter] = useState('all');
+  const [pendingRejectNote, setPendingRejectNote] = useState('');
 
   const [viewProduct, setViewProduct] = useState<Product | null>(null);
   const [showModal, setShowModal] = useState(false);
@@ -2185,7 +2372,8 @@ export function WpProductsPage({
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+      if (statusFilter === 'pending_changes' && !p.hasPendingChanges) return false;
+      if (statusFilter !== 'all' && statusFilter !== 'pending_changes' && p.status !== statusFilter) return false;
       if (catFilter !== 'all' && p.categoryId !== catFilter) return false;
       return matchesProductSearch(p, search);
     });
@@ -2459,8 +2647,9 @@ export function WpProductsPage({
             onChange: (v) => setStatusFilter(v as typeof statusFilter),
             options: [
               { value: 'all', label: 'All Statuses' },
+              { value: 'pending_changes', label: 'Pending Edits (Live)' },
               { value: 'active', label: 'Active' },
-              { value: 'pending', label: 'Pending' },
+              { value: 'pending', label: 'Pending New' },
               { value: 'draft', label: 'Draft' },
               { value: 'suspended', label: 'Suspended' },
             ],
@@ -2525,7 +2714,16 @@ export function WpProductsPage({
             key: 'status',
             label: 'Status',
             sortValue: (p) => p.status,
-            render: (p) => <WpStatusText status={p.status} />,
+            render: (p) => (
+              <div className="flex flex-col items-start gap-0.5">
+                <WpStatusText status={p.status} />
+                {p.hasPendingChanges && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-bold">
+                    Edit Pending
+                  </span>
+                )}
+              </div>
+            ),
           },
         ]}
         renderRowActions={(p) => (
@@ -2587,6 +2785,137 @@ export function WpProductsPage({
               </div>
             </div>
             <p className="text-[12.5px] text-[#50575E] dark:text-[#B3B3B3] whitespace-pre-line">{viewProduct.description}</p>
+            {viewProduct.hasPendingChanges && viewProduct.pending_data && (() => {
+              const diffRows = computeListingDiff(
+                (viewProduct.live_data as Record<string, unknown>) || (viewProduct as unknown as Record<string, unknown>),
+                viewProduct.pending_data
+              );
+              const handleApproveProductPending = async () => {
+                if (!canApprove || !viewProduct.pending_data) return;
+                const pd = viewProduct.pending_data;
+                const nextLive = { ...(viewProduct.live_data || {}), ...pd };
+                const batch = writeBatch(db);
+                batch.update(doc(db, 'products', viewProduct.id), {
+                  ...(typeof pd.name === 'string' && pd.name ? { name: pd.name } : {}),
+                  ...(typeof pd.slug === 'string' && pd.slug ? { slug: pd.slug } : {}),
+                  ...(typeof pd.priceKES === 'number' && pd.priceKES > 0 ? { priceKES: pd.priceKES } : {}),
+                  ...(pd.originalPriceKES !== undefined ? { originalPriceKES: pd.originalPriceKES } : {}),
+                  ...(pd.discountPercent !== undefined ? { discountPercent: pd.discountPercent } : {}),
+                  ...(typeof pd.categoryId === 'string' && pd.categoryId ? { categoryId: pd.categoryId } : {}),
+                  ...(typeof pd.subcategory === 'string' ? { subcategory: pd.subcategory } : {}),
+                  ...(Array.isArray(pd.images) && pd.images.length > 0 ? { images: pd.images } : {}),
+                  live_data: nextLive,
+                  pending_data: null,
+                  hasPendingChanges: false,
+                  pendingRejectionReason: '',
+                  everApproved: true,
+                  status: 'active',
+                  updatedAt: serverTimestamp(),
+                });
+                batch.set(doc(db, 'users', viewProduct.sellerId, 'notifications', `notif-${Date.now()}`), {
+                  userId: viewProduct.sellerId,
+                  title: 'Your changes are now live',
+                  body: `Edits to "${String(pd.name || viewProduct.name)}" are now live.`,
+                  type: 'seller',
+                  link: '/seller',
+                  read: false,
+                  createdAt: serverTimestamp(),
+                });
+                await batch.commit();
+                await logAudit('product_pending_approved', 'products', viewProduct.id, `Approved pending edits for ${viewProduct.name}`);
+                showToast('Listing changes approved and live');
+                setViewProduct(null);
+              };
+              const handleRejectProductPending = async () => {
+                if (!canApprove) return;
+                const reason = pendingRejectNote.trim() || 'Listing edits did not meet marketplace guidelines.';
+                const batch = writeBatch(db);
+                batch.update(doc(db, 'products', viewProduct.id), {
+                  pending_data: null,
+                  hasPendingChanges: false,
+                  pendingRejectionReason: reason.slice(0, 300),
+                  updatedAt: serverTimestamp(),
+                });
+                batch.set(doc(db, 'users', viewProduct.sellerId, 'notifications', `notif-${Date.now()}`), {
+                  userId: viewProduct.sellerId,
+                  title: 'Listing changes not approved',
+                  body: `Edits to "${viewProduct.name}" rejected: ${reason}. Old version remains live.`,
+                  type: 'seller',
+                  link: '/seller',
+                  read: false,
+                  createdAt: serverTimestamp(),
+                });
+                await batch.commit();
+                await logAudit('product_pending_rejected', 'products', viewProduct.id, `Rejected pending edits: ${reason}`);
+                showToast('Pending listing changes discarded — old version remains live');
+                setPendingRejectNote('');
+                setViewProduct(null);
+              };
+              return (
+                <div className="p-3 bg-amber-50/70 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-[6px] space-y-2">
+                  <h4 className="text-[12.5px] font-bold text-amber-900 dark:text-amber-200">
+                    Pending Listing Edits (Old Version Live)
+                  </h4>
+                  <table className="w-full text-[12px] border-collapse">
+                    <thead>
+                      <tr className="border-b border-amber-200 text-left">
+                        <th className="py-1 pr-2">Field</th>
+                        <th className="py-1 px-2 text-slate-600">Old Live</th>
+                        <th className="py-1 pl-2 text-[#15803D]">New Pending</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-amber-200/70">
+                      {diffRows.map((row) => (
+                        <tr key={row.key}>
+                          <td className="py-1 pr-2 font-semibold">{row.label}</td>
+                          <td className="py-1 px-2 text-slate-600">
+                            {row.isImageList ? (
+                              <div className="flex gap-1 flex-wrap">
+                                {(row.oldImages || []).map((src, i) => (
+                                  <img key={i} src={src} alt="" className="w-9 h-9 object-cover rounded border" />
+                                ))}
+                              </div>
+                            ) : (
+                              row.oldValue
+                            )}
+                          </td>
+                          <td className="py-1 pl-2 font-semibold text-[#15803D]">
+                            {row.isImageList ? (
+                              <div className="flex gap-1 flex-wrap">
+                                {(row.newImages || []).map((src, i) => (
+                                  <img key={i} src={src} alt="" className="w-9 h-9 object-cover rounded border border-emerald-400" />
+                                ))}
+                              </div>
+                            ) : (
+                              row.newValue
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {canApprove && (
+                    <div className="space-y-2 pt-1">
+                      <input
+                        type="text"
+                        value={pendingRejectNote}
+                        onChange={(e) => setPendingRejectNote(e.target.value)}
+                        placeholder="Rejection reason (optional)..."
+                        className={wpInput}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={handleApproveProductPending} className="h-[32px] px-3 bg-[#00C853] hover:bg-[#00B248] text-white font-bold rounded-[4px] text-[12px] cursor-pointer">
+                          Approve Changes (Go Live)
+                        </button>
+                        <button type="button" onClick={handleRejectProductPending} className="h-[32px] px-3 border border-red-400 text-red-700 font-semibold rounded-[4px] text-[12px] cursor-pointer">
+                          Reject Changes (Keep Live)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
       </WpDetailModal>

@@ -20,7 +20,7 @@ type SortOption =
 const ITEMS_PER_PAGE = 12;
 
 export function ListingPage() {
-  const { slug } = useParams<{ slug?: string }>();
+  const { slug, sellerId: routeSellerId } = useParams<{ slug?: string; sellerId?: string }>();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { categories, brands, products, stores } = useMarketplace();
@@ -28,7 +28,7 @@ export function ListingPage() {
   const isDealsPage = location.pathname === '/deals';
   const queryText = (searchParams.get('q') || '').trim();
   const initialSort = (searchParams.get('sort') as SortOption) || (isDealsPage ? 'biggest_discount' : 'recommended');
-  const initialSeller = searchParams.get('seller') || '';
+  const initialSeller = routeSellerId || searchParams.get('seller') || '';
   const initialBrand = searchParams.get('brand') || '';
   const initialSub = searchParams.get('sub') || '';
 
@@ -64,10 +64,10 @@ export function ListingPage() {
     setSelectedCategory(slug || '');
     setSelectedSubcategory(searchParams.get('sub') || '');
     setSelectedBrand(searchParams.get('brand') || '');
-    setSelectedSeller(searchParams.get('seller') || '');
+    setSelectedSeller(routeSellerId || searchParams.get('seller') || '');
     setDiscountedOnly(location.pathname === '/deals');
     setPage(1);
-  }, [slug, location.pathname, searchParams]);
+  }, [slug, routeSellerId, location.pathname, searchParams]);
 
   const activeCategoryObj = categories.find((c) => c.slug === selectedCategory || c.id === selectedCategory);
   const childCategoryIds = useMemo(() => {

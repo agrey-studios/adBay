@@ -2585,9 +2585,9 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
 
     const homeSrc = readSrc('src/pages/HomePage.tsx');
     expect(homeSrc).toContain('accentColor="#1F2937"');
-    expect(homeSrc).toContain('Become a Seller');
+    expect(homeSrc).toContain('Sell on adBay');
 
-    // 2. Multistep Become Partner modal replaces separate Become courier/partner links
+    // 2. Multistep application modal replaces separate Become courier/partner links
     const modalSrc = readSrc('src/components/common/BecomePartnerModal.tsx');
     expect(modalSrc).toContain('Seller');
     expect(modalSrc).toContain('Courier');
@@ -2595,21 +2595,21 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(modalSrc).toContain('submitPartnerApplication');
 
     const headerSrc = readSrc('src/components/layout/Header.tsx');
-    expect(headerSrc).toContain('Become a Seller');
+    expect(headerSrc).toContain('Become Seller');
+    expect(headerSrc).not.toContain('Sell on adBay');
     expect(headerSrc).not.toContain('Become a Courier');
     expect(headerSrc).not.toContain('Partner Registration');
-    expect(headerSrc).not.toContain('Sell on adBay');
 
     const sidebarSrc = readSrc('src/components/layout/LeftSidebar.tsx');
-    expect(sidebarSrc).toContain('Become a Seller');
-    expect(sidebarSrc).not.toContain('Sell on adBay');
+    expect(sidebarSrc).toContain('Become Seller');
+    expect(sidebarSrc).not.toContain('Become a Seller');
     expect(sidebarSrc).not.toContain('Logistics Partner');
 
     const customerSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
-    expect(customerSrc).toContain('Become a Seller');
+    expect(customerSrc).toContain('Sell on adBay');
+    expect(customerSrc).not.toContain('Become a Seller');
     expect(customerSrc).not.toContain('Become a Courier');
     expect(customerSrc).not.toContain('Partner Registration');
-    expect(customerSrc).not.toContain('Sell on adBay');
 
     // 3. Admin-only partner registration & partner_applications queue
     const rulesSrc = readSrc('firestore.rules');
@@ -2773,7 +2773,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(homeSrc).toContain('BEST_SELLERS_BATCH_SIZE = 6');
     expect(homeSrc).toContain('grid-cols-2 sm:grid-cols-3 lg:grid-cols-6');
     expect(homeSrc).toContain('accentColor="#1F2937"');
-    expect(homeSrc).toContain('Become a Seller');
+    expect(homeSrc).toContain('Sell on adBay');
 
     // 5. Footer: hidden on mobile, simplified to brand + Terms & Privacy pages
     const footerSrc = readSrc('src/components/layout/Footer.tsx');
@@ -2863,5 +2863,707 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(productSrc).toContain('!deliverToSelection?.isValid');
     expect(checkoutSrc).toContain('formatOrderDestinationSummary');
     expect(trackerSrc).toContain('formatOrderDestinationSummary');
+  });
+
+  it('54. Guest Access + Approved Seller Continuity (live_data / pending_data versioning & diff queue)', async () => {
+    const sc = await import('../src/lib/sellerContinuity');
+
+    // 1. Return URL safety (no open redirects)
+    expect(sc.isValidReturnUrl('/listing/iphone-15-pro')).toBe('/listing/iphone-15-pro');
+    expect(sc.isValidReturnUrl('/shop/seller-1')).toBe('/shop/seller-1');
+    expect(sc.isValidReturnUrl('//evil.com')).toBe('/');
+    expect(sc.isValidReturnUrl('https://evil.com')).toBe('/');
+
+    // 2. Guest routes & sign-in sheet wired in App
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const appSrc = readSrc('src/App.tsx');
+    expect(appSrc).toContain('<GuestSignInSheet');
+    expect(appSrc).toContain('/listing/:slug');
+    expect(appSrc).toContain('/shop/:sellerId');
+    expect(appSrc).toContain('/my-ads');
+    expect(appSrc).toContain('/chat');
+    expect(appSrc).toContain('/favourites');
+    expect(appSrc).toContain('/settings');
+    expect(appSrc).toContain('<ProtectedRoute>');
+
+    // 3. Approved seller with pending edits stays live
+    const editedSeller = {
+      status: 'approved_with_pending_changes' as const,
+      everApproved: true,
+      phone: '0711000111',
+      live_data: { storeName: 'Nairobi Tech', phone: '0711000111', whatsapp: '0711000111', location: 'Westlands' },
+      pending_data: { storeName: 'Nairobi Tech Pro', phone: '0722999888', whatsapp: '0722999888', location: 'Kilimani' },
+      hasPendingChanges: true,
+    };
+    expect(sc.getSellerContinuityState(editedSeller)).toBe('approved_with_pending_changes');
+    expect(sc.canSellerStayLive(editedSeller)).toBe(true);
+
+    const sellerDiff = sc.computeSellerDiff(editedSeller.live_data, editedSeller.pending_data);
+    expect(sellerDiff.map((r) => r.key)).toEqual(['storeName', 'phone', 'whatsapp', 'location']);
+
+    // 4. Listing public view never leaks pending_data
+    const prod = {
+      id: 'p1',
+      sellerId: 's1',
+      sellerName: 'Nairobi Tech',
+      sellerVerified: true,
+      name: 'Old Live Phone',
+      slug: 'old-live-phone',
+      sku: 'SKU-1',
+      categoryId: 'phones',
+      description: 'Clean phone',
+      priceKES: 50000,
+      stock: 5,
+      images: ['/old.jpg'],
+      condition: 'new' as const,
+      freeDelivery: true,
+      status: 'active' as const,
+      live_data: { name: 'Old Live Phone', priceKES: 50000, categoryId: 'phones', images: ['/old.jpg'] },
+      pending_data: { name: 'New Pending Phone', priceKES: 65000, categoryId: 'phones', images: ['/new.jpg'] },
+      hasPendingChanges: true,
+    };
+    const publicProd = sc.getPublicProductView(prod);
+    expect(publicProd.name).toBe('Old Live Phone');
+    expect(publicProd.priceKES).toBe(50000);
+    expect(publicProd.images).toEqual(['/old.jpg']);
+    expect(sc.hasMajorListingEdit(prod.live_data, prod.pending_data)).toBe(true);
+    expect(sc.hasMajorListingEdit(prod.live_data, { ...prod.live_data })).toBe(false);
+
+    // 5. New unapproved / suspended / rejected sellers cannot go live
+    expect(sc.getSellerContinuityState({ status: 'pending' })).toBe('pending_first_approval');
+    expect(sc.canSellerStayLive({ status: 'pending' })).toBe(false);
+    expect(sc.getSellerContinuityState({ status: 'suspended' })).toBe('suspended');
+    expect(sc.canSellerStayLive({ status: 'suspended' })).toBe(false);
+    expect(sc.getSellerContinuityState({ status: 'rejected' })).toBe('rejected_first_application');
+    expect(sc.canSellerStayLive({ status: 'rejected' })).toBe(false);
+  });
+
+  it('55. Delivery preference never auto-sticks a pickup station (e.g. Port Victoria) and lets users set/switch their preferred address', async () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const selectorSrc = readSrc('src/components/delivery/DeliverToSelector.tsx');
+    const prefSrc = readSrc('src/utils/deliveryPreference.ts');
+    const accountSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
+    const ctxSrc = readSrc('src/context/MarketplaceContext.tsx');
+
+    // DeliverToSelector must NOT preview or auto-select the first open station
+    expect(selectorSrc).not.toContain('previewOpenStation');
+    expect(selectorSrc).not.toContain('approvedStations.find((s) => !isStationFull(s))');
+    expect(selectorSrc).toContain('openAddFormInSheet(method)');
+    expect(selectorSrc).toContain('Change');
+    expect(selectorSrc).toContain('Reset Address');
+
+    // Delivery preference is scoped per user and rejects legacy unconfirmed pickup_station entries
+    expect(prefSrc).toContain('isLegacyUnconfirmedPickup');
+    expect(prefSrc).toContain('expectedUserId');
+    expect(prefSrc).toContain('explicit');
+
+    // Context clears preference on logout
+    expect(ctxSrc).toContain('resetDeliveryPreference()');
+
+    // Account Saved Addresses lets users set a default preferred delivery address
+    expect(accountSrc).toContain('handleSetDefaultAddress');
+    expect(accountSrc).toContain('Set as Default');
+
+    // Runtime check with mocked localStorage
+    const store = new Map<string, string>();
+    const origLS = (globalThis as Record<string, unknown>).localStorage;
+    const origSS = (globalThis as Record<string, unknown>).sessionStorage;
+    const origWin = (globalThis as Record<string, unknown>).window;
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+    (globalThis as Record<string, unknown>).sessionStorage = {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    (globalThis as Record<string, unknown>).window = {
+      dispatchEvent: () => true,
+    };
+
+    try {
+      const dp = await import('../src/utils/deliveryPreference');
+
+      // 1. Legacy unscoped pickup_station (stuck Port Victoria) is ignored
+      store.set(
+        'adbay_delivery_pref_v1',
+        JSON.stringify({ method: 'pickup_station', stationId: 'pp-port-victoria', county: 'Busia', town: 'Port Victoria' })
+      );
+      const legacy = dp.loadDeliveryPreference('user-A');
+      expect(legacy.method).toBeNull();
+      expect(legacy.stationId).toBe('');
+
+      // 2. User A saves an explicit Home address; User B does NOT inherit it
+      dp.saveDeliveryPreference(
+        { method: 'home_delivery', addressId: 'addr-A1', county: 'Kisumu', town: 'Milimani' },
+        'user-A'
+      );
+      expect(dp.loadDeliveryPreference('user-A').addressId).toBe('addr-A1');
+      expect(dp.loadDeliveryPreference('user-A').stationId).toBe('');
+      expect(dp.loadDeliveryPreference('user-B').method).toBeNull();
+      expect(dp.loadDeliveryPreference('user-B').addressId).toBe('');
+
+      // 3. Explicit pickup selection by User A clears addressId, and switching back to Home clears stationId
+      dp.saveDeliveryPreference(
+        { method: 'pickup_station', stationId: 'pp-westlands', county: 'Nairobi', town: 'Westlands' },
+        'user-A'
+      );
+      const asPickup = dp.loadDeliveryPreference('user-A');
+      expect(asPickup.stationId).toBe('pp-westlands');
+      expect(asPickup.addressId).toBe('');
+      dp.saveDeliveryPreference(
+        { method: 'office_delivery', addressId: 'addr-A2', county: 'Mombasa', town: 'Nyali' },
+        'user-A'
+      );
+      const asOffice = dp.loadDeliveryPreference('user-A');
+      expect(asOffice.method).toBe('office_delivery');
+      expect(asOffice.stationId).toBe('');
+      expect(asOffice.addressId).toBe('addr-A2');
+    } finally {
+      (globalThis as Record<string, unknown>).localStorage = origLS;
+      (globalThis as Record<string, unknown>).sessionStorage = origSS;
+      (globalThis as Record<string, unknown>).window = origWin;
+    }
+  });
+
+  it('56. Sell on adBay rename, route redirects, and all 7 backend status states', async () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const sas = await import('../src/lib/sellApplicationStatus');
+
+    // Header has no standalone Sell on adBay button; menus show Become Seller
+    expect(readSrc('src/components/layout/Header.tsx')).toContain('Become Seller');
+    expect(readSrc('src/components/layout/Header.tsx')).not.toContain('Sell on adBay');
+    expect(readSrc('src/components/layout/LeftSidebar.tsx')).toContain('Become Seller');
+
+    // Old labels removed from remaining Sell on adBay surfaces
+    for (const file of [
+      'src/components/layout/Footer.tsx',
+      'src/pages/HomePage.tsx',
+      'src/pages/CustomerDashboardPage.tsx',
+      'src/pages/SellOnboardingPage.tsx',
+      'src/pages/CourierDashboardPage.tsx',
+      'src/pages/PartnerRegisterPage.tsx',
+      'src/components/common/BecomePartnerModal.tsx',
+    ]) {
+      const src = readSrc(file);
+      expect(src).toContain('Sell on adBay');
+      expect(src).not.toContain('Become a Seller');
+      expect(src).not.toContain('Become Seller');
+      expect(src).not.toContain('Become Partner');
+      expect(src).not.toContain('Start Selling');
+      expect(src).not.toContain('Open Shop');
+    }
+
+    // Legacy route redirects wired
+    const appSrc = readSrc('src/App.tsx');
+    expect(appSrc).toContain('path="/become-seller"');
+    expect(appSrc).toContain('path="/become-partner"');
+    expect(appSrc).toContain('path="/start-selling"');
+    expect(appSrc).toContain('path="/open-shop"');
+
+    // Page title & +254 phone helpers
+    expect(readSrc('src/pages/SellOnboardingPage.tsx')).toContain('title="Sell on adBay | adBay"');
+    expect(sas.normalizeKenyaPhone('0712345678')).toBe('+254712345678');
+    expect(sas.isValidKenyaPhone('+254712345678')).toBe(true);
+    expect(sas.isValidKenyaPhone('1234')).toBe(false);
+
+    // Smart CTA target
+    expect(sas.getSellCtaTarget({ isAuthenticated: false }).requireAuth).toBe(true);
+    expect(sas.getSellCtaTarget({ isAuthenticated: true, sellerDoc: { status: 'approved' } }).to).toBe('/seller?tab=add_product');
+    expect(sas.getSellCtaTarget({ isAuthenticated: true, sellerDoc: { status: 'pending' } }).to).toBe('/sell');
+
+    // All 7 states resolved properly
+    expect(sas.resolveSellPageStatus({ isAuthenticated: false }).state).toBe('guest');
+    expect(sas.resolveSellPageStatus({ isAuthenticated: true }).state).toBe('new_user');
+    expect(
+      sas.resolveSellPageStatus({
+        isAuthenticated: true,
+        applications: [{ id: 'app-1', applicantUid: 'u1', applicantEmail: 'a@b.com', applicantName: 'A', category: 'seller', orgType: 'seller_individual', businessName: 'Shop A', phone: '+254712345678', county: 'Nairobi', town: 'CBD', address: 'Moi Ave', description: 'Test', documentUrls: [], status: 'pending', createdAt: '2026-12-01T00:00:00Z' }],
+      }).state
+    ).toBe('pending_approval');
+
+    const approved = sas.resolveSellPageStatus({
+      isAuthenticated: true,
+      sellerDoc: { id: 's1', ownerId: 'u1', storeName: 'RiftTech', slug: 'rifttech', status: 'approved_with_pending_changes', everApproved: true, hasPendingChanges: true },
+    });
+    expect(approved.state).toBe('approved_seller');
+    expect(approved.hasPendingChanges).toBe(true);
+    expect(approved.shopHandle).toBe('@rifttech');
+
+    const adminRole = sas.resolveSellPageStatus({
+      isAuthenticated: true,
+      isAdmin: true,
+      userProfile: { role: 'admin' },
+    });
+    expect(adminRole.state).toBe('other_role');
+    expect(adminRole.roleLabel).toBe('Admin');
+    expect(adminRole.roleArticle).toBe('an');
+    expect(adminRole.canSell).toBe(true);
+
+    const partnerRole = sas.resolveSellPageStatus({
+      isAuthenticated: true,
+      hasLogisticsPortalAccess: true,
+    });
+    expect(partnerRole.state).toBe('other_role');
+    expect(partnerRole.roleLabel).toBe('Partner');
+    expect(partnerRole.canSell).toBe(false);
+
+    const rejected = sas.resolveSellPageStatus({
+      isAuthenticated: true,
+      applications: [{ id: 'app-2', applicantUid: 'u1', applicantEmail: 'a@b.com', applicantName: 'Jane', category: 'seller', orgType: 'seller_individual', businessName: 'Jane Shop', phone: '+254712345678', county: 'Kisumu', town: 'Milimani', address: 'Main St', description: 'Items', documentUrls: [], status: 'rejected', adminNotes: 'Blurry ID photo' }],
+    });
+    expect(rejected.state).toBe('rejected');
+    expect(rejected.reason).toBe('Blurry ID photo');
+    expect(rejected.prefill?.storeName).toBe('Jane Shop');
+
+    const suspended = sas.resolveSellPageStatus({
+      isAuthenticated: true,
+      sellerDoc: { id: 's2', ownerId: 'u1', storeName: 'Bad Shop', status: 'suspended' },
+    });
+    expect(suspended.state).toBe('suspended');
+  });
+
+  it('57. removes Call Seller feature and shows no fallback products on Flash Sales when none are set', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const pdpSrc = readSrc('src/pages/ProductDetailPage.tsx');
+    expect(pdpSrc).not.toContain('Call Seller');
+    expect(pdpSrc).not.toContain('Call Ready');
+    expect(pdpSrc).not.toContain('phoneRevealed');
+    expect(pdpSrc).toContain('aria-label="Message Seller"');
+
+    const flashSrc = readSrc('src/pages/FlashSalesPage.tsx');
+    expect(flashSrc).not.toContain('buildSampleFlashSalesForSlot');
+    expect(flashSrc).toContain('No flash sale products set for');
+    expect(flashSrc).toContain('items.length === 0');
+
+    const homeSrc = readSrc('src/pages/HomePage.tsx');
+    expect(homeSrc).not.toContain('(deals.length > 0 ? deals : products).slice(0, 12)');
+    expect(homeSrc).toContain('todaysDeals.length > 0 &&');
+  });
+
+  it('58. computes Africa/Nairobi (EAT UTC+3) Flash Sale schedule with zero past slots and exact boundaries', async () => {
+    const fst = await import('../src/lib/flashSaleTime');
+    const dateKey = '2026-12-24';
+
+    // Helper: create a UTC Date representing exact Nairobi wall-clock HH:MM on 2026-12-24
+    const eat = (h: number, m = 0, s = 0) => fst.makeNairobiDate(dateKey, h, m, s);
+
+    // 06:30 EAT -> Coming Up 8am today, no Live
+    const s0630 = fst.getCurrentAndFutureSlots(eat(6, 30));
+    expect(s0630.phase).toBe('before_sale');
+    expect(s0630.liveSlot).toBeNull();
+    expect(s0630.headerTitle).toBe('Flash Sale Starts 8:00 AM');
+    expect(s0630.upcomingSlots.map((s) => s.shortLabel)).toEqual([
+      '8-10am',
+      '10am-12pm',
+      '12-2pm',
+      '2-4pm',
+      '4-6pm',
+      '6-8pm',
+    ]);
+    expect(s0630.upcomingSlots[0].dayLabel).toBe('Today 8:00 AM');
+    expect(s0630.upcomingSlots[0].startsInLabel).toBe('starts in 1h 30m');
+
+    // 08:00 EAT -> Live 8-10am
+    const s0800 = fst.getCurrentAndFutureSlots(eat(8, 0));
+    expect(s0800.phase).toBe('live');
+    expect(s0800.liveSlot?.slot).toBe('08:00-10:00');
+    expect(s0800.liveSlot?.shortLabel).toBe('8-10am');
+    expect(s0800.headerTitle).toBe('Flash Sales');
+    expect(s0800.upcomingSlots).toHaveLength(5);
+
+    // 09:59 EAT -> Live 8-10am ends in 1m
+    const s0959 = fst.getCurrentAndFutureSlots(eat(9, 59));
+    expect(s0959.liveSlot?.slot).toBe('08:00-10:00');
+    expect(s0959.liveSlot?.startsInLabel).toBe('ends in 1m');
+    expect(fst.formatCountdownParts(s0959.liveSlot!.remainingMs).formatted).toBe('00:01:00');
+
+    // 10:00 EAT -> Live 10am-12pm, 8-10am hidden
+    const s1000 = fst.getCurrentAndFutureSlots(eat(10, 0));
+    expect(s1000.liveSlot?.slot).toBe('10:00-12:00');
+    expect(s1000.liveSlot?.shortLabel).toBe('10am-12pm');
+    expect(s1000.visibleSlots.some((s) => s.slot === '08:00-10:00')).toBe(false);
+
+    // 15:30 EAT -> Live 2-4pm, Coming Up 4-6pm & 6-8pm ONLY
+    const s1530 = fst.getCurrentAndFutureSlots(eat(15, 30));
+    expect(s1530.liveSlot?.slot).toBe('14:00-16:00');
+    expect(s1530.liveSlot?.shortLabel).toBe('2-4pm');
+    expect(s1530.upcomingSlots.map((s) => s.shortLabel)).toEqual(['4-6pm', '6-8pm']);
+    expect(s1530.visibleSlots.map((s) => s.shortLabel)).toEqual(['2-4pm', '4-6pm', '6-8pm']);
+    expect(fst.formatCountdownParts(s1530.liveSlot!.remainingMs).formatted).toBe('00:30:00');
+
+    // 16:00 EAT boundary -> Live 4-6pm, 2-4pm hidden immediately
+    const s1600 = fst.getCurrentAndFutureSlots(eat(16, 0));
+    expect(s1600.liveSlot?.slot).toBe('16:00-18:00');
+    expect(s1600.visibleSlots.map((s) => s.shortLabel)).toEqual(['4-6pm', '6-8pm']);
+
+    // 19:59 EAT -> Live 6-8pm ends in 1m
+    const s1959 = fst.getCurrentAndFutureSlots(eat(19, 59));
+    expect(s1959.liveSlot?.slot).toBe('18:00-20:00');
+    expect(s1959.liveSlot?.startsInLabel).toBe('ends in 1m');
+    expect(s1959.upcomingSlots).toHaveLength(0);
+
+    // 20:00 EAT -> No Live, Coming Up Tomorrow 8:00 AM
+    const s2000 = fst.getCurrentAndFutureSlots(eat(20, 0));
+    expect(s2000.phase).toBe('after_sale');
+    expect(s2000.liveSlot).toBeNull();
+    expect(s2000.headerTitle).toBe('Next Flash Sale Tomorrow 8:00 AM');
+    expect(s2000.visibleSlots).toHaveLength(1);
+    expect(s2000.visibleSlots[0].isTomorrow).toBe(true);
+    expect(s2000.visibleSlots[0].slotDate).toBe('2026-12-25');
+    expect(s2000.visibleSlots[0].dayLabel).toBe('Tomorrow 8:00 AM');
+
+    // 21:15 EAT -> starts in 10h 45m
+    const s2115 = fst.getCurrentAndFutureSlots(eat(21, 15));
+    expect(s2115.visibleSlots[0].startsInLabel).toBe('starts in 10h 45m');
+
+    // 23:00 EAT -> Coming Up Tomorrow 8:00 AM
+    const s2300 = fst.getCurrentAndFutureSlots(eat(23, 0));
+    expect(s2300.liveSlot).toBeNull();
+    expect(s2300.visibleSlots[0].isTomorrow).toBe(true);
+    expect(s2300.visibleSlots[0].slotDate).toBe('2026-12-25');
+    expect(s2300.visibleSlots[0].dayLabel).toBe('Tomorrow 8:00 AM');
+    expect(s2300.visibleSlots[0].startsInLabel).toBe('starts in 9h 0m');
+
+    // UI labels strictly use 12-hour format (never 08:00 or 14:00)
+    for (const def of Object.values(fst.SLOT_DEFINITIONS)) {
+      expect(def.startTimeLabel).not.toMatch(/08:00|14:00|16:00|18:00|20:00/);
+      expect(def.endTimeLabel).not.toMatch(/08:00|14:00|16:00|18:00|20:00/);
+      expect(def.rangeLabel).toMatch(/(AM|PM)/);
+    }
+
+    // Past-slot items must never carry over
+    const live2to4 = s1530.liveSlot!;
+    expect(
+      fst.isFlashItemValidForSlot(
+        {
+          slotDate: '2026-12-24',
+          slotTime: '14:00-16:00',
+          endsAt: eat(16, 0),
+          active: true,
+        },
+        live2to4,
+        eat(15, 30).getTime()
+      )
+    ).toBe(true);
+    expect(
+      fst.isFlashItemValidForSlot(
+        {
+          slotDate: '2026-12-23',
+          slotTime: '14:00-16:00',
+          endsAt: fst.makeNairobiDate('2026-12-23', 16, 0),
+          active: true,
+        },
+        live2to4,
+        eat(15, 30).getTime()
+      )
+    ).toBe(false);
+    expect(
+      fst.isFlashItemValidForSlot(
+        {
+          slotDate: '2026-12-24',
+          slotTime: '08:00-10:00',
+          endsAt: eat(10, 0),
+          active: true,
+        },
+        live2to4,
+        eat(15, 30).getTime()
+      )
+    ).toBe(false);
+  });
+
+  it('59. powers Frequently Bought Together & Users Also Bought with privacy, eligibility, personalisation, and admin controls', async () => {
+    const rec = await import('../src/lib/recommendations');
+    const makeProd = (overrides: Record<string, unknown>) =>
+      ({
+        id: 'p-default',
+        sellerId: 'seller-a',
+        sellerName: 'TechHub Kenya',
+        name: 'Samsung Phone',
+        slug: 'samsung-phone',
+        sku: 'SKU-1',
+        categoryId: 'phones-tablets',
+        priceKES: 25000,
+        stock: 10,
+        salesCount: 15,
+        ratingAvg: 4.5,
+        images: ['https://example.com/p.jpg'],
+        status: 'active',
+        ...overrides,
+      }) as any;
+
+    const main = makeProd({ id: 'p-main', name: 'Samsung Galaxy Smartphone', categoryId: 'phones-tablets', sellerId: 'seller-a', priceKES: 30000 });
+    const cover = makeProd({ id: 'p-cover', name: 'Protective Phone Cover', categoryId: 'phones-tablets', sellerId: 'seller-a', priceKES: 800, salesCount: 40 });
+    const charger = makeProd({ id: 'p-charger', name: 'Fast Charger Cable', categoryId: 'electronics', sellerId: 'seller-b', priceKES: 1200, salesCount: 30 });
+    const earbuds = makeProd({ id: 'p-earbuds', name: 'Wireless Earbuds Pro', categoryId: 'electronics', sellerId: 'seller-b', priceKES: 3500, salesCount: 25 });
+    const powerbank = makeProd({ id: 'p-pb', name: 'Power Bank 20000mAh', categoryId: 'electronics', sellerId: 'seller-c', priceKES: 2800, salesCount: 20 });
+    const outOfStock = makeProd({ id: 'p-oos', name: 'Phone Case OOS', stock: 0, sellerId: 'seller-a' });
+    const pendingProd = makeProd({ id: 'p-pending', name: 'Pending Case', status: 'pending', sellerId: 'seller-a' });
+    const suspendedProd = makeProd({ id: 'p-susp', name: 'Suspended Seller Charger', sellerId: 'seller-bad' });
+    const ownProd = makeProd({ id: 'p-own', name: 'My Own Listing', sellerId: 'buyer-1', categoryId: 'phones-tablets', priceKES: 29000 });
+    const adultProd = makeProd({ id: 'p-adult', name: 'Whisky Bottle 18+', categoryId: 'groceries', sellerId: 'seller-c', priceKES: 4000 });
+
+    const allProducts = [main, cover, charger, earbuds, powerbank, outOfStock, pendingProd, suspendedProd, ownProd, adultProd];
+
+    // 1. Real co-purchase cache respects MIN_COPURCHASE_COUNT = 3
+    const orders = [
+      { orderId: 'o1', items: [{ productId: 'p-main' }, { productId: 'p-cover' }, { productId: 'p-charger' }, { productId: 'p-earbuds' }] },
+      { orderId: 'o2', items: [{ productId: 'p-main' }, { productId: 'p-cover' }, { productId: 'p-charger' }, { productId: 'p-earbuds' }] },
+      { orderId: 'o3', items: [{ productId: 'p-main' }, { productId: 'p-cover' }, { productId: 'p-earbuds' }, { productId: 'p-pb' }] },
+      // p-charger only has 2 co-purchases -> excluded from co-purchase list
+    ];
+    const cache = rec.computeProductRecommendationsCache(orders, 123456);
+    expect(cache['p-main'].fbtPairs.map((p) => p.productId)).toEqual(['p-cover', 'p-earbuds']);
+
+    // 2. FBT uses co-purchase (>=3), max 2 companions, excludes invalid items
+    const fbt = rec.buildFrequentlyBoughtTogether(main, allProducts, {
+      cacheEntry: cache['p-main'],
+      suspendedSellerIds: new Set(['seller-bad']),
+      isUnderAge: true,
+      config: { sponsoredProductIds: ['p-earbuds'] },
+    });
+    expect(fbt.companions.map((p) => p.id)).toEqual(['p-cover', 'p-earbuds']);
+    expect(fbt.source).toBe('copurchase');
+    expect(fbt.sponsoredIds.has('p-earbuds')).toBe(true);
+
+    // 3. Cold-start complementary fallback when no cache exists
+    const fbtCold = rec.buildFrequentlyBoughtTogether(main, allProducts, {
+      cacheEntry: null,
+      suspendedSellerIds: new Set(['seller-bad']),
+      isUnderAge: true,
+    });
+    expect(fbtCold.companions.length).toBeGreaterThanOrEqual(1);
+    expect(fbtCold.companions.length).toBeLessThanOrEqual(2);
+    expect(fbtCold.source).toBe('complementary');
+    const coldIds = fbtCold.companions.map((p) => p.id);
+    expect(coldIds).not.toContain('p-oos');
+    expect(coldIds).not.toContain('p-pending');
+    expect(coldIds).not.toContain('p-susp');
+    expect(coldIds).not.toContain('p-adult');
+
+    // 4. Users Also Bought excludes current, FBT items, invalid items, and own listing
+    const also = rec.buildUsersAlsoBought(main, allProducts, fbt.companions.map((p) => p.id), {
+      cacheEntry: cache['p-main'],
+      suspendedSellerIds: new Set(['seller-bad']),
+      isUnderAge: true,
+      currentUserId: 'buyer-1',
+      personalizedEnabled: true,
+      wishlistIds: new Set(['p-pb']),
+    });
+    const alsoIds = also.products.map((p) => p.id);
+    expect(alsoIds).not.toContain('p-main');
+    expect(alsoIds).not.toContain('p-cover');
+    expect(alsoIds).not.toContain('p-earbuds');
+    expect(alsoIds).not.toContain('p-oos');
+    expect(alsoIds).not.toContain('p-pending');
+    expect(alsoIds).not.toContain('p-susp');
+    expect(alsoIds).not.toContain('p-own');
+    expect(alsoIds).not.toContain('p-adult');
+    expect(alsoIds).not.toContain('p-pb'); // excluded via personalisation
+
+    // 5. Personalisation OFF / guest mode does not exclude wishlist items
+    const alsoGuest = rec.buildUsersAlsoBought(main, allProducts, fbt.companions.map((p) => p.id), {
+      cacheEntry: cache['p-main'],
+      suspendedSellerIds: new Set(['seller-bad']),
+      isUnderAge: true,
+      personalizedEnabled: false,
+      wishlistIds: new Set(['p-pb']),
+    });
+    expect(alsoGuest.products.map((p) => p.id)).toContain('p-pb');
+
+    // 6. Verify Privacy Policy exact sentence, Settings toggle, FBT & UsersAlsoBought UI, Admin panel
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    expect(readSrc('src/data/seedCatalog.ts')).toContain(
+      'We use anonymised purchase patterns to recommend products like Users Also Bought. You can turn off personalised recommendations in Settings.'
+    );
+    expect(readSrc('src/pages/CustomerDashboardPage.tsx')).toContain('Personalised recommendations');
+    expect(readSrc('src/components/products/FrequentlyBoughtTogetherSection.tsx')).toContain('Add Selected to Cart');
+    expect(readSrc('src/components/products/FrequentlyBoughtTogetherSection.tsx')).toContain('Total for');
+    expect(readSrc('src/components/products/UsersAlsoBoughtSection.tsx')).toContain('hideCounts');
+    expect(readSrc('src/components/admin/PromotionsBrandsTab.tsx')).toContain('RecommendationsAdminPanel');
+  });
+
+  it('60. hides delivery prices before a pickup location or delivery address is set', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    const cartSrc = readSrc('src/pages/CartPage.tsx');
+    expect(cartSrc).toContain('const hasDeliveryLocation = Boolean(deliverySelection?.isValid);');
+    expect(cartSrc).toContain('hasDeliveryLocation && deliverySelection && enrichedItems.length > 0');
+    expect(cartSrc).toContain('Select pickup location');
+    expect(cartSrc).toContain('Set location');
+
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    expect(checkoutSrc).toContain('const hasDeliveryLocation =');
+    expect(checkoutSrc).toContain('const displayedTotalKES = hasDeliveryLocation');
+    expect(checkoutSrc).toContain('Set pickup location');
+    expect(checkoutSrc).toContain('Total (excl. delivery)');
+    expect(checkoutSrc).toContain('{hasDeliveryLocation && (');
+
+    const selectorSrc = readSrc('src/components/delivery/DeliverToSelector.tsx');
+    expect(selectorSrc).toContain("feeLabel: selectedStation && !isStationFull(selectedStation) ? formatKES(pickupFeeKES) : ''");
+    expect(selectorSrc).toContain("feeLabel: activeHomeAddress ? formatKES(homeFeeKES) : ''");
+    expect(selectorSrc).toContain("feeLabel: activeOfficeAddress ? formatKES(officeFeeKES) : ''");
+    expect(selectorSrc).toContain("selectedMethod === 'pickup_station' && isSelectionValid && selectedStation");
+  });
+
+  it('61. removes Seller Delivery and supports Pickup from Seller, Courier Delivery, and Pickup Station per seller', async () => {
+    const del = await import('../src/lib/checkoutDeliveryOptions');
+
+    const sellerAStore = {
+      id: 'seller-a',
+      ownerId: 'seller-a',
+      storeName: 'RiftTech Electronics',
+      location: 'Kilimani, Nairobi',
+      openingHours: 'Mon–Sat, 8:00 AM – 6:00 PM',
+      whatsapp: '+254711000111',
+      live_data: {
+        deliveryConfig: {
+          pickupEnabled: true,
+          pickupArea: 'Kilimani, Nairobi',
+          pickupHours: 'Mon–Sat, 8:00 AM – 6:00 PM',
+          courierEnabled: true,
+          codEnabled: true,
+        },
+      },
+    } as any;
+
+    const sellerBStore = {
+      id: 'seller-b',
+      ownerId: 'seller-b',
+      storeName: 'Kisumu Home Decor',
+      location: 'Milimani, Kisumu',
+      live_data: {
+        deliveryConfig: {
+          pickupEnabled: true,
+          pickupArea: 'Milimani, Kisumu',
+          courierEnabled: true,
+          codEnabled: false,
+        },
+      },
+    } as any;
+
+    const prodA = {
+      id: 'p-a',
+      sellerId: 'seller-a',
+      sellerName: 'RiftTech Electronics',
+      name: 'Bluetooth Speaker',
+      priceKES: 3000,
+      freeDelivery: false,
+      status: 'active',
+    } as any;
+
+    const prodB = {
+      id: 'p-b',
+      sellerId: 'seller-b',
+      sellerName: 'Kisumu Home Decor',
+      name: 'Table Lamp',
+      priceKES: 2000,
+      freeDelivery: false,
+      status: 'active',
+    } as any;
+
+    const optionsA = del.getAvailableDeliveryOptionsForGroup({
+      sellerId: 'seller-a',
+      sellerName: 'RiftTech Electronics',
+      subtotalKES: 3000,
+      products: [{ product: prodA, quantity: 1 }],
+      store: sellerAStore,
+      courierFeeKES: 450,
+      pickupStationFeeKES: 150,
+      pickupStationAvailable: true,
+    });
+
+    const optionsB = del.getAvailableDeliveryOptionsForGroup({
+      sellerId: 'seller-b',
+      sellerName: 'Kisumu Home Decor',
+      subtotalKES: 2000,
+      products: [{ product: prodB, quantity: 1 }],
+      store: sellerBStore,
+      courierFeeKES: 500,
+      pickupStationFeeKES: 200,
+      pickupStationAvailable: true,
+    });
+
+    // Seller Delivery removed — only 3 options remain
+    expect(optionsA.map((o) => o.code)).toEqual([
+      'seller_pickup',
+      'courier_delivery',
+      'pickup_station',
+    ]);
+    expect(optionsA.map((o) => o.code)).not.toContain('seller_delivery');
+
+    // 1. No delivery selected -> cannot pay
+    const noSel = del.computeMultiSellerDeliverySummary(
+      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: null }, options: optionsA }],
+      { fullName: '', phone: '', county: '', town: '', areaEstate: '', streetBuilding: '' }
+    );
+    expect(noSel.allValid).toBe(false);
+
+    // 2. Pickup from Seller (Free) -> valid with NO address form required, COD eligible
+    const pickupOnly = del.computeMultiSellerDeliverySummary(
+      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'seller_pickup' }, options: optionsA }],
+      { fullName: '', phone: '', county: '', town: '', areaEstate: '', streetBuilding: '' }
+    );
+    expect(pickupOnly.allValid).toBe(true);
+    expect(pickupOnly.totalDeliveryFeeKES).toBe(0);
+    expect(pickupOnly.requiresAddress).toBe(false);
+    expect(pickupOnly.allCodEligible).toBe(true);
+
+    // 3. Courier Delivery -> requires address, fee + total updates, COD disabled
+    const courierNoAddr = del.computeMultiSellerDeliverySummary(
+      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'courier_delivery' }, options: optionsA }],
+      { fullName: 'Jane Doe', phone: '', county: '', town: '', areaEstate: '', streetBuilding: '' }
+    );
+    expect(courierNoAddr.allValid).toBe(false);
+    expect(courierNoAddr.requiresAddress).toBe(true);
+
+    const courierWithAddr = del.computeMultiSellerDeliverySummary(
+      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'courier_delivery' }, options: optionsA }],
+      { fullName: 'Jane Doe', phone: '+254712345678', county: 'Nairobi', town: 'Nairobi', areaEstate: 'Kilimani', streetBuilding: 'Rose Ave' }
+    );
+    expect(courierWithAddr.allValid).toBe(true);
+    expect(courierWithAddr.totalDeliveryFeeKES).toBe(450);
+    expect(courierWithAddr.allCodEligible).toBe(false);
+
+    // 4. Multi-seller cart delivery fee sum per seller (Pickup Free + Courier 500 = 500)
+    const multi = del.computeMultiSellerDeliverySummary(
+      [
+        { sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'seller_pickup' }, options: optionsA },
+        { sellerId: 'seller-b', sellerName: 'Kisumu Home Decor', selection: { option: 'courier_delivery' }, options: optionsB },
+      ],
+      { fullName: 'Jane Doe', phone: '+254712345678', county: 'Nairobi', town: 'Nairobi', areaEstate: 'Kilimani', streetBuilding: 'Rose Ave' }
+    );
+    expect(multi.allValid).toBe(true);
+    expect(multi.totalDeliveryFeeKES).toBe(500);
+
+    // 5. Bulky pickup-only override hides courier/pickup station
+    const bulkyProd = {
+      ...prodA,
+      live_data: { deliveryOverride: { pickupOnly: true, pickupOnlyReason: 'Heavy sofa — Pickup only' } },
+    } as any;
+    const bulkyOpts = del.getAvailableDeliveryOptionsForGroup({
+      sellerId: 'seller-a',
+      sellerName: 'RiftTech Electronics',
+      subtotalKES: 3000,
+      products: [{ product: bulkyProd, quantity: 1 }],
+      store: sellerAStore,
+      courierFeeKES: 450,
+      pickupStationFeeKES: 150,
+      pickupStationAvailable: true,
+    });
+    expect(bulkyOpts.map((o) => o.code)).toEqual(['seller_pickup']);
+
+    // 6. Product summary & UI contain no Seller Delivery option
+    const prodSummary = del.formatProductDeliverySummary(prodB, null, sellerBStore);
+    expect(prodSummary.summary).toContain('Pickup Free');
+    expect(prodSummary.summary).toContain('Courier available');
+    expect(prodSummary.summary).not.toContain('Seller delivery');
+
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    expect(readSrc('src/components/seller/SellerDeliverySettingsSection.tsx')).not.toContain('Seller Delivery');
+    expect(readSrc('src/components/delivery/CheckoutSellerDeliveryOptions.tsx')).not.toContain('seller_delivery');
+    expect(readSrc('src/pages/SellerDashboardPage.tsx')).not.toContain('Seller Self-Delivery');
   });
 });
