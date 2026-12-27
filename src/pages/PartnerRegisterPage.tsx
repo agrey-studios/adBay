@@ -257,13 +257,13 @@ export function PartnerRegisterPage() {
     return (
       <div className="max-w-lg mx-auto px-4 py-12 text-center">
         <SeoHead
-          title="Partner Onboarding | adBay Logistics Network"
-          description="Register a Logistics Company, Courier Company, Independent Courier, or Pickup Station on adBay Kenya."
+          title="Partner Onboarding | Bonlee Logistics Network"
+          description="Register a Logistics Company, Courier Company, Independent Courier, or Pickup Station on Bonlee Kenya."
         />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 space-y-3">
           <Truck className="w-10 h-10 text-[#0F172A] dark:text-[#9dfc03] mx-auto" />
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            adBay National Logistics Partner Registration
+            Bonlee National Logistics Partner Registration
           </h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
             Sign in to apply as a Logistics Company, Courier Company, Independent Courier Rider, or Pickup Station Operator across Kenya.
@@ -283,8 +283,8 @@ export function PartnerRegisterPage() {
     return (
       <div className="max-w-lg mx-auto px-4 py-12 text-center">
         <SeoHead
-          title="Sell on adBay | adBay"
-          description="Submit your application to join adBay as a Seller, Courier, or Logistics Partner."
+          title="Sell on Bonlee | Bonlee"
+          description="Submit your application to join Bonlee as a Seller, Courier, or Logistics Partner."
         />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 space-y-4">
           <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#9dfc03] mx-auto" />
@@ -292,14 +292,14 @@ export function PartnerRegisterPage() {
             Admin-Only Partner Registration
           </h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Only adBay administrators register partner accounts directly. Apply through the application form and our team will review and activate your account.
+            Only Bonlee administrators register partner accounts directly. Apply through the application form and our team will review and activate your account.
           </p>
           <button
             type="button"
             onClick={() => openBecomePartnerModal('logistics_partner')}
             className="inline-flex items-center justify-center px-5 py-2.5 bg-[#9dfc03] hover:bg-[#8de600] text-[#171717] font-bold rounded-full text-[13px] cursor-pointer"
           >
-            Sell on adBay
+            Sell on Bonlee
           </button>
         </div>
       </div>
@@ -309,17 +309,17 @@ export function PartnerRegisterPage() {
   return (
     <div className="w-full sm:max-w-5xl sm:mx-auto px-0 sm:px-6 py-2.5 sm:py-6 space-y-3 sm:space-y-5">
       <SeoHead
-        title="Register Delivery & Logistics Partner | adBay"
-        description="Apply for one of 4 independent partner accounts on adBay's central Kenya logistics network."
+        title="Register Delivery & Logistics Partner | Bonlee"
+        description="Apply for one of 4 independent partner accounts on Bonlee's central Kenya logistics network."
       />
 
       <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-black text-slate-900 dark:text-white">
-            adBay Central Logistics — Partner Onboarding
+            Bonlee Central Logistics — Partner Onboarding
           </h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Choose your operational account type below. All applications require adBay administrator approval before dispatch eligibility.
+            Choose your operational account type below. All applications require Bonlee administrator approval before dispatch eligibility.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

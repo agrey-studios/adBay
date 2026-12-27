@@ -610,8 +610,8 @@ export function LogisticsDashboardPage() {
       }
     >
       <SeoHead
-        title={`${activeCompany.companyName} · Logistics Dashboard | adBay`}
-        description="Central adBay logistics organisation portal for shipments, dispatch, hubs, pickup stations, GPS tracking, and settlements."
+        title={`${activeCompany.companyName} · Logistics Dashboard | Bonlee`}
+        description="Central Bonlee logistics organisation portal for shipments, dispatch, hubs, pickup stations, GPS tracking, and settlements."
       />
 
       <div className="max-w-6xl mx-auto space-y-4">
@@ -630,7 +630,7 @@ export function LogisticsDashboardPage() {
 
         {activeCompany.status !== 'approved' && (
           <div className="p-3 rounded-[4px] bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-[12.5px] text-amber-900 dark:text-amber-200">
-            Organisation status is currently <strong>{activeCompany.status.toUpperCase()}</strong>. Any edits to logo, profile, or stations require adBay Administrator approval before taking effect publicly.
+            Organisation status is currently <strong>{activeCompany.status.toUpperCase()}</strong>. Any edits to logo, profile, or stations require Bonlee Administrator approval before taking effect publicly.
           </div>
         )}
 
@@ -646,7 +646,7 @@ export function LogisticsDashboardPage() {
                     Add Pickup Station under {activeCompany.companyName}
                   </h2>
                   <p className="text-[12px] text-slate-500 dark:text-[#B3B3B3]">
-                    Stations added by logistics companies require adBay admin verification before appearing at checkout.
+                    Stations added by logistics companies require Bonlee admin verification before appearing at checkout.
                   </p>
                   {pickupStations.some((s) => s.active !== false && s.status === 'approved') && (
                     <PresetPickupAddressPicker

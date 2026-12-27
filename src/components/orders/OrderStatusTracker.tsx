@@ -189,7 +189,7 @@ export function OrderMiniProgressBar({
 
 function getFulfilmentLabel(method?: string, provider?: string, logisticsName?: string, pickupName?: string): string {
   if (method === 'pickup_station') {
-    return pickupName ? `Pick Up Station (${pickupName})` : 'adBay Pick Up Station';
+    return pickupName ? `Pick Up Station (${pickupName})` : 'Bonlee Pick Up Station';
   }
   if (method === 'logistics_partner') {
     return logisticsName ? `Logistics (${logisticsName})` : 'Registered Logistics Partner';

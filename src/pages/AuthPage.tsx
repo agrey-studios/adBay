@@ -160,14 +160,14 @@ export function AuthPage() {
   return (
     <div className="w-full sm:max-w-md sm:mx-auto px-0 sm:px-4 py-4 sm:py-8">
       <SeoHead
-        title="Sign In or Create Account | adBay"
-        description="Sign in to your adBay account to track orders, save items, message sellers, and checkout with M-Pesa or Mastercard/Visa."
+        title="Sign In or Create Account | Bonlee"
+        description="Sign in to your Bonlee account to track orders, save items, message sellers, and checkout with M-Pesa or Mastercard/Visa."
       />
 
       <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-6 space-y-5 shadow-xs dark:shadow-none">
         <div className="text-center">
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            {mode === 'login' ? 'Sign In to adBay' : mode === 'register' ? 'Create adBay Account' : 'Reset Password'}
+            {mode === 'login' ? 'Sign In to Bonlee' : mode === 'register' ? 'Create Bonlee Account' : 'Reset Password'}
           </h1>
           <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3] mt-1">
             Shop verified vendors or manage your store
@@ -340,7 +340,7 @@ export function AuthPage() {
                 }}
                 className="text-[#15803D] dark:text-[#1DB954] font-medium hover:underline"
               >
-                New to adBay? Register
+                New to Bonlee? Register
               </button>
               <button
                 type="button"

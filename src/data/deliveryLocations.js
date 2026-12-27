@@ -1,5 +1,5 @@
 /**
- * Single source of truth for all adBay Kenya delivery counties and towns.
+ * Single source of truth for all Bonlee Kenya delivery counties and towns.
  * Used across checkout, buyer delivery addresses, seller delivery zones,
  * order tracking, search filters, logistics, couriers, and pickup stations.
  */

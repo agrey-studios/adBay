@@ -111,7 +111,7 @@ export function SeoSettingsTab({
             .filter((pg) => !pageSearch.trim() || `${pg.title} ${pg.slug}`.toLowerCase().includes(pageSearch.trim().toLowerCase()))
             .map((pg) => {
             const draft = pageMetaEdits[pg.id] || {
-              metaTitle: pg.metaTitle || `${pg.title} | adBay`,
+              metaTitle: pg.metaTitle || `${pg.title} | Bonlee`,
               metaDescription: pg.metaDescription || '',
             };
             return (

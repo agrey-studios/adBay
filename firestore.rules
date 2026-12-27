@@ -377,14 +377,12 @@ service cloud.firestore {
 
     function isValidCmsPage(data) {
       return data.keys().hasAll(['slug', 'title', 'content', 'published', 'updatedAt'])
-        && data.keys().hasOnly(['slug', 'title', 'content', 'metaTitle', 'metaDescription', 'published', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'title', 'content', 'metaTitle', 'metaDescription', 'version', 'lastUpdatedDate', 'changeSummary', 'versionHistory', 'published', 'updatedBy', 'updatedAt'])
         && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100 && data.slug.matches('^[a-z0-9\\-]+$')
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
         && data.content is string && data.content.size() >= 5 && data.content.size() <= 20000
-        && (!('metaTitle' in data) || (data.metaTitle is string && data.metaTitle.size() <= 160))
-        && (!('metaDescription' in data) || (data.metaDescription is string && data.metaDescription.size() <= 320))
+        && (!('versionHistory' in data) || (data.versionHistory is list && data.versionHistory.size() <= 20))
         && data.published is bool
-        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
         && data.updatedAt is timestamp;
     }
 

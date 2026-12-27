@@ -56,6 +56,8 @@ import {
 } from '../types/marketplace';
 import { ProductCard } from '../components/products/ProductCard';
 import { OrderMiniProgressBar, OrderStatusTracker } from '../components/orders/OrderStatusTracker';
+import { OrderCompleteModal } from '../components/orders/OrderCompleteModal';
+import { BonleeBuyerOverviewStrip } from '../components/orders/BonleeBuyerAccountPanels';
 import { SeoHead } from '../components/common/SeoHead';
 import { PWAInstallButton } from '../components/common/PWAInstallButton';
 import { DeliveryLocationCascade } from '../components/common/DeliveryLocationCascade';
@@ -102,6 +104,8 @@ import {
   resetDeliveryPreference,
   saveDeliveryPreference,
 } from '../utils/deliveryPreference';
+import { NotificationCentrePanel } from '../components/notifications/NotificationCentrePanel';
+import { NotificationPreferencesCard } from '../components/notifications/NotificationPreferencesCard';
 
 type TabId =
   | 'overview'
@@ -111,6 +115,7 @@ type TabId =
   | 'reviews'
   | 'messages'
   | 'addresses'
+  | 'notifications'
   | 'settings'
   | 'support';
 
@@ -172,6 +177,7 @@ export function CustomerDashboardPage() {
   >({});
   const [issuingOtpId, setIssuingOtpId] = useState<string | null>(null);
   const [confirmingShipmentId, setConfirmingShipmentId] = useState<string | null>(null);
+  const [pendingCompleteShipment, setPendingCompleteShipment] = useState<Shipment | null>(null);
   const [labelShipment, setLabelShipment] = useState<Shipment | null>(null);
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
 
@@ -354,7 +360,7 @@ export function CustomerDashboardPage() {
             className="h-full flex items-center gap-2 px-3 py-2.5 rounded-[6px] bg-slate-50 hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-200/70 dark:border-white/5 text-slate-800 dark:text-white font-medium text-left"
           >
             <Store className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-            <span className="truncate">Sell on adBay</span>
+            <span className="truncate">Sell on Bonlee</span>
           </Link>
         ),
       });
@@ -519,7 +525,7 @@ export function CustomerDashboardPage() {
         actorUid: user?.uid,
         actorName: displayName || user?.displayName || 'Customer',
       });
-      showToast('Delivery confirmed! Thank you for shopping on adBay.');
+      showToast('Delivery confirmed! Thank you for shopping on Bonlee.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `suborders/${sub.id}`);
     }
@@ -916,7 +922,7 @@ export function CustomerDashboardPage() {
     if (!ticketSubject.trim() || !ticketMessage.trim()) return;
     const ok = await confirmAction({
       title: 'Submit Support Ticket',
-      message: `Send support ticket "${ticketSubject.trim()}" to the adBay support team?`,
+      message: `Send support ticket "${ticketSubject.trim()}" to the Bonlee support team?`,
       confirmLabel: 'Submit Ticket',
     });
     if (!ok) return;
@@ -946,6 +952,7 @@ export function CustomerDashboardPage() {
     { id: 'reviews', label: 'My Reviews', icon: Star, color: 'text-yellow-500 dark:text-yellow-400' },
     { id: 'messages', label: 'Messages', icon: MessageSquare, color: 'text-indigo-600 dark:text-indigo-400' },
     { id: 'addresses', label: 'Addresses', icon: MapPin, color: 'text-teal-600 dark:text-teal-400' },
+    { id: 'notifications', label: 'Notifications', icon: Bell, color: 'text-amber-500 dark:text-amber-400' },
     { id: 'settings', label: 'Account Settings', icon: Settings, color: 'text-violet-600 dark:text-violet-400' },
     { id: 'support', label: 'Help & Support', icon: HelpCircle, color: 'text-cyan-600 dark:text-cyan-400' },
   ];
@@ -958,7 +965,7 @@ export function CustomerDashboardPage() {
   return (
     <div className="min-h-full w-full bg-[#F9FAFB] dark:bg-[#121212]">
       <div className="w-full max-w-[720px] mx-auto p-[7px] space-y-[7px]">
-        <SeoHead title="My Account | adBay" description="Manage your adBay orders, delivery tracking, addresses, wishlist, and seller messages." />
+        <SeoHead title="My Account | Bonlee" description="Manage your Bonlee orders, delivery tracking, addresses, wishlist, and seller messages." />
 
         {!user.emailVerified && (
           <div className="p-[5px] bg-[#E6F4EA]/70 dark:bg-[#15803D]/15 border border-[#15803D]/30 rounded-[12px] flex flex-wrap items-center justify-between gap-[5px] text-[12px] text-slate-800 dark:text-white">
@@ -1008,7 +1015,7 @@ export function CustomerDashboardPage() {
             </div>
             <div className="min-w-0 flex-1 space-y-[2px]">
               <h1 className="text-[12px] font-bold text-[#171717] dark:text-white truncate leading-tight">
-                {displayName || user.email?.split('@')[0] || 'adBay Member'}
+                {displayName || user.email?.split('@')[0] || 'Bonlee Member'}
               </h1>
               <p className="text-[12px] text-[#6B7280] dark:text-[#A3A3A3] truncate leading-tight">
                 {maskEmail(user.email || undefined)} {phone ? `· ${maskPhone(phone)}` : ''}
@@ -1049,31 +1056,37 @@ export function CustomerDashboardPage() {
           <RoleActionButton currentRoleId="customer" className="w-full pt-[2px] empty:hidden" />
         </section>
 
-        {/* Sticky Horizontal Tabs */}
-        <nav
-          aria-label="Account navigation"
-          className="sticky top-[93px] lg:top-[116px] z-20 bg-white dark:bg-[#181818] border-b border-[#E5E7EB] dark:border-white/10 rounded-[8px] flex flex-nowrap overflow-x-auto no-scrollbar gap-[5px] px-[5px]"
-        >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`shrink-0 whitespace-nowrap inline-flex items-center gap-[5px] h-[32px] px-2 text-[12px] leading-none border-b-2 transition-colors cursor-pointer ${
-                  active
-                    ? 'border-[#00C853] text-[#00C853] dark:text-[#4ADE80] font-semibold'
-                    : 'border-transparent text-[#6B7280] dark:text-[#A3A3A3] hover:text-[#171717] dark:hover:text-white font-medium'
-                }`}
-              >
-                <Icon className={`w-[14px] h-[14px] shrink-0 ${active ? 'text-[#00C853] dark:text-[#4ADE80]' : 'text-[#6B7280] dark:text-[#A3A3A3]'}`} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* Sticky Horizontal Tabs with mobile right fade indicator */}
+        <div className="sticky top-[93px] lg:top-[116px] z-20 relative bg-white dark:bg-[#181818] border-b border-[#E5E7EB] dark:border-white/10 rounded-[8px] overflow-hidden">
+          <nav
+            aria-label="Account navigation"
+            className="flex flex-nowrap overflow-x-auto no-scrollbar gap-[5px] px-[5px] pr-8"
+          >
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`shrink-0 whitespace-nowrap inline-flex items-center gap-[5px] h-[34px] px-2.5 text-[12px] leading-none border-b-2 transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[#15803D] text-[#15803D] dark:text-[#4ADE80] font-bold'
+                      : 'border-transparent text-[#6B7280] dark:text-[#A3A3A3] hover:text-[#171717] dark:hover:text-white font-medium'
+                  }`}
+                >
+                  <Icon className={`w-[14px] h-[14px] shrink-0 ${active ? 'text-[#15803D] dark:text-[#4ADE80]' : 'text-[#6B7280] dark:text-[#A3A3A3]'}`} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none lg:hidden absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-white dark:from-[#181818] to-transparent"
+          />
+        </div>
 
         <main className="w-full min-w-0 space-y-[7px] text-[12px]">
           {activeTab === 'overview' && (
@@ -1135,28 +1148,16 @@ export function CustomerDashboardPage() {
                     </div>
                   );
                 })()
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-[7px] items-stretch">
-                  <div className="h-full flex flex-col justify-between bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 shadow-xs dark:shadow-none">
-                    <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Total Orders</p>
-                    <p className="text-[17px] font-bold text-slate-900 dark:text-white tabular-nums">{orders.length}</p>
-                  </div>
-                  <div className="h-full flex flex-col justify-between bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 shadow-xs dark:shadow-none">
-                    <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Active Shipments</p>
-                    <p className="text-[17px] font-bold text-[#15803D] dark:text-[#1DB954] tabular-nums">
-                      {suborders.filter((s) => !['Delivered', 'Picked by Buyer', 'Cancelled'].includes(s.status)).length}
-                    </p>
-                  </div>
-                  <div className="h-full flex flex-col justify-between bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 shadow-xs dark:shadow-none">
-                    <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Wishlist</p>
-                    <p className="text-[17px] font-bold text-slate-900 dark:text-white tabular-nums">{wishlistIds.size}</p>
-                  </div>
-                  <div className="h-full flex flex-col justify-between bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3 shadow-xs dark:shadow-none">
-                    <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Saved Addresses</p>
-                    <p className="text-[17px] font-bold text-slate-900 dark:text-white tabular-nums">{addresses.length}</p>
-                  </div>
-                </div>
-              )}
+              ) : null}
+
+              <BonleeBuyerOverviewStrip
+                suborders={suborders}
+                wishlistCount={wishlistIds.size}
+                addressesCount={addresses.length}
+                disputesCount={suborders.filter((s) => s.refundStatus && s.refundStatus !== 'none').length}
+                onOpenTracking={() => setTab('tracking')}
+                onOpenOrders={() => setTab('orders')}
+              />
 
               {/* Default M-Pesa Payment Card with inline quick-add form */}
               <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-3 space-y-2.5">
@@ -1884,54 +1885,7 @@ export function CustomerDashboardPage() {
                           <button
                             type="button"
                             disabled={confirmingShipmentId === activeShip.id}
-                            onClick={async () => {
-                              const ok = await confirmAction({
-                                title:
-                                  activeShip.deliveryMethodCode === 'pickup_station'
-                                    ? 'Confirm Pickup Collected'
-                                    : 'Confirm Parcel Delivered',
-                                message: `Mark shipment ${activeShip.trackingNumber} as ${
-                                  activeShip.deliveryMethodCode === 'pickup_station' ? 'collected' : 'delivered'
-                                }?`,
-                                confirmLabel: 'Confirm Receipt',
-                              });
-                              if (!ok) return;
-                              setConfirmingShipmentId(activeShip.id);
-                              try {
-                                const matchedSub = suborders.find((s) => s.id === activeShip.suborderId || s.id === activeShip.id);
-                                if (matchedSub) {
-                                  if (activeShip.deliveryMethodCode === 'pickup_station') {
-                                    await confirmBuyerPickupWithManager({
-                                      suborder: matchedSub,
-                                      actorRole: 'customer',
-                                      actorUid: user.uid,
-                                      actorName: displayName || user.displayName || 'Buyer',
-                                    });
-                                  } else {
-                                    await updateSuborderAndDeliveryStatus({
-                                      suborder: matchedSub,
-                                      nextStatus: 'Delivered',
-                                      actorRole: 'customer',
-                                      actorUid: user.uid,
-                                      actorName: displayName || user.displayName || 'Customer',
-                                    });
-                                  }
-                                } else {
-                                  const nextStatus =
-                                    activeShip.deliveryMethodCode === 'pickup_station' ? 'collected' : 'delivered';
-                                  await updateDoc(doc(db, 'shipments', activeShip.id), {
-                                    status: nextStatus,
-                                    buyerConfirmedAt: Date.now(),
-                                    updatedAt: serverTimestamp(),
-                                  });
-                                }
-                                showToast(`Receipt confirmed for ${activeShip.trackingNumber}`);
-                              } catch (err) {
-                                showToast(err instanceof Error ? err.message : 'Unable to confirm receipt', 'error');
-                              } finally {
-                                setConfirmingShipmentId(null);
-                              }
-                            }}
+                            onClick={() => setPendingCompleteShipment(activeShip)}
                             className="px-3 py-1 bg-[#0F172A] hover:bg-slate-800 dark:bg-[#9dfc03] dark:text-[#0F172A] text-white font-bold text-[11.5px] rounded-[6px] disabled:opacity-50"
                           >
                             {confirmingShipmentId === activeShip.id
@@ -2424,6 +2378,12 @@ export function CustomerDashboardPage() {
             </div>
           )}
 
+          {activeTab === 'notifications' && (
+            <div className="space-y-3.5">
+              <NotificationCentrePanel />
+            </div>
+          )}
+
           {activeTab === 'settings' && (
             <div className="space-y-3.5">
               <form onSubmit={handleSaveSettings} className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-3 text-[12px] shadow-xs dark:shadow-none">
@@ -2590,6 +2550,8 @@ export function CustomerDashboardPage() {
                 </div>
               </form>
 
+              <NotificationPreferencesCard />
+
               <MarketplaceLinksSection />
             </div>
           )}
@@ -2677,6 +2639,64 @@ export function CustomerDashboardPage() {
           onClose={() => setLabelShipment(null)}
         />
       )}
+      <OrderCompleteModal
+        open={Boolean(pendingCompleteShipment)}
+        orderNumber={pendingCompleteShipment?.trackingNumber}
+        busy={Boolean(pendingCompleteShipment && confirmingShipmentId === pendingCompleteShipment.id)}
+        onClose={() => setPendingCompleteShipment(null)}
+        onOpenDispute={() => {
+          const target = pendingCompleteShipment;
+          setPendingCompleteShipment(null);
+          if (target) {
+            const matchedSub = suborders.find((s) => s.id === target.suborderId || s.id === target.id);
+            if (matchedSub) {
+              setRefundTargetSub(matchedSub);
+              setRefundAmountKES(String(Math.max(0, (matchedSub.subtotalKES || 0) - (matchedSub.discountKES || 0))));
+            }
+          }
+          setTab('orders');
+        }}
+        onConfirmComplete={async () => {
+          const ship = pendingCompleteShipment;
+          if (!ship || !user) return;
+          setConfirmingShipmentId(ship.id);
+          try {
+            const matchedSub = suborders.find((s) => s.id === ship.suborderId || s.id === ship.id);
+            if (matchedSub) {
+              if (ship.deliveryMethodCode === 'pickup_station') {
+                await confirmBuyerPickupWithManager({
+                  suborder: matchedSub,
+                  actorRole: 'customer',
+                  actorUid: user.uid,
+                  actorName: displayName || user.displayName || 'Buyer',
+                });
+              } else {
+                await updateSuborderAndDeliveryStatus({
+                  suborder: matchedSub,
+                  nextStatus: 'Delivered',
+                  actorRole: 'customer',
+                  actorUid: user.uid,
+                  actorName: displayName || user.displayName || 'Customer',
+                });
+              }
+            } else {
+              const nextStatus =
+                ship.deliveryMethodCode === 'pickup_station' ? 'collected' : 'delivered';
+              await updateDoc(doc(db, 'shipments', ship.id), {
+                status: nextStatus,
+                buyerConfirmedAt: Date.now(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+            showToast(`Order marked Complete for ${ship.trackingNumber}`);
+            setPendingCompleteShipment(null);
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Unable to mark order complete', 'error');
+          } finally {
+            setConfirmingShipmentId(null);
+          }
+        }}
+      />
       <ImageEditorModal
         file={pendingAvatarFile}
         title="Crop Profile Photo"

@@ -61,6 +61,9 @@ export function WebsiteCmsTab({
   const [pageTitle, setPageTitle] = useState('');
   const [pageSlug, setPageSlug] = useState('');
   const [pageContent, setPageContent] = useState('');
+  const [pageVersion, setPageVersion] = useState('');
+  const [pageLastUpdatedDate, setPageLastUpdatedDate] = useState('');
+  const [pageChangeSummary, setPageChangeSummary] = useState('');
   const [pagePublished, setPagePublished] = useState(true);
 
   // FAQs manager state
@@ -153,23 +156,53 @@ export function WebsiteCmsTab({
     });
     if (!ok) return;
     try {
+      const existing = cmsPages.find((p) => p.id === id);
+      const nextVersion = pageVersion.trim() || existing?.version || `${new Date().toISOString().slice(0, 10)}-v1`;
+      const nextDateLabel = pageLastUpdatedDate.trim() || new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+      const cleanSummary = pageChangeSummary.trim().slice(0, 400);
+      const nextHistory = [
+        ...(Array.isArray(existing?.versionHistory) ? existing!.versionHistory! : []),
+        ...(existing?.version
+          ? [
+              {
+                version: existing.version,
+                updatedAt: existing.lastUpdatedDate || nextDateLabel,
+                updatedBy: existing.updatedBy || actorUid,
+                ...(existing.changeSummary ? { changeSummary: existing.changeSummary } : {}),
+              },
+            ]
+          : []),
+      ].slice(-20);
+
       await setDoc(
         doc(db, 'cmsPages', id),
         {
           slug: id,
           title: pageTitle.trim(),
           content: pageContent.trim(),
+          version: nextVersion,
+          lastUpdatedDate: nextDateLabel,
+          ...(cleanSummary ? { changeSummary: cleanSummary } : {}),
+          versionHistory: nextHistory,
           published: pagePublished,
           updatedBy: actorUid,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       );
-      await logAudit(editingSlug ? 'cms_page_updated' : 'cms_page_created', 'cmsPages', id, `Saved CMS page /page/${id}`);
+      await logAudit(
+        editingSlug ? 'cms_page_updated' : 'cms_page_created',
+        'cmsPages',
+        id,
+        `Saved CMS page /page/${id} (v${nextVersion})${cleanSummary ? ` — ${cleanSummary}` : ''}`
+      );
       setEditingSlug('');
       setPageTitle('');
       setPageSlug('');
       setPageContent('');
+      setPageVersion('');
+      setPageLastUpdatedDate('');
+      setPageChangeSummary('');
       showToast(`Saved page /page/${id}`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `cmsPages/${id}`);
@@ -305,11 +338,11 @@ export function WebsiteCmsTab({
           </div>
           <div>
             <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">TikTok URL</label>
-            <input type="text" value={socialTiktok} onChange={(e) => setSocialTiktok(e.target.value)} placeholder="https://tiktok.com/@adbaykenya" className={inputClass} />
+            <input type="text" value={socialTiktok} onChange={(e) => setSocialTiktok(e.target.value)} placeholder="https://tiktok.com/@bonleekenya" className={inputClass} />
           </div>
           <div>
             <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">YouTube URL</label>
-            <input type="text" value={socialYoutube} onChange={(e) => setSocialYoutube(e.target.value)} placeholder="https://youtube.com/@adbaykenya" className={inputClass} />
+            <input type="text" value={socialYoutube} onChange={(e) => setSocialYoutube(e.target.value)} placeholder="https://youtube.com/@bonleekenya" className={inputClass} />
           </div>
         </div>
         {canEdit && (
@@ -534,7 +567,7 @@ export function WebsiteCmsTab({
         {(canCreate || (editingSlug && canEdit)) && (
           <form onSubmit={handleSavePage} className="bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input type="text" required value={pageTitle} onChange={(e) => setPageTitle(e.target.value)} placeholder="Page Title (e.g. About adBay)" className={nestedInputClass} />
+              <input type="text" required value={pageTitle} onChange={(e) => setPageTitle(e.target.value)} placeholder="Page Title (e.g. About Bonlee)" className={nestedInputClass} />
               <input
                 type="text"
                 disabled={Boolean(editingSlug)}
@@ -544,6 +577,29 @@ export function WebsiteCmsTab({
                 className={nestedInputClass}
               />
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                value={pageVersion}
+                onChange={(e) => setPageVersion(e.target.value)}
+                placeholder="Policy Version (e.g. 2026-12-26-v1)"
+                className={nestedInputClass}
+              />
+              <input
+                type="text"
+                value={pageLastUpdatedDate}
+                onChange={(e) => setPageLastUpdatedDate(e.target.value)}
+                placeholder="Last Updated Date (e.g. 26 December 2026)"
+                className={nestedInputClass}
+              />
+            </div>
+            <input
+              type="text"
+              value={pageChangeSummary}
+              onChange={(e) => setPageChangeSummary(e.target.value)}
+              placeholder="Internal change summary (admin only — never shown publicly)"
+              className={nestedInputClass}
+            />
             <textarea
               rows={5}
               required
@@ -566,6 +622,9 @@ export function WebsiteCmsTab({
                       setPageTitle('');
                       setPageSlug('');
                       setPageContent('');
+                      setPageVersion('');
+                      setPageLastUpdatedDate('');
+                      setPageChangeSummary('');
                     }}
                     className="px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-white dark:bg-[#181818] text-slate-600 dark:text-[#B3B3B3] rounded-[6px] cursor-pointer"
                   >
@@ -599,7 +658,16 @@ export function WebsiteCmsTab({
                 </p>
                 <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
                   Status: {pg.published ? 'Published' : 'Draft'}
+                  {pg.version ? ` · Version ${pg.version}` : ''}
+                  {pg.lastUpdatedDate ? ` · Last updated: ${pg.lastUpdatedDate}` : ''}
+                  {pg.updatedBy ? ` · Updated by: ${pg.updatedBy}` : ''}
+                  {pg.versionHistory?.length ? ` · History: ${pg.versionHistory.length}` : ''}
                 </p>
+                {pg.changeSummary && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    Internal note: {pg.changeSummary}
+                  </p>
+                )}
               </div>
               <div className="flex gap-1.5">
                 {canEdit && (
@@ -610,6 +678,9 @@ export function WebsiteCmsTab({
                       setPageTitle(pg.title);
                       setPageSlug(pg.slug);
                       setPageContent(pg.content);
+                      setPageVersion(pg.version || '');
+                      setPageLastUpdatedDate(pg.lastUpdatedDate || '');
+                      setPageChangeSummary(pg.changeSummary || '');
                       setPagePublished(pg.published);
                     }}
                     className="px-2.5 py-1 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white rounded-[6px] text-[12px] cursor-pointer"

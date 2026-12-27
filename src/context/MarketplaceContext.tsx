@@ -68,10 +68,15 @@ import type {
   LogisticsBranch,
   LogisticsCompany,
   LogisticsStaff,
+  PartnerApplication,
   PartnerApplicationCategory,
   PickupStation,
   PickupStationStaff,
 } from '../types/logistics';
+import {
+  resolveSellPageStatus,
+  type SellPageStatusResult,
+} from '../lib/sellApplicationStatus';
 import {
   DEFAULT_ADBAY_COMPANY,
   DEFAULT_DELIVERY_METHODS,
@@ -157,6 +162,8 @@ interface MarketplaceContextValue {
   wishlistIds: Set<string>;
   notifications: AppNotification[];
   unreadNotificationCount: number;
+  myPartnerApplications: PartnerApplication[];
+  sellerStatusState: SellPageStatusResult;
   recentlyViewedIds: string[];
   searchHistory: string[];
   toasts: ToastMessage[];
@@ -179,6 +186,8 @@ interface MarketplaceContextValue {
   toggleWishlist: (productId: string) => Promise<void>;
   markNotificationRead: (notificationId: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
+  deleteNotification: (notificationId: string) => Promise<void>;
+  clearReadNotifications: () => Promise<void>;
   recordProductView: (productId: string) => void;
   recordSearchQuery: (term: string) => void;
   seedCatalogNow: () => Promise<void>;
@@ -223,6 +232,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [adminRecord, setAdminRecord] = useState<AdminRecord | null>(null);
   const [sellerProfile, setSellerProfile] = useState<Seller | null>(null);
+  const [myPartnerApplications, setMyPartnerApplications] = useState<PartnerApplication[]>([]);
   const [portalMemberships, setPortalMemberships] = useState<PortalMembership[]>([]);
   const [partnerModalOpen, setPartnerModalOpen] = useState(false);
   const [partnerModalInitialCategory, setPartnerModalInitialCategory] =
@@ -388,6 +398,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         setUserProfile(null);
         setAdminRecord(null);
         setSellerProfile(null);
+        setMyPartnerApplications([]);
         setOwnedLogisticsCompany(null);
         setMyCourierProfile(null);
         setApprovedCouriers([]);
@@ -411,7 +422,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           const newUser: UserProfile = {
             uid: fbUser.uid,
             email: fbUser.email || '',
-            displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'adBay Shopper',
+            displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Bonlee Shopper',
             photoUrl: fbUser.photoURL || '',
             role: initialRole,
             roles: [initialRole],
@@ -645,6 +656,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       () => {}
     );
 
+    const unsubPartnerApps = onSnapshot(
+      query(collection(db, 'partner_applications'), where('applicantUid', '==', user.uid), limit(10)),
+      (snap) =>
+        setMyPartnerApplications(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PartnerApplication, 'id'>) }))
+        ),
+      () => setMyPartnerApplications([])
+    );
+
     const unsubOwnedCompany = onSnapshot(
       query(collection(db, 'logistics_companies'), where('ownerUid', '==', user.uid)),
       (snap) => {
@@ -804,6 +824,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       unsubAdmin();
       unsubUser();
       unsubSeller();
+      unsubPartnerApps();
       unsubOwnedCompany();
       unsubMyCourier();
       unsubApprovedCouriers();
@@ -1140,6 +1161,52 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     [notifications]
   );
 
+  const matchedOwnedStore = useMemo(() => {
+    if (!user) return null;
+    return (
+      liveStores.find(
+        (s) =>
+          s.ownerId === user.uid ||
+          s.id === user.uid ||
+          (sellerProfile?.id && (s.id === sellerProfile.id || s.ownerId === sellerProfile.id))
+      ) || null
+    );
+  }, [user, liveStores, sellerProfile?.id]);
+
+  const sellerStatusState = useMemo(
+    () =>
+      resolveSellPageStatus({
+        isAuthenticated: Boolean(user),
+        userProfile,
+        sellerDoc: sellerProfile,
+        storeDoc: matchedOwnedStore,
+        applications: myPartnerApplications,
+        isAdmin,
+        hasLogisticsPortalAccess,
+        hasCourierAccess: Boolean(myCourierProfile),
+      }),
+    [
+      user,
+      userProfile,
+      sellerProfile,
+      matchedOwnedStore,
+      myPartnerApplications,
+      isAdmin,
+      hasLogisticsPortalAccess,
+      myCourierProfile,
+    ]
+  );
+
+  const effectiveSettings = useMemo<MarketplaceSettings>(
+    () => ({
+      ...settings,
+      logisticsCompaniesEnabled: settings.logisticsCompaniesEnabled === true,
+      homeDeliveryEnabled: settings.homeDeliveryEnabled !== false,
+      pickupStationsEnabled: settings.pickupStationsEnabled !== false,
+    }),
+    [settings]
+  );
+
   useEffect(() => {
     try {
       localStorage.setItem(LS_CART_KEY, JSON.stringify(localCart));
@@ -1212,12 +1279,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const loginWithGoogle = async () => {
     await signInWithPopup(auth, googleProvider);
-    showToast('Signed in to adBay successfully');
+    showToast('Signed in to Bonlee successfully');
   };
 
   const loginWithEmail = async (email: string, password: string) => {
     await signInWithEmailAndPassword(auth, email, password);
-    showToast('Signed in to adBay');
+    showToast('Signed in to Bonlee');
   };
 
   const registerWithEmail = async (name: string, email: string, password: string) => {
@@ -1246,7 +1313,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const addToCart = async (product: Product, quantity = 1, selectedVariation?: string) => {
     if (isSuspended) {
-      showToast('Your account is suspended. Contact contact@adbay.co.ke.', 'error');
+      showToast('Your account is suspended. Contact c-care@bonlee.co.ke.', 'error');
       return;
     }
     const varSuffix = selectedVariation ? `_${selectedVariation.replace(/[^a-zA-Z0-9]/g, '')}` : '';
@@ -1428,6 +1495,34 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
   };
 
+  const deleteNotification = async (notificationId: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'users', user.uid, 'notifications', notificationId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/notifications/${notificationId}`);
+    }
+  };
+
+  const clearReadNotifications = async () => {
+    if (!user) return;
+    const readItems = notifications.filter((n) => n.read);
+    if (readItems.length === 0) return;
+    try {
+      for (let i = 0; i < readItems.length; i += 450) {
+        const chunk = readItems.slice(i, i + 450);
+        const batch = writeBatch(db);
+        chunk.forEach((n) => {
+          batch.delete(doc(db, 'users', user.uid, 'notifications', n.id));
+        });
+        await batch.commit();
+      }
+      showToast('Cleared read notifications');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/notifications`);
+    }
+  };
+
   const recordProductView = useCallback((productId: string) => {
     setRecentlyViewedIds((prev) => {
       const next = [productId, ...prev.filter((id) => id !== productId)].slice(0, 12);
@@ -1511,13 +1606,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         cmsPages,
         faqs,
         siteContent,
-        settings,
+        settings: effectiveSettings,
         liveProductIds,
         usingDemoFallback,
         cart,
         wishlistIds,
         notifications,
         unreadNotificationCount,
+        myPartnerApplications,
+        sellerStatusState,
         recentlyViewedIds,
         searchHistory,
         toasts,
@@ -1536,6 +1633,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         toggleWishlist,
         markNotificationRead,
         markAllNotificationsRead,
+        deleteNotification,
+        clearReadNotifications,
         recordProductView,
         recordSearchQuery,
         seedCatalogNow,

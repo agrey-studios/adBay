@@ -738,7 +738,7 @@ export function RolesPermissionsTab({
           </div>
           {users.length > 0 && (
             <p className="text-[11px] text-[#666666]">
-              Showing {Math.min(filteredAssignments.length, 120)} of {filteredAssignments.length} matched account(s). Switch to the All Users tab to modify individual roles, suspend accounts, or create staff.
+              Switch to the All Users tab to modify individual roles, suspend accounts, or create staff.
             </p>
           )}
         </div>

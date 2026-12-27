@@ -293,7 +293,7 @@ function buildScheduledSlot(
 }
 
 /**
- * Single source of truth for adBay Flash Sales schedule in Africa/Nairobi (EAT, UTC+3).
+ * Single source of truth for Bonlee Flash Sales schedule in Africa/Nairobi (EAT, UTC+3).
  * Fixed daily schedule: 8:00 AM - 8:00 PM in six 2-hour slots.
  * Strictly returns ONLY the current LIVE slot (if any) and future COMING UP slots.
  * Past slots are never returned.

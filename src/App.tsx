@@ -5,6 +5,7 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { ToastContainer } from './components/common/ToastContainer';
 import { OfflineIndicator, PWAInstallBanner } from './components/common/PWAInstallButton';
 import { GuestSignInSheet } from './components/common/GuestSignInSheet';
+import { CookieConsentBanner } from './components/common/CookieConsentBanner';
 import { getSidebarVariantForPath, LeftSidebar } from './components/layout/LeftSidebar';
 import { Header } from './components/layout/Header';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
@@ -149,10 +150,12 @@ function AppShell() {
   const isPortalRoute = ['/seller', '/logistics', '/courier', '/courier-company', '/station'].some(
     (p) => location.pathname === p || location.pathname.startsWith(`${p}/`)
   );
+  const isCheckoutRoute = location.pathname === '/checkout';
   const hideStorefrontChrome = isAdminRoute || isPortalRoute;
-  const sidebarVariant = hideStorefrontChrome
-    ? 'none'
-    : getSidebarVariantForPath(location.pathname);
+  const sidebarVariant =
+    hideStorefrontChrome || isCheckoutRoute
+      ? 'none'
+      : getSidebarVariantForPath(location.pathname);
 
   useEffect(() => {
     const onQuotaExceeded = () => setMapsQuotaExceeded(true);
@@ -175,8 +178,8 @@ function AppShell() {
           </div>
           <h1 className="text-[20px] font-extrabold text-slate-900 dark:text-white">Account Suspended</h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            The adBay account for <strong className="text-slate-900 dark:text-white">{userProfile?.email}</strong> has been suspended by an administrator. Please contact{' '}
-            <span className="text-[#15803D] dark:text-[#1DB954] font-semibold">{siteContent.contactEmail}</span> for review.
+            The Bonlee account for <strong className="text-slate-900 dark:text-white">{userProfile?.email}</strong> has been suspended by an administrator. Please contact{' '}
+            <span className="text-[#15803D] dark:text-[#1DB954] font-semibold">{siteContent.contactEmail || 'c-care@bonlee.co.ke'}</span> or <span className="font-semibold">+254 111 296 955</span> for review.
           </p>
           <button
             type="button"
@@ -193,7 +196,7 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F7F9] dark:bg-[#121212] text-slate-900 dark:text-white pb-[88px] lg:pb-0">
+    <div className={`min-h-screen flex flex-col bg-[#F6F7F9] dark:bg-[#121212] text-slate-900 dark:text-white ${isCheckoutRoute ? 'pb-4' : 'pb-[88px] lg:pb-0'}`}>
       {mapsQuotaExceeded && (
         <div
           role="alert"
@@ -244,10 +247,33 @@ function AppShell() {
               <Route path="/brands" element={<StoresPage />} />
               <Route path="/stores" element={<StoresPage />} />
               <Route path="/shop/:sellerId" element={<ListingPage />} />
+              <Route path="/seller/:sellerId" element={<ListingPage />} />
+              <Route path="/terms" element={<CmsPageView slugOverride="terms" />} />
+              <Route path="/privacy" element={<CmsPageView slugOverride="privacy" />} />
+              <Route path="/returns" element={<CmsPageView slugOverride="returns" />} />
+              <Route path="/delivery" element={<CmsPageView slugOverride="delivery" />} />
+              <Route path="/payment" element={<CmsPageView slugOverride="payment" />} />
+              <Route path="/seller-terms" element={<CmsPageView slugOverride="seller-terms" />} />
+              <Route path="/seller-fees" element={<CmsPageView slugOverride="seller-fees" />} />
+              <Route path="/prohibited-items" element={<CmsPageView slugOverride="prohibited-items" />} />
+              <Route path="/dispute-resolution" element={<CmsPageView slugOverride="dispute-resolution" />} />
+              <Route path="/cookies" element={<CmsPageView slugOverride="cookies" />} />
+              <Route path="/warranty" element={<CmsPageView slugOverride="warranty" />} />
+              <Route path="/complaints" element={<CmsPageView slugOverride="complaints" />} />
+              <Route path="/contact" element={<CmsPageView slugOverride="contact" />} />
+              <Route path="/about" element={<CmsPageView slugOverride="about" />} />
+              <Route path="/faq" element={<CmsPageView slugOverride="faq" />} />
+              <Route path="/page/terms-and-conditions" element={<Navigate to="/terms" replace />} />
+              <Route path="/page/privacy-policy" element={<Navigate to="/privacy" replace />} />
+              <Route path="/page/return-policy" element={<Navigate to="/returns" replace />} />
+              <Route path="/page/contact-us" element={<Navigate to="/contact" replace />} />
+              <Route path="/page/about-us" element={<Navigate to="/about" replace />} />
+              <Route path="/page/faqs" element={<Navigate to="/faq" replace />} />
               <Route path="/page/:slug" element={<CmsPageView />} />
               <Route path="/product/:slug" element={<ProductDetailPage />} />
               <Route path="/listing/:slug" element={<ProductDetailPage />} />
               <Route path="/cart" element={<CartPage />} />
+              <Route path="/basket" element={<Navigate to="/cart" replace />} />
               <Route path="/checkout" element={<CheckoutPage />} />
               <Route path="/auth" element={<AuthPage />} />
               <Route path="/account" element={<CustomerDashboardPage />} />
@@ -307,8 +333,8 @@ function AppShell() {
         </main>
       </div>
 
-      {!isAdminRoute && !isPortalRoute && <Footer />}
-      {!isAdminRoute && !isPortalRoute && <MobileBottomNav />}
+      {!isAdminRoute && !isPortalRoute && !isCheckoutRoute && <Footer />}
+      {!isAdminRoute && !isPortalRoute && !isCheckoutRoute && <MobileBottomNav />}
       {partnerModalOpen && (
         <Suspense fallback={null}>
           <BecomePartnerModal
@@ -319,6 +345,7 @@ function AppShell() {
         </Suspense>
       )}
       <GuestSignInSheet />
+      <CookieConsentBanner />
       <PWAInstallBanner />
       <OfflineIndicator />
       <ToastContainer />

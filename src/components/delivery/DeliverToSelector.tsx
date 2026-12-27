@@ -7,7 +7,6 @@ import {
   Home,
   MapPin,
   Plus,
-  RotateCcw,
   Search,
   Store,
   X,
@@ -836,7 +835,7 @@ export function DeliverToSelector({
       return 'Select town';
     }
     if (selectedMethod === 'pickup_station' && selectedStation) {
-      return `${selectedStation.name} - ${selectedStation.stationCode}, ${selectedStation.town}`;
+      return `Pickup: ${selectedStation.name}, ${selectedStation.town}${selectedStation.county ? `, ${selectedStation.county}` : ''}`;
     }
     if (selectedMethod === 'home_delivery' && activeHomeAddress) {
       return `Home - ${formatShortAddressLine(activeHomeAddress)}`;
@@ -844,7 +843,7 @@ export function DeliverToSelector({
     if (selectedMethod === 'office_delivery' && activeOfficeAddress) {
       return `Office - ${formatShortAddressLine(activeOfficeAddress)}`;
     }
-    return 'Not selected yet';
+    return 'Select pickup station or delivery address';
   }, [privacySummaryOnly, selectedMethod, selectedStation, activeHomeAddress, activeOfficeAddress]);
 
   const isWide = layout === 'wide';
@@ -860,7 +859,7 @@ export function DeliverToSelector({
         </p>
       </div>
 
-      {/* Hide selector once buyer has set a valid delivery address; reveal on Reset Address */}
+      {/* Hide selector once buyer has set a valid delivery address; reveal on Change */}
       {showPicker && (
         variant === 'dropdown' ? (
           <div className="relative">
@@ -958,7 +957,7 @@ export function DeliverToSelector({
         )
       )}
 
-      {/* Single "Delivering to:" summary line + Reset Address / Change action */}
+      {/* Single "Delivering to:" summary line + Change action */}
       <div
         className={`flex flex-wrap items-center justify-between gap-[6px] rounded-[6px] border px-2.5 py-2 text-[11.5px] ${
           isSelectionValid && !isEditingSelection
@@ -1003,17 +1002,9 @@ export function DeliverToSelector({
             <button
               type="button"
               onClick={openChangeSheet}
-              className="px-2.5 h-[24px] rounded-full border border-[#15803D] bg-white hover:bg-[#E6F4EA] dark:bg-[#242424] dark:hover:bg-[#15803D]/25 text-[#15803D] dark:text-[#4ADE80] text-[11.5px] font-bold shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+              className="px-2.5 h-[26px] rounded-full border border-[#15803D] bg-white hover:bg-[#E6F4EA] dark:bg-[#242424] dark:hover:bg-[#15803D]/25 text-[#15803D] dark:text-[#4ADE80] text-[11.5px] font-bold shrink-0 cursor-pointer transition-colors whitespace-nowrap"
             >
-              Change
-            </button>
-            <button
-              type="button"
-              onClick={handleResetAddress}
-              className="px-2.5 h-[24px] rounded-full border border-slate-300 dark:border-white/25 bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-white/10 text-slate-700 dark:text-[#E5E5E5] text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <RotateCcw className="w-3 h-3 shrink-0" />
-              <span>Reset Address</span>
+              {selectedMethod === 'pickup_station' ? 'Change Station' : 'Edit / Change'}
             </button>
           </div>
         ) : (
@@ -1021,18 +1012,20 @@ export function DeliverToSelector({
             type="button"
             onClick={openChangeSheet}
             className={`px-2.5 rounded-full border border-[#15803D] bg-white hover:bg-[#E6F4EA] dark:bg-[#242424] dark:hover:bg-[#15803D]/25 text-[#15803D] dark:text-[#4ADE80] text-[11.5px] font-bold shrink-0 cursor-pointer transition-colors ${
-              variant === 'dropdown' || privacySummaryOnly ? 'h-[24px]' : 'h-[30px]'
+              variant === 'dropdown' || privacySummaryOnly ? 'h-[26px]' : 'h-[30px]'
             }`}
           >
-            Change
+            {!isSelectionValid ? 'Select' : selectedMethod === 'pickup_station' ? 'Change Station' : 'Change'}
           </button>
         )}
       </div>
 
-      {/* Pick Up Station prepaid reassurance (only once a station is selected) */}
+      {/* Pick Up Station prepaid reassurance (matches exact fee — never says Pickup: Free when charged) */}
       {selectedMethod === 'pickup_station' && isSelectionValid && selectedStation && (
         <p className="text-[11px] font-medium text-[#15803D] dark:text-[#4ADE80] px-1 leading-snug">
-          Shipping: {formatKES(pickupFeeKES)} prepaid • Pickup: Free • Ready in 12-36 hrs • Your Pickup Code will be sent after payment
+          {pickupFeeKES === 0
+            ? 'Free pickup • Ready in 12–36 hrs • Pickup code sent after payment'
+            : `Pickup fee: ${formatKES(pickupFeeKES)} prepaid • Ready in 12–36 hrs • Pickup code sent after payment`}
         </p>
       )}
 

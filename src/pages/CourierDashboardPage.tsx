@@ -293,21 +293,21 @@ export function CourierDashboardPage() {
   if (!myCourierProfile && !isAdmin) {
     return (
       <div className="w-full sm:max-w-lg sm:mx-auto px-1.5 sm:px-4 py-8 sm:py-12">
-        <SeoHead title="Become a Courier | adBay" description="Apply as a courier partner across Kenya on adBay." />
+        <SeoHead title="Become a Courier | Bonlee" description="Apply as a courier partner across Kenya on Bonlee." />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[10px] p-6 text-center space-y-4">
           <ShieldCheck className="w-10 h-10 text-[#15803D] dark:text-[#9dfc03] mx-auto" />
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">
             Courier Partner Applications
           </h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Only adBay administrators register courier accounts directly. Submit your application through the guided Sell on adBay form.
+            Only Bonlee administrators register courier accounts directly. Submit your application through the guided Sell on Bonlee form.
           </p>
           <button
             type="button"
             onClick={() => openBecomePartnerModal('courier')}
             className="inline-flex items-center justify-center px-5 py-2.5 bg-[#9dfc03] hover:bg-[#8de600] text-[#171717] text-[13px] font-bold rounded-full cursor-pointer"
           >
-            Sell on adBay
+            Sell on Bonlee
           </button>
         </div>
       </div>
@@ -317,7 +317,7 @@ export function CourierDashboardPage() {
   if (!myCourierProfile) {
     return (
       <div className="w-full sm:max-w-2xl sm:mx-auto px-1.5 sm:px-4 py-4 sm:py-8 space-y-4">
-        <SeoHead title="Register Courier (Admin) | adBay" description="Register an independent boda boda, van, or rider courier across Kenya on adBay." />
+        <SeoHead title="Register Courier (Admin) | Bonlee" description="Register an independent boda boda, van, or rider courier across Kenya on Bonlee." />
         <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-5 space-y-4">
           <div>
             <h1 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -616,7 +616,7 @@ export function CourierDashboardPage() {
       }
     >
       <SeoHead
-        title={`${myCourierProfile.fullName} · Courier Portal | adBay`}
+        title={`${myCourierProfile.fullName} · Courier Portal | Bonlee`}
         description="Mobile-first independent courier portal for pickup tasks, QR scanning, hardware GPS check-ins, OTP delivery, and earnings."
       />
 
@@ -642,7 +642,7 @@ export function CourierDashboardPage() {
 
         {!isCourierApproved && (
           <div className="p-3 rounded-[4px] bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-[12.5px] text-amber-900 dark:text-amber-200">
-            Your courier profile is currently <strong>{myCourierProfile.status.toUpperCase()}</strong>. Dispatch jobs and online availability unlock once approved by adBay Admin.
+            Your courier profile is currently <strong>{myCourierProfile.status.toUpperCase()}</strong>. Dispatch jobs and online availability unlock once approved by Bonlee Admin.
           </div>
         )}
 

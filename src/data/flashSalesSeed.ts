@@ -181,7 +181,7 @@ const BASE_SEED_PRODUCTS: RawSeedFlashSale[] = [
   {
     id: 'flash-smartphone-x',
     productId: 'flash-prod-smartphone-x',
-    title: 'adBay Prime Dual-SIM Smartphone 128GB',
+    title: 'Bonlee Prime Dual-SIM Smartphone 128GB',
     slug: 'adbay-prime-dual-sim-smartphone-128gb',
     category: 'Phones & Tablets',
     categoryId: 'phones-tablets',
@@ -273,7 +273,7 @@ export async function seedFlashSalesToFirestore(
       slug: base.slug || base.productId,
       imageUrl: base.imageUrl,
       sellerId: base.sellerId || 'adbay-official',
-      sellerName: base.sellerName || 'adBay Official',
+      sellerName: base.sellerName || 'Bonlee Official',
       startsAt: Timestamp.fromDate(startsAt),
       endsAt: Timestamp.fromDate(endsAt),
       active: true,

@@ -198,7 +198,7 @@ export const ORG_STAFF_ROLES: OrgRoleDefinition[] = [
 ];
 
 export const ORG_TYPE_LABELS: Record<PartnerOrgType, string> = {
-  adbay_internal: 'adBay Central Logistics',
+  adbay_internal: 'Bonlee Central Logistics',
   logistics_company: 'Logistics Company',
   courier_company: 'Courier Company',
   independent_courier: 'Independent Courier',
@@ -275,7 +275,7 @@ export function resolveCompanyEffectiveRole(params: {
     return {
       isMasterOrPlatformAdmin: true,
       roleId: 'platform_admin',
-      roleLabel: 'adBay Platform Admin',
+      roleLabel: 'Bonlee Platform Admin',
       permissions: ORG_STAFF_ROLES[0].permissions,
     };
   }

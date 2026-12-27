@@ -143,7 +143,7 @@ export function getOrderModeSummary(params: {
       ? 'Office / Reception Delivery'
       : 'Doorstep Delivery';
 
-  let carrierLabel = 'adBay Fulfilment';
+  let carrierLabel = 'Bonlee Fulfilment';
   if (fulfilmentMethod === 'logistics_partner' || logisticsCompanyName) {
     carrierLabel = logisticsCompanyName ? `Logistics: ${logisticsCompanyName}` : 'Logistics Partner';
   } else if (fulfilmentMethod === 'seller_managed') {
@@ -151,9 +151,9 @@ export function getOrderModeSummary(params: {
   } else if (fulfilmentMethod === 'third_party' || thirdPartyProvider) {
     carrierLabel = thirdPartyProvider ? `3rd-Party: ${thirdPartyProvider}` : 'Third-Party Carrier';
   } else if (fulfilmentMethod === 'pickup_station' || isPickupStation) {
-    carrierLabel = logisticsCompanyName ? `Logistics Hub: ${logisticsCompanyName}` : 'adBay Pick Up Hub';
+    carrierLabel = logisticsCompanyName ? `Logistics Hub: ${logisticsCompanyName}` : 'Bonlee Pick Up Hub';
   } else if (fulfilmentMethod === 'adbay_courier') {
-    carrierLabel = 'adBay Courier';
+    carrierLabel = 'Bonlee Courier';
   }
 
   return {

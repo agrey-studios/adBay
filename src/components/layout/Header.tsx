@@ -2,14 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
-  CheckCheck,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Flame,
   Heart,
   Headphones,
   LayoutGrid,
+  Lock,
   LogOut,
   Menu,
   MessageCircle,
@@ -21,13 +19,14 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { useMarketplace } from '../../context/MarketplaceContext';
-import { KenyaFlagIcon } from '../common/KenyaFlagIcon';
+import { BONLEE_BRAND } from '../../lib/bonleeBrand';
 import { CategoryIcon } from '../common/CategoryIcon';
 import { RoleActionButton } from '../common/RoleActionButton';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { formatKES } from '../../utils/format';
 import { maskEmail } from '../../utils/privacy';
-import { getSellCtaTarget } from '../../lib/sellApplicationStatus';
+import { buildSellerMenuConfig } from '../../lib/sellApplicationStatus';
+import { NotificationCentrePanel } from '../notifications/NotificationCentrePanel';
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
@@ -58,33 +57,39 @@ export function Header({
     openGuestAuthSheet,
     notifications,
     unreadNotificationCount,
-    markNotificationRead,
-    markAllNotificationsRead,
+    sellerStatusState,
     searchHistory,
     recordSearchQuery,
     siteContent,
     logout,
   } = useMarketplace();
+  const sellerMenu = buildSellerMenuConfig(sellerStatusState);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [miniCartOpen, setMiniCartOpen] = useState(false);
+  const [moreCatsOpen, setMoreCatsOpen] = useState(false);
   const catNavRef = useRef<HTMLDivElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const moreCatsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!accountOpen && !notifOpen && !miniCartOpen) return;
+    if (!accountOpen && !notifOpen && !miniCartOpen && !moreCatsOpen) return;
     const handleOutside = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node;
       if (accountOpen && accountMenuRef.current && !accountMenuRef.current.contains(target)) {
         setAccountOpen(false);
       }
+      if (moreCatsOpen && moreCatsRef.current && !moreCatsRef.current.contains(target)) {
+        setMoreCatsOpen(false);
+      }
     };
     const handleScroll = () => {
       setAccountOpen(false);
       setMiniCartOpen(false);
+      setMoreCatsOpen(false);
     };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('touchstart', handleOutside);
@@ -94,7 +99,7 @@ export function Header({
       document.removeEventListener('touchstart', handleOutside);
       window.removeEventListener('scroll', handleScroll);
     };
-  }, [accountOpen, notifOpen, miniCartOpen]);
+  }, [accountOpen, notifOpen, miniCartOpen, moreCatsOpen]);
 
   const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
   const wishlistCount = wishlistIds.size;
@@ -119,12 +124,6 @@ export function Header({
     return raw.split(/\s+/)[0] || 'Account';
   }, [userProfile?.displayName, user?.displayName, user?.email]);
 
-  const scrollCategoryNav = (dir: 'left' | 'right') => {
-    const el = catNavRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir === 'left' ? -240 : 240, behavior: 'smooth' });
-  };
-
   const phoneDigits = useMemo(
     () => (siteContent.contactPhone || siteContent.whatsappNumber || '').replace(/[^\d]/g, ''),
     [siteContent.contactPhone, siteContent.whatsappNumber]
@@ -137,8 +136,15 @@ export function Header({
         products: [],
         categories: categories.slice(0, 4),
         brands: brands.slice(0, 3),
+        sellers: [] as Array<{ sellerId: string; sellerName: string }>,
         recent: searchHistory.slice(0, 4),
       };
+    }
+    const sellerMap = new Map<string, string>();
+    for (const p of products) {
+      if (p.sellerName && p.sellerName.toLowerCase().includes(q) && !sellerMap.has(p.sellerId)) {
+        sellerMap.set(p.sellerId, p.sellerName);
+      }
     }
     return {
       products: products
@@ -151,6 +157,9 @@ export function Header({
         .slice(0, 5),
       categories: categories.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 3),
       brands: brands.filter((b) => b.name.toLowerCase().includes(q)).slice(0, 3),
+      sellers: Array.from(sellerMap.entries())
+        .slice(0, 3)
+        .map(([sellerId, sellerName]) => ({ sellerId, sellerName })),
       recent: [],
     };
   }, [searchTerm, products, categories, brands, searchHistory]);
@@ -171,17 +180,21 @@ export function Header({
     ? location.pathname.replace('/category/', '')
     : '';
   const isAllCategoriesActive = location.pathname === '/categories';
-  const isAllProductsActive = location.pathname === '/shop' && !location.search;
+  const isTrackActive = location.pathname === '/track' || location.search.includes('tab=tracking');
   const isDealsActive = location.pathname === '/deals';
+  const mainCategories = categories.slice(0, 5);
+  const overflowCategories = categories.slice(5);
 
-  const hasSuggestions =
+  const hasMatchingSuggestions =
     suggestions.products.length > 0 ||
     suggestions.categories.length > 0 ||
     suggestions.brands.length > 0 ||
-    suggestions.recent.length > 0 ||
-    !searchTerm.trim();
+    suggestions.sellers.length > 0 ||
+    suggestions.recent.length > 0;
 
-  const TRENDING_SEARCHES = ['iPhone', 'Anker', 'Headphones', 'Blender'];
+  const showSuggestionsBox = searchFocused && (hasMatchingSuggestions || searchTerm.trim().length > 0);
+
+  const POPULAR_SEARCHES = ['iPhone', 'Anker', 'Headphones', 'Blender'];
 
   const renderSearchBar = (compact?: boolean) => (
     <div className="relative w-full">
@@ -199,7 +212,7 @@ export function Header({
           onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
           onChange={(e) => setSearchTerm(e.target.value)}
           placeholder="Search products, brands and categories..."
-          aria-label="Search adBay"
+          aria-label="Search Bonlee"
           className="flex-1 min-w-0 bg-transparent text-[12px] lg:text-[13px] text-[#171717] dark:text-white placeholder:text-[#666666] dark:placeholder:text-[#9CA3AF] focus:outline-none"
         />
         <button
@@ -214,7 +227,7 @@ export function Header({
       </form>
 
       {/* Search Suggestions Popover */}
-      {searchFocused && hasSuggestions && (
+      {showSuggestionsBox && (
         <div className="absolute left-0 right-0 top-full mt-2 bg-white dark:bg-[#1E1E1E] border border-[#E2E6E0] dark:border-white/10 rounded-[10px] shadow-xl z-50 overflow-hidden">
           {suggestions.recent.length > 0 && (
             <div className="p-2.5 border-b border-[#EEF0EC] dark:border-white/10">
@@ -238,10 +251,10 @@ export function Header({
           {!searchTerm.trim() && (
             <div className="p-2.5 border-b border-[#EEF0EC] dark:border-white/10">
               <p className="text-[10.5px] font-bold text-[#666666] dark:text-[#A3A3A3] px-2 mb-1.5">
-                Trending
+                Popular searches
               </p>
               <div className="flex flex-wrap gap-1.5 px-2">
-                {TRENDING_SEARCHES.map((term) => (
+                {POPULAR_SEARCHES.map((term) => (
                   <button
                     key={term}
                     type="button"
@@ -290,7 +303,7 @@ export function Header({
             </div>
           )}
 
-          {(suggestions.categories.length > 0 || suggestions.brands.length > 0) && (
+          {(suggestions.categories.length > 0 || suggestions.brands.length > 0 || suggestions.sellers.length > 0) && (
             <div className="p-2.5 bg-[#F3F5F2] dark:bg-[#161616] border-t border-[#E2E6E0] dark:border-white/10 flex flex-wrap gap-1.5">
               {suggestions.categories.map((c) => (
                 <button
@@ -312,6 +325,33 @@ export function Header({
                   Brand: {b.name}
                 </button>
               ))}
+              {suggestions.sellers.map((s) => (
+                <button
+                  key={s.sellerId}
+                  type="button"
+                  onMouseDown={() => navigate(`/seller/${encodeURIComponent(s.sellerId)}`)}
+                  className="text-[11.5px] px-2.5 py-1 bg-emerald-50 border border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800 rounded-[6px] text-[#15803D] dark:text-[#4ADE80] font-semibold transition-colors"
+                >
+                  Seller: {s.sellerName}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {searchTerm.trim() && !hasMatchingSuggestions && (
+            <div className="p-4 text-center space-y-2 text-[12px] text-[#555555] dark:text-[#B3B3B3]">
+              <p>
+                No exact matches found for <strong className="text-[#171717] dark:text-white">&ldquo;{searchTerm.trim()}&rdquo;</strong>.
+              </p>
+              <a
+                href={BONLEE_BRAND.whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 font-bold text-[#15803D] dark:text-[#4ADE80] hover:underline"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Need help finding it? WhatsApp {BONLEE_BRAND.phoneDisplay}
+              </a>
             </div>
           )}
         </div>
@@ -345,53 +385,48 @@ export function Header({
 
       {notifOpen && (
         <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#1E1E1E] border border-[#E2E6E0] dark:border-white/10 rounded-[10px] shadow-2xl z-50 overflow-hidden">
-          <div className="px-3.5 py-2.5 bg-[#171717] text-white flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[12.5px] font-bold">Notifications</span>
-              <span className="text-[11px] text-[#9DFC03] font-semibold tabular-nums">
-                {unreadNotificationCount} unread
-              </span>
-            </div>
-            {unreadNotificationCount > 0 && (
-              <button
-                type="button"
-                onClick={markAllNotificationsRead}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#9DFC03] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <CheckCheck className="w-3.5 h-3.5" />
-                <span>Mark all read</span>
-              </button>
-            )}
-          </div>
-          <div className="max-h-72 overflow-y-auto dark-scrollbar divide-y divide-[#EEF0EC] dark:divide-white/10">
-            {notifications.length === 0 ? (
-              <p className="p-4 text-[12px] text-[#666666] dark:text-[#A3A3A3] text-center">
-                Order, M-Pesa, and delivery updates appear here.
-              </p>
-            ) : (
-              notifications.slice(0, 8).map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => {
-                    markNotificationRead(n.id);
-                    setNotifOpen(false);
-                    if (n.link) navigate(n.link);
-                  }}
-                  className={`w-full text-left px-3.5 py-2.5 hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] transition-colors cursor-pointer ${
-                    n.read ? 'opacity-65' : 'bg-[#9DFC03]/10'
-                  }`}
-                >
-                  <p className="text-[12px] font-semibold text-[#171717] dark:text-white">{n.title}</p>
-                  <p className="text-[11.5px] text-[#666666] dark:text-[#A3A3A3] line-clamp-2">{n.body}</p>
-                </button>
-              ))
-            )}
-          </div>
+          <NotificationCentrePanel compact onClose={() => setNotifOpen(false)} />
         </div>
       )}
     </div>
   );
+
+  const isCheckoutRoute = location.pathname === '/checkout';
+  const hideCategoriesBar = location.pathname === '/account';
+
+  if (isCheckoutRoute) {
+    return (
+      <header className="sticky top-0 z-30 bg-white dark:bg-[#141414] border-b border-[#E5E8E3] dark:border-white/10 shadow-xs">
+        <div className="max-w-[1280px] mx-auto w-full px-3 h-[56px] flex items-center justify-between gap-3">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-0.5 shrink-0"
+            aria-label="Bonlee Home"
+          >
+            <span className="font-display font-extrabold text-[21px] tracking-tight text-[#171717] dark:text-white leading-none whitespace-nowrap">
+              Bonlee
+            </span>
+            <span
+              aria-hidden="true"
+              className="w-2 h-2 rounded-full bg-[#15803D] dark:bg-[#9DFC03] self-end mb-0.5"
+            />
+          </Link>
+
+          <div className="inline-flex items-center gap-1.5 text-[12.5px] font-bold text-[#15803D] dark:text-[#4ADE80]">
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            <span>Secure Checkout</span>
+          </div>
+
+          <Link
+            to="/contact"
+            className="text-[12.5px] font-semibold text-slate-700 dark:text-[#D4D4D4] hover:text-[#15803D] dark:hover:text-[#4ADE80] shrink-0"
+          >
+            Help
+          </Link>
+        </div>
+      </header>
+    );
+  }
 
   return (
     <>
@@ -400,10 +435,10 @@ export function Header({
         <div className="max-w-[1280px] mx-auto w-full px-[7px] h-8 flex items-center justify-between gap-[5px] text-[12px]">
           <Link
             to={siteContent.announcementLink || '/deals'}
-            className="flex items-center gap-[5px] min-w-0 truncate text-[#171717] dark:text-white/95 hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors font-medium"
+            className="flex items-center gap-[5px] min-w-0 text-[#171717] dark:text-white/95 hover:text-[#15803D] dark:hover:text-[#9DFC03] transition-colors font-medium whitespace-nowrap"
           >
             <Truck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#9DFC03] shrink-0" />
-            <span className="truncate">Same-day Nairobi • 1-3 days nationwide</span>
+            <span>Pay with M-Pesa • Buyer Protection</span>
           </Link>
 
           <div className="flex items-center gap-[7px] sm:gap-4 shrink-0 text-[#333333] dark:text-white/85">
@@ -441,41 +476,25 @@ export function Header({
         {/* SECTION B: Main Brand & Search Section (White background) */}
         <div className="bg-white dark:bg-[#141414] border-b border-[#E5E8E3] dark:border-white/10">
           <div className="max-w-[1280px] mx-auto w-full px-[7px] h-[56px] lg:h-[68px] flex flex-nowrap items-center justify-between gap-[6px] sm:gap-4 overflow-x-clip">
-            {/* Left: Prominent adBay Logo + optional history arrows */}
-            <div className="flex items-center gap-[6px] shrink-0">
+            {/* Left: Clean Bonlee Logo (no arrows, no flag sticker) */}
+            <div className="flex items-center shrink-0">
               <Link
                 to="/"
-                className="inline-flex items-center gap-[5px] group shrink-0"
-                aria-label="adBay Home"
+                className="inline-flex items-center gap-0.5 group shrink-0"
+                aria-label="Bonlee Home"
               >
                 <span className="font-display font-extrabold lg:font-black text-[22px] lg:text-[26px] tracking-tight text-[#171717] dark:text-white leading-none whitespace-nowrap">
-                  adBay
+                  Bonlee
                 </span>
-                <KenyaFlagIcon className="w-[20px] h-[20px] lg:w-[20px] lg:h-[20px] shrink-0" />
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full bg-[#15803D] dark:bg-[#9DFC03] self-end mb-1"
+                />
               </Link>
-
-              <div className="hidden xl:flex items-center gap-1 ml-1 pl-2.5 border-l border-[#171717]/20 dark:border-white/15">
-                <button
-                  type="button"
-                  onClick={() => navigate(-1)}
-                  aria-label="Go back"
-                  className="w-7 h-7 rounded-[6px] border border-[#171717]/60 dark:border-white/25 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate(1)}
-                  aria-label="Go forward"
-                  className="w-7 h-7 rounded-[6px] border border-[#171717]/60 dark:border-white/25 bg-[#F3F5F2] hover:bg-[#E7EBE5] dark:bg-[#222222] dark:hover:bg-[#2C2C2C] text-[#171717] dark:text-white flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
             </div>
 
-            {/* Center: Prominent Search Bar (Desktop) */}
-            <div className="hidden lg:block flex-1 max-w-2xl mx-2">
+            {/* Center: Expanded Search Bar (Desktop) */}
+            <div className="hidden lg:block flex-1 max-w-3xl mx-2">
               {renderSearchBar(false)}
             </div>
 
@@ -602,7 +621,7 @@ export function Header({
                     to="/account"
                     aria-label="My Account"
                     title={firstName}
-                    className="lg:hidden w-[34px] h-[34px] rounded-full overflow-hidden border border-[#84CC16] shrink-0 flex items-center justify-center bg-[#4C1D95] text-white text-[13px] font-bold"
+                    className="lg:hidden w-[34px] h-[34px] rounded-full overflow-hidden border border-[#15803D] shrink-0 flex items-center justify-center bg-[#15803D] text-white text-[13px] font-bold"
                   >
                     {userProfile?.photoUrl || user.photoURL ? (
                       <img
@@ -622,8 +641,8 @@ export function Header({
                     type="button"
                     onClick={() =>
                       openGuestAuthSheet({
-                        title: 'Sign in to adBay',
-                        subtitle: 'Sign in to message sellers, save favourites, and sell on adBay.',
+                        title: 'Sign in to Bonlee',
+                        subtitle: 'Sign in to message sellers, save favourites, and sell on Bonlee.',
                       })
                     }
                     className="h-[30px] px-2 rounded-full border border-[#E5E7EB] bg-white text-[#171717] text-[11px] font-bold whitespace-nowrap cursor-pointer"
@@ -692,7 +711,7 @@ export function Header({
                   {accountOpen && (
                     <div className="absolute right-0 mt-2 w-[340px] max-w-[calc(100vw-1rem)] bg-white dark:bg-[#1E1E1E] border border-[#E2E6E0] dark:border-white/10 rounded-[10px] shadow-2xl z-50 py-1.5 text-[12.5px] overflow-hidden">
                       <div className="px-4 py-3 bg-[#171717] text-white -mt-1.5 mb-1">
-                        <p className="font-bold text-[13px] truncate">{userProfile?.displayName || 'adBay User'}</p>
+                        <p className="font-bold text-[13px] truncate">{userProfile?.displayName || 'Bonlee User'}</p>
                         <p className="text-[11px] text-white/75 truncate whitespace-nowrap">
                           {maskEmail(user.email || undefined)}
                         </p>
@@ -717,16 +736,43 @@ export function Header({
                           <Heart className="w-[18px] h-[18px] md:w-4 md:h-4 text-rose-500 shrink-0" />
                           <span>Wishlist ({wishlistCount})</span>
                         </Link>
-                        {!isAdmin && (
-                          <Link
-                            to={getSellCtaTarget({ isAuthenticated: true, sellerDoc: sellerProfile }).to}
-                            onClick={() => setAccountOpen(false)}
-                            className="w-full flex items-center gap-2.5 h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px] md:h-auto md:min-h-0 md:px-4 md:py-2 md:text-[12.5px] text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] text-left"
-                          >
-                            <Store className="w-[18px] h-[18px] md:w-4 md:h-4 text-emerald-600 dark:text-[#9DFC03] shrink-0" />
-                            <span>Become Seller</span>
-                          </Link>
-                        )}
+                        {!isAdmin && sellerMenu.showSellerSection ? (
+                          <div className="border-t border-[#EEF0EC] dark:border-white/10 mt-1 pt-1">
+                            <p className="px-3 md:px-4 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Seller
+                            </p>
+                            {sellerMenu.items.map((item) => (
+                              <Link
+                                key={item.id}
+                                to={item.to}
+                                onClick={() => setAccountOpen(false)}
+                                className="w-full flex items-center justify-between gap-2 h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px] md:h-auto md:min-h-0 md:px-4 md:py-2 md:text-[12.5px] text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] text-left"
+                              >
+                                <span className="inline-flex items-center gap-2.5 min-w-0">
+                                  <Store className="w-[18px] h-[18px] md:w-4 md:h-4 text-emerald-600 dark:text-[#9DFC03] shrink-0" />
+                                  <span className="truncate">{item.label}</span>
+                                </span>
+                                {item.badge && (
+                                  <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                                    {item.badge}
+                                  </span>
+                                )}
+                              </Link>
+                            ))}
+                          </div>
+                        ) : !isAdmin ? (
+                          sellerMenu.items.map((item) => (
+                            <Link
+                              key={item.id}
+                              to={item.to}
+                              onClick={() => setAccountOpen(false)}
+                              className="w-full flex items-center gap-2.5 h-[36px] min-h-[36px] py-[8px] px-[12px] text-[13px] md:h-auto md:min-h-0 md:px-4 md:py-2 md:text-[12.5px] text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A] text-left"
+                            >
+                              <Store className="w-[18px] h-[18px] md:w-4 md:h-4 text-emerald-600 dark:text-[#9DFC03] shrink-0" />
+                              <span>{item.label}</span>
+                            </Link>
+                          ))
+                        ) : null}
                         <PWAInstallButton
                           variant="menu-item"
                           label="Install App"
@@ -772,124 +818,169 @@ export function Header({
           </div>
         </div>
 
-        {/* SECTION C: Category Navigation Bar (Desktop sticky with header) */}
+        {/* SECTION C: Category Navigation Bar (Desktop sticky — full labels + More dropdown) */}
+        {!hideCategoriesBar && (
         <nav
           aria-label="Product categories"
           className="hidden lg:block bg-[#171717] text-white border-b border-white/15"
         >
-          <div className="max-w-[1280px] mx-auto w-full px-[2px] h-12 flex items-center gap-1 relative">
-            <button
-              type="button"
-              onClick={() => scrollCategoryNav('left')}
-              aria-label="Scroll categories left"
-              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
+          <div className="max-w-[1280px] mx-auto w-full px-[7px] h-12 flex items-center gap-1 relative">
             <div
               ref={catNavRef}
-              className="flex-1 min-w-0 h-full flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth"
+              className="flex-1 min-w-0 h-full flex items-center justify-between gap-0.5"
             >
+              <div className="flex items-center gap-0.5 h-full min-w-0">
+                <Link
+                  to="/categories"
+                  className={`h-full px-2.5 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                    isAllCategoriesActive
+                      ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
+                      : 'border-transparent text-white font-semibold hover:text-[#9DFC03] hover:bg-white/5'
+                  }`}
+                >
+                  <LayoutGrid className="w-4 h-4 text-[#9DFC03] shrink-0" strokeWidth={2} />
+                  <span>All Categories</span>
+                </Link>
+
+                <span className="h-5 w-px bg-white/20 mx-1 shrink-0" aria-hidden="true" />
+
+                <Link
+                  to="/deals"
+                  className={`h-full px-2.5 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                    isDealsActive
+                      ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
+                      : 'border-transparent text-white/90 font-medium hover:text-[#9DFC03] hover:bg-white/5'
+                  }`}
+                >
+                  <Flame className="w-4 h-4 text-[#9DFC03] shrink-0" strokeWidth={2} />
+                  <span>Today&apos;s Deals</span>
+                </Link>
+
+                {mainCategories.map((cat) => {
+                  const active = activeCategorySlug === cat.slug;
+                  return (
+                    <Link
+                      key={cat.id}
+                      to={`/category/${cat.slug}`}
+                      className={`h-full px-2.5 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                        active
+                          ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
+                          : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03] hover:bg-white/5'
+                      }`}
+                    >
+                      <CategoryIcon
+                        category={cat}
+                        className="w-4 h-4 bg-transparent text-[#9DFC03]"
+                        iconClassName="w-3.5 h-3.5"
+                        rounded="full"
+                      />
+                      <span>{cat.name}</span>
+                    </Link>
+                  );
+                })}
+
+                {overflowCategories.length > 0 && (
+                  <div ref={moreCatsRef} className="relative h-full flex items-center shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setMoreCatsOpen((o) => !o)}
+                      aria-expanded={moreCatsOpen}
+                      className={`h-full px-2.5 inline-flex items-center gap-1 text-[12.5px] whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+                        moreCatsOpen || overflowCategories.some((c) => c.slug === activeCategorySlug)
+                          ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
+                          : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03] hover:bg-white/5'
+                      }`}
+                    >
+                      <span>More</span>
+                      <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreCatsOpen ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {moreCatsOpen && (
+                      <div className="absolute left-0 top-full mt-0 w-56 bg-white dark:bg-[#1E1E1E] border border-[#E2E6E0] dark:border-white/10 rounded-b-[10px] shadow-2xl z-50 py-1.5 overflow-hidden">
+                        {overflowCategories.map((cat) => (
+                          <Link
+                            key={cat.id}
+                            to={`/category/${cat.slug}`}
+                            onClick={() => setMoreCatsOpen(false)}
+                            className={`flex items-center gap-2.5 px-3.5 py-2 text-[12.5px] transition-colors ${
+                              activeCategorySlug === cat.slug
+                                ? 'bg-[#E6F4EA] dark:bg-[#15803D]/20 text-[#15803D] dark:text-[#9DFC03] font-bold'
+                                : 'text-[#171717] dark:text-white hover:bg-[#F3F5F2] dark:hover:bg-[#2A2A2A]'
+                            }`}
+                          >
+                            <CategoryIcon
+                              category={cat}
+                              className="w-5 h-5 bg-[#F3F5F2] dark:bg-white/10 text-[#15803D] dark:text-[#9DFC03]"
+                              iconClassName="w-3.5 h-3.5"
+                              rounded="full"
+                            />
+                            <span className="truncate">{cat.name}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <Link
-                to="/categories"
+                to="/track"
                 className={`h-full px-3 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                  isAllCategoriesActive
+                  isTrackActive
                     ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                    : 'border-transparent text-white font-semibold hover:text-[#9DFC03] hover:bg-white/5'
+                    : 'border-transparent text-white/90 font-semibold hover:text-[#9DFC03] hover:bg-white/5'
                 }`}
               >
-                <LayoutGrid className="w-4 h-4 text-[#9DFC03] shrink-0" />
-                <span>All Categories</span>
+                <Truck className="w-4 h-4 text-[#9DFC03] shrink-0" strokeWidth={2} />
+                <span>Track Order</span>
               </Link>
-
-              <span className="h-5 w-px bg-white/20 mx-1 shrink-0" aria-hidden="true" />
-
-              <Link
-                to="/deals"
-                className={`h-full px-3 inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                  isDealsActive
-                    ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                    : 'border-transparent text-white/90 font-medium hover:text-[#9DFC03] hover:bg-white/5'
-                }`}
-              >
-                <Flame className="w-4 h-4 text-[#9DFC03] shrink-0" />
-                <span>Today&apos;s Deals</span>
-              </Link>
-
-              <Link
-                to="/shop"
-                className={`h-full px-3 inline-flex items-center text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                  isAllProductsActive
-                    ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                    : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03] hover:bg-white/5'
-                }`}
-              >
-                All Products
-              </Link>
-
-              {categories.map((cat) => {
-                const active = activeCategorySlug === cat.slug;
-                return (
-                  <Link
-                    key={cat.id}
-                    to={`/category/${cat.slug}`}
-                    className={`h-full px-3 inline-flex items-center gap-2 text-[12.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                      active
-                        ? 'border-[#9DFC03] text-[#9DFC03] font-bold'
-                        : 'border-transparent text-white/85 font-medium hover:text-[#9DFC03] hover:bg-white/5'
-                    }`}
-                  >
-                    <CategoryIcon
-                      category={cat}
-                      className="w-5 h-5 ring-1 ring-white/25 bg-white/10 text-[#9DFC03]"
-                      iconClassName="w-3 h-3"
-                      rounded="full"
-                    />
-                    <span>{cat.name}</span>
-                  </Link>
-                );
-              })}
             </div>
-            <button
-              type="button"
-              onClick={() => scrollCategoryNav('right')}
-              aria-label="Scroll categories right"
-              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
           </div>
         </nav>
+        )}
       </header>
 
-      {/* Mobile Category Navigation Bar — Horizontally Scrollable below Search Bar */}
+      {/* Mobile Category Navigation Bar — Horizontally Scrollable with right fade edge */}
+      {!hideCategoriesBar && (
       <nav
         aria-label="Mobile product categories"
-        className="lg:hidden bg-[#171717] text-white border-b border-white/15"
+        className="lg:hidden relative bg-[#171717] text-white border-b border-white/15"
       >
-        <div className="max-w-[1280px] mx-auto w-full px-[7px] py-1.5 flex items-center gap-[5px] overflow-x-auto no-scrollbar scroll-smooth">
+        <div className="max-w-[1280px] mx-auto w-full px-[7px] pr-8 py-1.5 flex items-center gap-[6px] overflow-x-auto no-scrollbar scroll-smooth">
           <Link
             to="/categories"
-            className={`h-[30px] px-2.5 rounded-full border inline-flex items-center gap-1 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
+            className={`h-[30px] px-2.5 rounded-full border inline-flex items-center gap-1.5 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
               isAllCategoriesActive
                 ? 'border-[#9DFC03] bg-white/10 text-[#9DFC03] font-bold'
                 : 'border-white/20 bg-white/5 text-white font-semibold hover:text-[#9DFC03]'
             }`}
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" />
-            <span>All</span>
+            <LayoutGrid className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" strokeWidth={2} />
+            <span>All Categories</span>
           </Link>
 
           <Link
             to="/deals"
-            className={`h-[30px] px-2.5 rounded-full border inline-flex items-center gap-1 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
+            className={`h-[30px] px-2.5 rounded-full border inline-flex items-center gap-1.5 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
               isDealsActive
                 ? 'border-[#9DFC03] bg-white/10 text-[#9DFC03] font-bold'
                 : 'border-white/20 bg-white/5 text-white/90 font-medium hover:text-[#9DFC03]'
             }`}
           >
-            <Flame className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" />
-            <span>Deals</span>
+            <Flame className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" strokeWidth={2} />
+            <span>Today&apos;s Deals</span>
+          </Link>
+
+          <Link
+            to="/track"
+            className={`h-[30px] px-2.5 rounded-full border inline-flex items-center gap-1.5 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
+              isTrackActive
+                ? 'border-[#9DFC03] bg-white/10 text-[#9DFC03] font-bold'
+                : 'border-white/20 bg-white/5 text-white/90 font-medium hover:text-[#9DFC03]'
+            }`}
+          >
+            <Truck className="w-3.5 h-3.5 text-[#9DFC03] shrink-0" strokeWidth={2} />
+            <span>Track Order</span>
           </Link>
 
           {categories.map((cat) => {
@@ -898,7 +989,7 @@ export function Header({
               <Link
                 key={cat.id}
                 to={`/category/${cat.slug}`}
-                className={`h-[30px] pl-1 pr-2.5 rounded-full border inline-flex items-center gap-1.5 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
+                className={`h-[30px] pl-1.5 pr-2.5 rounded-full border inline-flex items-center gap-1.5 text-[12px] whitespace-nowrap shrink-0 transition-colors ${
                   active
                     ? 'border-[#9DFC03] bg-white/10 text-[#9DFC03] font-bold'
                     : 'border-white/20 bg-white/5 text-white/90 font-medium hover:text-[#9DFC03]'
@@ -906,8 +997,8 @@ export function Header({
               >
                 <CategoryIcon
                   category={cat}
-                  className="w-5 h-5 ring-1 ring-white/25 bg-white/10 text-[#9DFC03]"
-                  iconClassName="w-3 h-3"
+                  className="w-4 h-4 bg-transparent text-[#9DFC03]"
+                  iconClassName="w-3.5 h-3.5"
                   rounded="full"
                 />
                 <span>{cat.name}</span>
@@ -915,7 +1006,12 @@ export function Header({
             );
           })}
         </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-[#171717] to-transparent"
+        />
       </nav>
+      )}
     </>
   );
 }

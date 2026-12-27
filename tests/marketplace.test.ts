@@ -40,12 +40,15 @@ import {
   DEFAULT_MARKETPLACE_SETTINGS,
   DEFAULT_SETTLEMENT_DAY,
   deriveParentOrderStatus,
+  formatKenyanPhoneDisplay,
   getLogisticsCarrierRatePreview,
+  isValidKenyanPhone,
   type LogisticsRateInput,
   mapSuborderToDeliveryStatusValue,
   resolveLogisticsRouteZone,
   validateSupportedPaymentMethod,
 } from '../src/lib/checkoutMath.ts';
+import { getAvailableDeliveryOptionsForGroup } from '../src/lib/checkoutDeliveryOptions.ts';
 import {
   canAccessLogisticsTab,
   canAccessSellerTab,
@@ -520,24 +523,24 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(storageRulesText).toContain('5 * 1024 * 1024');
   });
 
-  it('15. Default 7% (0.07) commission excludes delivery fees and weekly Monday settlements withhold open disputes', () => {
-    expect(DEFAULT_COMMISSION_RATE).toBe(7);
-    expect(DEFAULT_COMMISSION_DECIMAL).toBe(0.07);
+  it('15. Default 6% (0.06) Bonlee product commission and weekly Monday settlements withhold open disputes', () => {
+    expect(DEFAULT_COMMISSION_RATE).toBe(6);
+    expect(DEFAULT_COMMISSION_DECIMAL).toBe(0.06);
     expect(DEFAULT_SETTLEMENT_DAY).toBe('Monday');
 
     const products = new Map<string, CanonicalProductRef>([
-      ['p-7pct', buildProduct({ id: 'p-7pct', sellerId: 'seller-7', priceKES: 10000, stock: 5 })],
+      ['p-6pct', buildProduct({ id: 'p-6pct', sellerId: 'seller-6', priceKES: 10000, stock: 5 })],
     ]);
     const breakdown = computeMultivendorBreakdown({
-      items: [{ productId: 'p-7pct', quantity: 1 }],
+      items: [{ productId: 'p-6pct', quantity: 1 }],
       productsById: products,
       deliveryMethod: 'standard',
       settings: DEFAULT_MARKETPLACE_SETTINGS,
     });
     const group = breakdown.sellerGroups[0];
-    expect(group.commissionRate).toBe(7);
-    expect(group.commissionKES).toBe(700);
-    expect(group.sellerEarningKES).toBe(9300);
+    expect(group.commissionRate).toBe(6);
+    expect(group.commissionKES).toBe(600);
+    expect(group.sellerEarningKES).toBe(9400);
     expect(group.deliveryFeeKES).toBe(250);
     expect(breakdown.totalKES).toBe(10250);
 
@@ -548,9 +551,9 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
           status: 'Delivered',
           grossProductSalesKES: 10000,
           refundedKES: 0,
-          commissionRate: 7,
-          commissionKES: 700,
-          sellerEarningKES: 9300,
+          commissionRate: 6,
+          commissionKES: 600,
+          sellerEarningKES: 9400,
           hasOpenDispute: false,
         },
         {
@@ -558,9 +561,9 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
           status: 'Delivered',
           grossProductSalesKES: 5000,
           refundedKES: 0,
-          commissionRate: 7,
-          commissionKES: 350,
-          sellerEarningKES: 4650,
+          commissionRate: 6,
+          commissionKES: 300,
+          sellerEarningKES: 4700,
           hasOpenDispute: true,
         },
       ],
@@ -571,8 +574,8 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(settlement.settlementDay).toBe('Monday');
     expect(settlement.eligibleOrderCount).toBe(1);
     expect(settlement.disputedOrderCount).toBe(1);
-    expect(settlement.withheldDisputedEarningsKES).toBe(4650);
-    expect(settlement.withdrawableNetEarningsKES).toBe(7300);
+    expect(settlement.withheldDisputedEarningsKES).toBe(4700);
+    expect(settlement.withdrawableNetEarningsKES).toBe(7400);
   });
 
   it('16. RBAC enforces Super Admin, Support Staff boundaries, suspended zeroing, and last Super Admin guards', () => {
@@ -1101,7 +1104,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(standardDoor).toEqual({
       shippingModeLabel: 'Home Delivery',
       pickupCollectionLabel: 'Doorstep Delivery',
-      carrierLabel: 'adBay Courier',
+      carrierLabel: 'Bonlee Courier',
       isPickupStation: false,
     });
 
@@ -1121,12 +1124,12 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
       deliveryMethod: 'pickup',
       fulfilmentMethod: 'pickup_station',
       pickupPointName: 'Kilimani Yaya Hub',
-      logisticsCompanyName: 'adBay Express Hub',
+      logisticsCompanyName: 'Bonlee Express Hub',
     });
     expect(stationPickup).toEqual({
       shippingModeLabel: 'Pick Up Station',
       pickupCollectionLabel: 'Pick Up Station: Kilimani Yaya Hub',
-      carrierLabel: 'Logistics: adBay Express Hub',
+      carrierLabel: 'Logistics: Bonlee Express Hub',
       isPickupStation: true,
     });
   });
@@ -2296,9 +2299,9 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     const logisticsSvcSrc = readSrc('src/services/logisticsService.ts');
     const adminPickupsSrc = readSrc('src/components/admin/WpFinanceAndLogisticsPages.tsx');
 
-    expect(checkoutSrc).toContain('No collection fee at pickup stations');
-    expect(checkoutSrc).toContain('Station Collection Fee');
-    expect(checkoutSrc).toContain('KES 0 (Prepaid)');
+    expect(checkoutSrc).toContain('Pay with M-Pesa. Money held by Bonlee until you confirm delivery.');
+    expect(checkoutSrc).not.toContain('Station Collection Fee');
+    expect(checkoutSrc).not.toContain('KES 0 (Prepaid)');
     expect(partnerSrc).toContain('stationFeeKES:');
     expect(partnerSrc).toContain('KES 0 (Price + shipping prepaid online)');
     expect(stationDashSrc).toContain('No collection fee (prepaid)');
@@ -2423,8 +2426,9 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     const adminSrc = readSrc('src/pages/AdminDashboardPage.tsx');
     const ctrlPanelSrc = readSrc('src/components/admin/CentralLogisticsControlPanel.tsx');
 
-    expect(checkoutSrc).toContain('Selected Preset Pickup Address');
-    expect(checkoutSrc).toContain('Switch Option ↑');
+    expect(checkoutSrc).toContain('<DeliverToSelector');
+    expect(checkoutSrc).not.toContain('Selected Preset Pickup Address');
+    expect(checkoutSrc).not.toContain('Switch Option');
     expect(customerSrc).toContain('PresetPickupAddressPicker');
     expect(customerSrc).toContain('Preset Pickup Station');
 
@@ -2461,16 +2465,13 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(checkoutSrc).not.toContain('value="pickup_station"');
     expect(deliveryPrefSrc).toContain('useDynamicPricing: false');
     expect(checkoutSrc).toContain('maskEmail(');
-    expect(checkoutSrc).toContain('maskPhone(');
+    expect(checkoutSrc).toContain('formatKenyanPhoneDisplay(customerPhone)');
     expect(checkoutSrc).toContain('bg-[#15803D] text-white');
     expect(checkoutSrc).toContain('bg-slate-100 dark:bg-[#242424] text-slate-500');
-    expect(checkoutSrc).toContain('shipments -');
+    expect(checkoutSrc).toContain("= <strong className=\"text-slate-900 dark:text-white\">{formatKES(deliveryFeeKES)}</strong>");
     expect(checkoutSrc).toContain('Office Hours / Reception Instructions (Optional)');
-    expect(checkoutSrc).toContain('Office Delivery Address');
-    expect(checkoutSrc).toContain('Home Delivery Address');
-    expect(checkoutSrc).toContain('Selected Preset Pickup Address');
-    expect(checkoutSrc).toContain('Delivery Mode');
-    expect(checkoutSrc).toContain('Switch Option');
+    expect(checkoutSrc).not.toContain('Selected Preset Pickup Address');
+    expect(checkoutSrc).not.toContain('Switch Option');
 
     // 2. Server preserves office_delivery during checkout validation
     expect(serverSrc).toContain(": deliveryMethodCode === 'office_delivery'");
@@ -2585,7 +2586,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
 
     const homeSrc = readSrc('src/pages/HomePage.tsx');
     expect(homeSrc).toContain('accentColor="#1F2937"');
-    expect(homeSrc).toContain('Sell on adBay');
+    expect(homeSrc).toContain('Sell on Bonlee');
 
     // 2. Multistep application modal replaces separate Become courier/partner links
     const modalSrc = readSrc('src/components/common/BecomePartnerModal.tsx');
@@ -2595,18 +2596,18 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(modalSrc).toContain('submitPartnerApplication');
 
     const headerSrc = readSrc('src/components/layout/Header.tsx');
-    expect(headerSrc).toContain('Become Seller');
-    expect(headerSrc).not.toContain('Sell on adBay');
+    expect(headerSrc).toContain('buildSellerMenuConfig(sellerStatusState)');
+    expect(headerSrc).not.toContain('Sell on Bonlee');
     expect(headerSrc).not.toContain('Become a Courier');
     expect(headerSrc).not.toContain('Partner Registration');
 
     const sidebarSrc = readSrc('src/components/layout/LeftSidebar.tsx');
-    expect(sidebarSrc).toContain('Become Seller');
+    expect(sidebarSrc).toContain('buildSellerMenuConfig(sellerStatusState)');
     expect(sidebarSrc).not.toContain('Become a Seller');
     expect(sidebarSrc).not.toContain('Logistics Partner');
 
     const customerSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
-    expect(customerSrc).toContain('Sell on adBay');
+    expect(customerSrc).toContain('Sell on Bonlee');
     expect(customerSrc).not.toContain('Become a Seller');
     expect(customerSrc).not.toContain('Become a Courier');
     expect(customerSrc).not.toContain('Partner Registration');
@@ -2702,9 +2703,9 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(headerSrc).toContain('const firstName = useMemo');
     expect(headerSrc).toContain('Mini-Cart');
     expect(headerSrc).toContain('bg-red-600 text-white');
-    expect(headerSrc).toContain('Scroll categories left');
-    expect(headerSrc).toContain('Scroll categories right');
-    expect(headerSrc).toContain('Same-day Nairobi • 1-3 days nationwide');
+    expect(headerSrc).toContain('Track Order');
+    expect(headerSrc).toContain('overflowCategories');
+    expect(headerSrc).toContain('Pay with M-Pesa • Buyer Protection');
     expect(headerSrc).not.toContain('announcementMessage');
     expect(headerSrc).toContain('relative hidden lg:block');
     expect(headerSrc).toContain('w-[340px]');
@@ -2726,7 +2727,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(cssSrc).toContain('-webkit-line-clamp: 2');
     expect(cssSrc).toContain('min-height: 2.6em');
     expect(cssSrc).toContain('max-height: 2.6em');
-    expect(cardSrc).not.toContain('Sold by');
+    expect(cardSrc).toContain('Sold by ');
     expect(cardSrc).not.toContain('Same-day Nairobi');
     expect(cardSrc).not.toContain('Delivery: Tomorrow');
     expect(cardSrc).not.toContain('Free over');
@@ -2773,13 +2774,13 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(homeSrc).toContain('BEST_SELLERS_BATCH_SIZE = 6');
     expect(homeSrc).toContain('grid-cols-2 sm:grid-cols-3 lg:grid-cols-6');
     expect(homeSrc).toContain('accentColor="#1F2937"');
-    expect(homeSrc).toContain('Sell on adBay');
+    expect(homeSrc).toContain('Sell on Bonlee');
 
-    // 5. Footer: hidden on mobile, simplified to brand + Terms & Privacy pages
+    // 5. Footer: hidden on mobile, simplified to Bonlee brand + clean policy routes
     const footerSrc = readSrc('src/components/layout/Footer.tsx');
     expect(footerSrc).toContain('hidden lg:block');
-    expect(footerSrc).toContain('/page/terms-and-conditions');
-    expect(footerSrc).toContain('/page/privacy-policy');
+    expect(footerSrc).toContain('to="/terms"');
+    expect(footerSrc).toContain('to="/privacy"');
 
     // 6. Account Overview page upgrades
     const accountSrc = readSrc('src/pages/CustomerDashboardPage.tsx');
@@ -2791,15 +2792,16 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(accountSrc).toContain('Add M-Pesa Number →');
     expect(accountSrc).toContain('Shop Deals');
 
-    // 7. Cart page upgrades
+    // 7. Cart page upgrades (simplified actions, unified math, no upsell/saved-for-later clutter)
     const cartSrc = readSrc('src/pages/CartPage.tsx');
-    expect(cartSrc).toContain('Save for Later');
-    expect(cartSrc).toContain('Move to Wishlist');
-    expect(cartSrc).toContain('You may also like');
-    expect(cartSrc).toContain('Try ADBAY10 - 10% off');
+    expect(cartSrc).not.toContain('Save for Later');
+    expect(cartSrc).not.toContain('Move to Wishlist');
+    expect(cartSrc).not.toContain('You may also like');
+    expect(cartSrc).toContain('activeHintCoupon');
+    expect(cartSrc).toContain('computeMultivendorBreakdown');
     expect(cartSrc).toContain('Buyer Protection');
     expect(cartSrc).toContain('<DeliverToSelector');
-    expect(cartSrc).toContain('Please select where to deliver this to');
+    expect(cartSrc).toContain('Select a pickup station or delivery address to continue.');
     expect(cartSrc).toContain('handleUndoRemove');
 
     // 8. Product Detail page upgrades
@@ -2813,12 +2815,12 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(productSrc).toContain('Recently Viewed');
     expect(productSrc).toContain("combinedSpecs['SKU']");
 
-    // 9. Clean canonical URLs (https://adbay.co.ke, no www. mismatch or dev URLs)
+    // 9. Clean Bonlee canonical URLs (https://www.bonlee.co.ke)
     const seoSrc = readSrc('src/components/common/SeoHead.tsx');
     const htmlSrc = readSrc('index.html');
-    expect(seoSrc).toContain("const CANONICAL_ORIGIN = 'https://adbay.co.ke';");
-    expect(htmlSrc).toContain('"url": "https://adbay.co.ke"');
-    expect(htmlSrc).not.toContain('www.adbay.co.ke');
+    expect(seoSrc).toContain('const CANONICAL_ORIGIN = BONLEE_BRAND.website;');
+    expect(htmlSrc).toContain('"url": "https://www.bonlee.co.ke"');
+    expect(htmlSrc).toContain('Bonlee | Affordable Online Shopping in Kenya');
   });
 
   it('53. Deliver this to selector works on Cart, Checkout, Product page, blocks full stations, and formats order destinations', () => {
@@ -2849,8 +2851,8 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(selectorSrc).toContain('border-[#15803D]');
     expect(selectorSrc).toContain('min-h-[44px]');
     expect(selectorSrc).toContain('Full - Choose another station');
-    expect(selectorSrc).toContain('Ready in 12-36 hrs');
-    expect(selectorSrc).toContain('Your Pickup Code will be sent after payment');
+    expect(selectorSrc).toContain('Ready in 12–36 hrs');
+    expect(selectorSrc).toContain('Pickup code sent after payment');
     expect(selectorSrc).toContain("We don't deliver to this town yet");
     expect(selectorSrc).toContain('Set as Default');
     expect(selectorSrc).toContain('Default');
@@ -2950,7 +2952,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(selectorSrc).not.toContain('approvedStations.find((s) => !isStationFull(s))');
     expect(selectorSrc).toContain('openAddFormInSheet(method)');
     expect(selectorSrc).toContain('Change');
-    expect(selectorSrc).toContain('Reset Address');
+    expect(selectorSrc).not.toContain('Reset Address');
 
     // Delivery preference is scoped per user and rejects legacy unconfirmed pickup_station entries
     expect(prefSrc).toContain('isLegacyUnconfirmedPickup');
@@ -3028,16 +3030,17 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     }
   });
 
-  it('56. Sell on adBay rename, route redirects, and all 7 backend status states', async () => {
+  it('56. Sell on Bonlee rename, route redirects, and all 7 backend status states', async () => {
     const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
     const sas = await import('../src/lib/sellApplicationStatus');
 
-    // Header has no standalone Sell on adBay button; menus show Become Seller
-    expect(readSrc('src/components/layout/Header.tsx')).toContain('Become Seller');
-    expect(readSrc('src/components/layout/Header.tsx')).not.toContain('Sell on adBay');
-    expect(readSrc('src/components/layout/LeftSidebar.tsx')).toContain('Become Seller');
+    // Header has no standalone Sell on Bonlee button; menus render Become Seller via buildSellerMenuConfig single source of truth
+    expect(readSrc('src/components/layout/Header.tsx')).toContain('buildSellerMenuConfig(sellerStatusState)');
+    expect(readSrc('src/components/layout/Header.tsx')).not.toContain('Sell on Bonlee');
+    expect(readSrc('src/components/layout/LeftSidebar.tsx')).toContain('buildSellerMenuConfig(sellerStatusState)');
+    expect(readSrc('src/lib/sellApplicationStatus.ts')).toContain("label: 'Become Seller'");
 
-    // Old labels removed from remaining Sell on adBay surfaces
+    // Old labels removed from remaining Sell on Bonlee surfaces
     for (const file of [
       'src/components/layout/Footer.tsx',
       'src/pages/HomePage.tsx',
@@ -3048,7 +3051,11 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
       'src/components/common/BecomePartnerModal.tsx',
     ]) {
       const src = readSrc(file);
-      expect(src).toContain('Sell on adBay');
+      if (file === 'src/components/layout/Footer.tsx') {
+        expect(src).toContain('Sell on {BONLEE_BRAND.name}');
+      } else {
+        expect(src).toContain('Sell on Bonlee');
+      }
       expect(src).not.toContain('Become a Seller');
       expect(src).not.toContain('Become Seller');
       expect(src).not.toContain('Become Partner');
@@ -3064,7 +3071,7 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     expect(appSrc).toContain('path="/open-shop"');
 
     // Page title & +254 phone helpers
-    expect(readSrc('src/pages/SellOnboardingPage.tsx')).toContain('title="Sell on adBay | adBay"');
+    expect(readSrc('src/pages/SellOnboardingPage.tsx')).toContain('title="Sell on Bonlee | Bonlee"');
     expect(sas.normalizeKenyaPhone('0712345678')).toBe('+254712345678');
     expect(sas.isValidKenyaPhone('+254712345678')).toBe(true);
     expect(sas.isValidKenyaPhone('1234')).toBe(false);
@@ -3390,14 +3397,14 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
 
     const cartSrc = readSrc('src/pages/CartPage.tsx');
     expect(cartSrc).toContain('const hasDeliveryLocation = Boolean(deliverySelection?.isValid);');
-    expect(cartSrc).toContain('hasDeliveryLocation && deliverySelection && enrichedItems.length > 0');
-    expect(cartSrc).toContain('Select pickup location');
+    expect(cartSrc).toContain('hasDeliveryLocation && enrichedItems.length > 0 ? breakdown.deliveryFeeKES : 0');
+    expect(cartSrc).toContain('Set delivery location above');
     expect(cartSrc).toContain('Set location');
 
     const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
     expect(checkoutSrc).toContain('const hasDeliveryLocation =');
     expect(checkoutSrc).toContain('const displayedTotalKES = hasDeliveryLocation');
-    expect(checkoutSrc).toContain('Set pickup location');
+    expect(checkoutSrc).toContain('Set location');
     expect(checkoutSrc).toContain('Total (excl. delivery)');
     expect(checkoutSrc).toContain('{hasDeliveryLocation && (');
 
@@ -3486,13 +3493,27 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
       pickupStationAvailable: true,
     });
 
-    // Seller Delivery removed — only 3 options remain
+    // Logistics companies OFF by default — ONLY 2 modes active: home_delivery and pickup_station
     expect(optionsA.map((o) => o.code)).toEqual([
-      'seller_pickup',
-      'courier_delivery',
+      'home_delivery',
       'pickup_station',
     ]);
-    expect(optionsA.map((o) => o.code)).not.toContain('seller_delivery');
+    expect(optionsA.map((o) => o.code)).not.toContain('courier_delivery');
+    expect(optionsA.map((o) => o.code)).not.toContain('seller_pickup');
+
+    // Admin flag logisticsCompaniesEnabled: true unlocks legacy courier_delivery
+    const legacyOpts = del.getAvailableDeliveryOptionsForGroup({
+      sellerId: 'seller-a',
+      sellerName: 'RiftTech Electronics',
+      subtotalKES: 3000,
+      products: [{ product: prodA, quantity: 1 }],
+      store: { ...sellerAStore, live_data: { deliveryConfig: { courierEnabled: true } } } as any,
+      courierFeeKES: 450,
+      pickupStationFeeKES: 150,
+      pickupStationAvailable: true,
+      logisticsCompaniesEnabled: true,
+    });
+    expect(legacyOpts.map((o) => o.code)).toContain('courier_delivery');
 
     // 1. No delivery selected -> cannot pay
     const noSel = del.computeMultiSellerDeliverySummary(
@@ -3501,47 +3522,65 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     );
     expect(noSel.allValid).toBe(false);
 
-    // 2. Pickup from Seller (Free) -> valid with NO address form required, COD eligible
-    const pickupOnly = del.computeMultiSellerDeliverySummary(
-      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'seller_pickup' }, options: optionsA }],
+    // 2. Pickup Station -> requires station selection, no home street address required
+    const stationMissing = del.computeMultiSellerDeliverySummary(
+      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'pickup_station' }, options: optionsA }],
       { fullName: '', phone: '', county: '', town: '', areaEstate: '', streetBuilding: '' }
     );
-    expect(pickupOnly.allValid).toBe(true);
-    expect(pickupOnly.totalDeliveryFeeKES).toBe(0);
-    expect(pickupOnly.requiresAddress).toBe(false);
-    expect(pickupOnly.allCodEligible).toBe(true);
+    expect(stationMissing.allValid).toBe(false);
+    expect(stationMissing.requiresAddress).toBe(false);
 
-    // 3. Courier Delivery -> requires address, fee + total updates, COD disabled
-    const courierNoAddr = del.computeMultiSellerDeliverySummary(
-      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'courier_delivery' }, options: optionsA }],
+    const stationSelected = del.computeMultiSellerDeliverySummary(
+      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'pickup_station', stationId: 'st-cbd' }, options: optionsA }],
+      { fullName: '', phone: '', county: '', town: '', areaEstate: '', streetBuilding: '' }
+    );
+    expect(stationSelected.allValid).toBe(true);
+    expect(stationSelected.totalDeliveryFeeKES).toBe(150);
+
+    // 3. Home Delivery -> requires address
+    const homeNoAddr = del.computeMultiSellerDeliverySummary(
+      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'home_delivery' }, options: optionsA }],
       { fullName: 'Jane Doe', phone: '', county: '', town: '', areaEstate: '', streetBuilding: '' }
     );
-    expect(courierNoAddr.allValid).toBe(false);
-    expect(courierNoAddr.requiresAddress).toBe(true);
+    expect(homeNoAddr.allValid).toBe(false);
+    expect(homeNoAddr.requiresAddress).toBe(true);
 
-    const courierWithAddr = del.computeMultiSellerDeliverySummary(
-      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'courier_delivery' }, options: optionsA }],
+    const homeWithAddr = del.computeMultiSellerDeliverySummary(
+      [{ sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'home_delivery' }, options: optionsA }],
       { fullName: 'Jane Doe', phone: '+254712345678', county: 'Nairobi', town: 'Nairobi', areaEstate: 'Kilimani', streetBuilding: 'Rose Ave' }
     );
-    expect(courierWithAddr.allValid).toBe(true);
-    expect(courierWithAddr.totalDeliveryFeeKES).toBe(450);
-    expect(courierWithAddr.allCodEligible).toBe(false);
+    expect(homeWithAddr.allValid).toBe(true);
+    expect(homeWithAddr.requiresAddress).toBe(true);
 
-    // 4. Multi-seller cart delivery fee sum per seller (Pickup Free + Courier 500 = 500)
+    // 4. Multi-seller mixed modes: Seller A Pickup Station + Seller B Home Delivery
+    const sellerBHomeStore = {
+      ...sellerBStore,
+      live_data: { deliveryConfig: { homeDeliveryEnabled: true, homeDeliveryFeeKES: 350, pickupStationEnabled: true, pickupStationFeeKES: 200 } },
+    } as any;
+    const optionsBMixed = del.getAvailableDeliveryOptionsForGroup({
+      sellerId: 'seller-b',
+      sellerName: 'Kisumu Home Decor',
+      subtotalKES: 2000,
+      products: [{ product: prodB, quantity: 1 }],
+      store: sellerBHomeStore,
+      courierFeeKES: 500,
+      pickupStationFeeKES: 200,
+      pickupStationAvailable: true,
+    });
     const multi = del.computeMultiSellerDeliverySummary(
       [
-        { sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'seller_pickup' }, options: optionsA },
-        { sellerId: 'seller-b', sellerName: 'Kisumu Home Decor', selection: { option: 'courier_delivery' }, options: optionsB },
+        { sellerId: 'seller-a', sellerName: 'RiftTech Electronics', selection: { option: 'pickup_station', stationId: 'st-cbd' }, options: optionsA },
+        { sellerId: 'seller-b', sellerName: 'Kisumu Home Decor', selection: { option: 'home_delivery' }, options: optionsBMixed },
       ],
       { fullName: 'Jane Doe', phone: '+254712345678', county: 'Nairobi', town: 'Nairobi', areaEstate: 'Kilimani', streetBuilding: 'Rose Ave' }
     );
     expect(multi.allValid).toBe(true);
     expect(multi.totalDeliveryFeeKES).toBe(500);
 
-    // 5. Bulky pickup-only override hides courier/pickup station
+    // 5. Bulky homeOnly override hides pickup station
     const bulkyProd = {
       ...prodA,
-      live_data: { deliveryOverride: { pickupOnly: true, pickupOnlyReason: 'Heavy sofa — Pickup only' } },
+      live_data: { deliveryOverride: { homeOnly: true } },
     } as any;
     const bulkyOpts = del.getAvailableDeliveryOptionsForGroup({
       sellerId: 'seller-a',
@@ -3553,17 +3592,1032 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
       pickupStationFeeKES: 150,
       pickupStationAvailable: true,
     });
-    expect(bulkyOpts.map((o) => o.code)).toEqual(['seller_pickup']);
+    expect(bulkyOpts.map((o) => o.code)).toEqual(['home_delivery']);
 
-    // 6. Product summary & UI contain no Seller Delivery option
-    const prodSummary = del.formatProductDeliverySummary(prodB, null, sellerBStore);
-    expect(prodSummary.summary).toContain('Pickup Free');
-    expect(prodSummary.summary).toContain('Courier available');
-    expect(prodSummary.summary).not.toContain('Seller delivery');
+    // 6. Product summary reflects ONLY Home Delivery & Pickup Station
+    const prodSummary = del.formatProductDeliverySummary(prodB, null, sellerBHomeStore);
+    expect(prodSummary.summary).toContain('Home Delivery available');
+    expect(prodSummary.summary).toContain('Pickup Station available');
+    expect(prodSummary.summary).toContain('Fee set by seller');
 
     const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
-    expect(readSrc('src/components/seller/SellerDeliverySettingsSection.tsx')).not.toContain('Seller Delivery');
-    expect(readSrc('src/components/delivery/CheckoutSellerDeliveryOptions.tsx')).not.toContain('seller_delivery');
-    expect(readSrc('src/pages/SellerDashboardPage.tsx')).not.toContain('Seller Self-Delivery');
+    expect(readSrc('src/components/seller/SellerDeliverySettingsSection.tsx')).toContain('Home Delivery');
+    expect(readSrc('src/components/seller/SellerDeliverySettingsSection.tsx')).toContain('Pickup Station');
+    expect(fs.existsSync(path.resolve(process.cwd(), 'src/components/delivery/CheckoutSellerDeliveryOptions.tsx'))).toBe(false);
+  });
+
+  it('62. Seller-controlled unlimited variants: custom options, >100 soft warning, bulk tools, CSV, templates, buyer resolution, checkout pricing, and admin audit', async () => {
+    const vars = await import('../src/lib/variants.ts');
+
+    // 1. Custom option "Engraving: None / Name / Logo" with distinct prices; incomplete shows price range + "Select Engraving"; disabled/0-stock unbuyable
+    const engravingOptions = [
+      {
+        id: 'opt_eng',
+        name: 'Engraving',
+        values: ['None', 'Name', 'Logo', 'Monogram'],
+        displayType: 'chips' as const,
+      },
+    ];
+    let engravingCombos = vars.generateVariantCombinations(engravingOptions, []);
+    expect(engravingCombos).toHaveLength(4);
+    engravingCombos = engravingCombos.map((c) => {
+      if (c.selections.Engraving === 'None') return { ...c, priceKES: 1000, stock: 5, active: true };
+      if (c.selections.Engraving === 'Name') return { ...c, priceKES: 1500, stock: 2, active: true };
+      if (c.selections.Engraving === 'Monogram') return { ...c, priceKES: 1800, stock: 0, active: true }; // out of stock
+      return { ...c, priceKES: 2200, stock: 3, active: false }; // disabled
+    });
+    const engravingCfg = {
+      options: engravingOptions,
+      combinations: engravingCombos,
+      defaultCombinationKey: engravingCombos[0].key,
+    };
+    const engravingProduct = {
+      id: 'prod-engraving',
+      sellerId: 'seller-eng',
+      sellerName: 'Craft KE',
+      name: 'Leather Wallet',
+      slug: 'leather-wallet',
+      sku: 'WAL-001',
+      categoryId: 'accessories',
+      priceKES: 1000,
+      stock: 10,
+      images: ['https://example.com/wallet.jpg'],
+      freeDelivery: false,
+      status: 'active',
+      live_data: { variantConfig: engravingCfg },
+    };
+
+    const incompleteRes = vars.resolveCombinationForSelections(engravingProduct, engravingCfg, {});
+    expect(incompleteRes.isComplete).toBe(false);
+    expect(incompleteRes.isBuyable).toBe(false);
+    expect(incompleteRes.unavailableReason).toBe('Select Engraving');
+    expect(incompleteRes.priceRangeKES).toEqual({ min: 1000, max: 1500 });
+
+    const exactNone = vars.resolveCombinationForSelections(engravingProduct, engravingCfg, { Engraving: 'None' });
+    expect(exactNone.isBuyable).toBe(true);
+    expect(exactNone.effectivePriceKES).toBe(1000);
+
+    const exactName = vars.resolveCombinationForSelections(engravingProduct, engravingCfg, { Engraving: 'Name' });
+    expect(exactName.isBuyable).toBe(true);
+    expect(exactName.effectivePriceKES).toBe(1500);
+
+    const exactOos = vars.resolveCombinationForSelections(engravingProduct, engravingCfg, { Engraving: 'Monogram' });
+    expect(exactOos.isBuyable).toBe(false);
+
+    const exactDisabled = vars.resolveCombinationForSelections(engravingProduct, engravingCfg, { Engraving: 'Logo' });
+    expect(exactDisabled.isBuyable).toBe(false);
+
+    // 2. 6 option groups -> no hard cap, soft warning only above 100 combos, continue allowed
+    const sixGroups = [
+      { id: 'g1', name: 'Storage', values: ['256GB', '512GB', '1TB'], displayType: 'chips' as const },
+      { id: 'g2', name: 'RAM', values: ['8GB', '16GB', '32GB'], displayType: 'chips' as const },
+      { id: 'g3', name: 'Colour', values: ['Black', 'Silver', 'Blue'], displayType: 'swatch' as const },
+      { id: 'g4', name: 'Warranty', values: ['1 Year', '2 Year'], displayType: 'chips' as const },
+      { id: 'g5', name: 'Region', values: ['Global', 'UK'], displayType: 'chips' as const },
+      { id: 'g6', name: 'Plug', values: ['Type G', 'Type C'], displayType: 'dropdown' as const },
+    ];
+    const warnInfo = vars.shouldWarnTooManyCombinations(sixGroups);
+    expect(warnInfo.count).toBe(216);
+    expect(warnInfo.warn).toBe(true);
+    const all216 = vars.generateVariantCombinations(sixGroups, []);
+    expect(all216).toHaveLength(216);
+
+    // 3. Bulk tools: set all, set by option value (All 1TB = 42000), add +8000 for 16GB, override one combo, copy down, CSV round-trip
+    let bulkCombos = vars.generateVariantCombinations(
+      [
+        { id: 's', name: 'Storage', values: ['512GB', '1TB'], displayType: 'chips' as const },
+        { id: 'r', name: 'RAM', values: ['8GB', '16GB'], displayType: 'chips' as const },
+      ],
+      []
+    );
+    bulkCombos = vars.bulkSetAllPrice(bulkCombos, 30000);
+    bulkCombos = vars.bulkSetPriceByOptionValue(bulkCombos, 'Storage', '1TB', 42000, 'set');
+    bulkCombos = vars.bulkSetPriceByOptionValue(bulkCombos, 'RAM', '16GB', 8000, 'add');
+    const oneTb16 = bulkCombos.find((c) => c.selections.Storage === '1TB' && c.selections.RAM === '16GB')!;
+    expect(oneTb16.priceKES).toBe(50000);
+    // Override one combo manually
+    bulkCombos = bulkCombos.map((c) => (c.key === oneTb16.key ? { ...c, priceKES: 49500, deliveryFeeOverrideKES: 350 } : c));
+    expect(bulkCombos.find((c) => c.key === oneTb16.key)?.priceKES).toBe(49500);
+
+    // CSV export -> import round-trip
+    const laptopOpts = [
+      { id: 's', name: 'Storage', values: ['512GB', '1TB'], displayType: 'chips' as const },
+      { id: 'r', name: 'RAM', values: ['8GB', '16GB'], displayType: 'chips' as const },
+    ];
+    const csv = vars.exportVariantsToCsv(laptopOpts, bulkCombos);
+    const blankTarget = vars.generateVariantCombinations(laptopOpts, []);
+    const imported = vars.importVariantsFromCsv(csv, laptopOpts, blankTarget);
+    expect(imported.error).toBeUndefined();
+    expect(imported.updatedCount).toBe(4);
+    expect(imported.combinations.find((c) => c.key === oneTb16.key)?.priceKES).toBe(49500);
+    expect(imported.combinations.find((c) => c.key === oneTb16.key)?.deliveryFeeOverrideKES).toBe(350);
+
+    // Checkout math honors exact combo price & delivery fee override
+    const prodMap = new Map<string, CanonicalProductRef>([
+      [
+        'prod-laptop',
+        {
+          id: 'prod-laptop',
+          sellerId: 'seller-lap',
+          sellerName: 'Tech Hub',
+          name: 'Pro Laptop',
+          slug: 'pro-laptop',
+          sku: 'LAP-BASE',
+          categoryId: 'electronics',
+          priceKES: 30000,
+          stock: 10,
+          images: ['https://example.com/lap.jpg'],
+          freeDelivery: false,
+          status: 'active',
+          live_data: {
+            variantConfig: {
+              options: laptopOpts,
+              combinations: imported.combinations,
+            },
+          },
+        },
+      ],
+    ]);
+    const breakdown = computeMultivendorBreakdown({
+      items: [{ productId: 'prod-laptop', quantity: 1, selectedVariation: 'Storage: 1TB, RAM: 16GB' }],
+      productsById: prodMap,
+      deliveryMethod: 'standard',
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(breakdown.subtotalKES).toBe(49500);
+    expect(breakdown.deliveryFeeKES).toBe(350);
+
+    // 4. Save template, clone to new listing, edit values without mutating saved template
+    const template = {
+      id: 'vtpl_1',
+      name: 'My Laptop Options',
+      options: laptopOpts,
+      defaultRules: [{ key: oneTb16.key, priceKES: 49500, stock: 5, active: true }],
+      updatedAt: Date.now(),
+    };
+    const cloned = vars.cloneTemplateToListingOptions(template);
+    cloned.options[0].values.push('2TB');
+    expect(template.options[0].values).toEqual(['512GB', '1TB']);
+    expect(cloned.options[0].values).toEqual(['512GB', '1TB', '2TB']);
+
+    // 5. Preset ignored, fully custom options + automatic >8 values searchable dropdown rule
+    expect(vars.getEffectiveDisplayType({ id: 'x', name: 'Edition', values: Array.from({ length: 10 }, (_, i) => `V${i}`), displayType: 'chips' })).toBe('dropdown');
+
+    // Admin read-only flagger catches abusive terms & bait pricing
+    const flagged = vars.auditProductVariantsForAdmin({
+      priceKES: 25000,
+      live_data: {
+        variantConfig: {
+          options: [{ id: 'a', name: 'Type', values: ['Normal', 'Counterfeit'], displayType: 'chips' }],
+          combinations: [
+            { key: 'Type=Normal', selections: { Type: 'Normal' }, priceKES: 25000, active: true },
+            { key: 'Type=Counterfeit', selections: { Type: 'Counterfeit' }, priceKES: 100, active: true },
+          ],
+        },
+      },
+    });
+    expect(flagged.flagged).toBe(true);
+    expect(flagged.issues.some((i) => i.type === 'abusive_term')).toBe(true);
+    expect(flagged.issues.some((i) => i.type === 'bait_pricing')).toBe(true);
+  });
+
+  it('63. Unified seller menu state bug fix: guest, buyer, pending, approved_live (@cayotech), pending changes badge, suspended, rejected, duplicate handle guard', async () => {
+    const sell = await import('../src/lib/sellApplicationStatus.ts');
+
+    // Guest
+    const guest = sell.resolveSellPageStatus({ isAuthenticated: false });
+    const guestMenu = sell.buildSellerMenuConfig(guest);
+    expect(guest.sellerStatus).toBe('none');
+    expect(guestMenu.showBecomeSeller).toBe(true);
+    expect(guestMenu.items.map((i) => i.label)).toEqual(['Become Seller']);
+
+    // Buyer only
+    const buyer = sell.resolveSellPageStatus({ isAuthenticated: true, userProfile: { uid: 'b1' } });
+    expect(buyer.sellerStatus).toBe('none');
+    expect(sell.buildSellerMenuConfig(buyer).showBecomeSeller).toBe(true);
+
+    // Pending application
+    const pending = sell.resolveSellPageStatus({
+      isAuthenticated: true,
+      applications: [{ id: 'a1', category: 'seller', status: 'pending', businessName: 'NewShop', createdAt: new Date() } as any],
+    });
+    const pendingMenu = sell.buildSellerMenuConfig(pending);
+    expect(pending.sellerStatus).toBe('pending');
+    expect(pendingMenu.showBecomeSeller).toBe(false);
+    expect(pendingMenu.items[0].label).toBe('Seller Application Pending');
+
+    // Approved live seller (CayoTech @cayotech) — NEVER shows Become Seller
+    const live = sell.resolveSellPageStatus({
+      isAuthenticated: true,
+      sellerDoc: { id: 'u-cayo', ownerId: 'u-cayo', storeName: 'CayoTech', slug: 'cayotech', status: 'approved' },
+    });
+    const liveMenu = sell.buildSellerMenuConfig(live);
+    expect(live.sellerStatus).toBe('approved_live');
+    expect(live.shopHandle).toBe('@cayotech');
+    expect(liveMenu.showBecomeSeller).toBe(false);
+    expect(liveMenu.showSellerSection).toBe(true);
+    expect(liveMenu.items.map((i) => i.label)).toEqual([
+      'Seller Dashboard',
+      'Add a Product',
+      'My Products',
+      'Seller Orders',
+      'Go to My Shop (@cayotech)',
+      'Edit Shop',
+    ]);
+    expect(liveMenu.items.some((i) => /become seller/i.test(i.label))).toBe(false);
+
+    // Approved live with pending changes -> badge on Edit Shop only
+    const livePendingChanges = sell.resolveSellPageStatus({
+      isAuthenticated: true,
+      sellerDoc: {
+        id: 'u-cayo',
+        ownerId: 'u-cayo',
+        storeName: 'CayoTech',
+        slug: 'cayotech',
+        status: 'approved_with_pending_changes',
+        hasPendingChanges: true,
+      },
+    });
+    const pendingEditMenu = sell.buildSellerMenuConfig(livePendingChanges);
+    expect(pendingEditMenu.items.find((i) => i.id === 'edit_shop')?.badge).toBe('Changes pending approval');
+    expect(pendingEditMenu.items.filter((i) => Boolean(i.badge))).toHaveLength(1);
+
+    // Suspended
+    const susp = sell.resolveSellPageStatus({
+      isAuthenticated: true,
+      sellerDoc: { id: 'u-s', storeName: 'BadShop', status: 'suspended' },
+    });
+    const suspMenu = sell.buildSellerMenuConfig(susp);
+    expect(susp.sellerStatus).toBe('suspended');
+    expect(suspMenu.showBecomeSeller).toBe(false);
+    expect(suspMenu.items[0].label).toBe('Seller Status: Suspended');
+
+    // Rejected
+    const rej = sell.resolveSellPageStatus({
+      isAuthenticated: true,
+      sellerDoc: { id: 'u-r', storeName: 'TryAgain', status: 'rejected' },
+    });
+    const rejMenu = sell.buildSellerMenuConfig(rej);
+    expect(rej.sellerStatus).toBe('rejected');
+    expect(rejMenu.showBecomeSeller).toBe(false);
+    expect(rejMenu.items[0].label).toBe('Seller Status: Rejected');
+
+    // Duplicate handle guard
+    const existingStores = [{ id: 's1', ownerId: 'other', storeName: 'CayoTech', slug: 'cayotech' }];
+    expect(sell.isShopHandleTaken('CayoTech', existingStores, 'new-user')).toBe(true);
+    expect(sell.isShopHandleTaken('CayoTech', existingStores, 'other')).toBe(false);
+    expect(sell.isShopHandleTaken('FreshTech', existingStores, 'new-user')).toBe(false);
+  });
+
+  it('64. Two-mode delivery strict flow: cannot skip Arrived, buyer confirm gating, pickup code, 24h reminders (max 2), 48h auto-complete, privacy-safe push area', async () => {
+    const flow = await import('../src/lib/deliveryFlow.ts');
+
+    // Cannot skip Arrived (Home Delivery)
+    expect(
+      flow.canAdvanceDeliveryStatus({
+        mode: 'home_delivery',
+        currentStatus: 'out_for_delivery',
+        nextStatus: 'buyer_confirmed',
+      }).allowed
+    ).toBe(false);
+    expect(
+      flow.canAdvanceDeliveryStatus({
+        mode: 'home_delivery',
+        currentStatus: 'out_for_delivery',
+        nextStatus: 'arrived',
+        locationConfirmed: false,
+      }).allowed
+    ).toBe(false);
+    expect(
+      flow.canAdvanceDeliveryStatus({
+        mode: 'home_delivery',
+        currentStatus: 'out_for_delivery',
+        nextStatus: 'arrived',
+        locationConfirmed: true,
+      }).allowed
+    ).toBe(true);
+
+    // Cannot skip Arrived at Pickup Station
+    expect(
+      flow.canAdvanceDeliveryStatus({
+        mode: 'pickup_station',
+        currentStatus: 'on_way_to_station',
+        nextStatus: 'ready_for_pickup',
+      }).allowed
+    ).toBe(false);
+    expect(flow.canBuyerConfirmReceipt('home_delivery', 'out_for_delivery')).toBe(false);
+    expect(flow.canBuyerConfirmReceipt('home_delivery', 'arrived')).toBe(true);
+    expect(flow.canBuyerConfirmReceipt('pickup_station', 'on_way_to_station')).toBe(false);
+    expect(flow.canBuyerConfirmReceipt('pickup_station', 'ready_for_pickup')).toBe(true);
+
+    // 6-digit pickup code
+    const code = flow.generateUniquePickupCode('ORD-12345', 'salt');
+    expect(code).toMatch(/^\d{6}$/);
+
+    // 24h Arrived reminders capped at 2
+    const t0 = 1_700_000_000_000;
+    const h25 = 25 * 60 * 60 * 1000;
+    expect(flow.shouldSendArrivedReminder({ arrivedAtMs: t0, nowMs: t0 + h25, remindersSent: 0, buyerConfirmed: false, collected: false })).toBe(true);
+    expect(flow.shouldSendArrivedReminder({ arrivedAtMs: t0, nowMs: t0 + h25 * 3, remindersSent: 2, lastReminderAtMs: t0 + h25, buyerConfirmed: false, collected: false })).toBe(false);
+
+    // 48h auto-complete requires proof and no dispute
+    const h49 = 49 * 60 * 60 * 1000;
+    expect(flow.shouldAutoCompleteOrder({ arrivedAtMs: t0, nowMs: t0 + h49, hasProofUploaded: false, hasDispute: false, alreadyConfirmed: false })).toBe(false);
+    expect(flow.shouldAutoCompleteOrder({ arrivedAtMs: t0, nowMs: t0 + h49, hasProofUploaded: true, hasDispute: true, alreadyConfirmed: false })).toBe(false);
+    expect(flow.shouldAutoCompleteOrder({ arrivedAtMs: t0, nowMs: t0 + h49, hasProofUploaded: true, hasDispute: false, alreadyConfirmed: false })).toBe(true);
+
+    // Privacy-safe area label (never includes full street address)
+    const homeLabel = flow.buildSafeDeliveryAreaLabel({ mode: 'home_delivery', areaEstate: 'Kilimani', town: 'Nairobi' });
+    expect(homeLabel).toBe('Kilimani, Nairobi');
+    expect(flow.buildSafeDeliveryAreaLabel({ mode: 'pickup_station', stationName: 'CBD Drop Point', town: 'Nairobi' })).toBe('CBD Drop Point, Nairobi');
+  });
+
+  it('65. Notification centre engine: price drop >=5% 1/week, cart 24h once, quiet hours, promo defaults OFF, grouping, 90-day read prune preserves security, push preview privacy', async () => {
+    const ne = await import('../src/lib/notificationsEngine.ts');
+
+    // Price drop rule: >=5% eligible, <5% skipped, repeat within 7d skipped
+    const now = 1_750_000_000_000;
+    expect(ne.isPriceDropEligible({ oldPriceKES: 10000, newPriceKES: 9000, nowMs: now })).toBe(true);
+    expect(ne.isPriceDropEligible({ oldPriceKES: 10000, newPriceKES: 9800, nowMs: now })).toBe(false);
+    expect(ne.isPriceDropEligible({ oldPriceKES: 10000, newPriceKES: 8500, lastSentAtMs: now - 2 * 24 * 60 * 60 * 1000, nowMs: now })).toBe(false);
+
+    // Cart reminder: after 24h, once only
+    expect(ne.isCartReminderEligible({ cartUpdatedAtMs: now - 25 * 60 * 60 * 1000, alreadyRemindedForCart: false, nowMs: now })).toBe(true);
+    expect(ne.isCartReminderEligible({ cartUpdatedAtMs: now - 25 * 60 * 60 * 1000, alreadyRemindedForCart: true, nowMs: now })).toBe(false);
+
+    // Defaults: promo push/email OFF, quiet hours 22-7
+    expect(ne.DEFAULT_NOTIFICATION_PREFERENCES.promotions.push).toBe(false);
+    expect(ne.DEFAULT_NOTIFICATION_PREFERENCES.promotions.email).toBe(false);
+
+    // Quiet hours blocks push for non-arrived promo/products, keeps in-app, allows Arrived & Security push
+    const productNight = ne.evaluateNotificationDelivery({
+      category: 'products',
+      preferences: ne.DEFAULT_NOTIFICATION_PREFERENCES,
+      currentHour24: 23,
+    });
+    expect(productNight.deliverInApp).toBe(true);
+    expect(productNight.deliverPush).toBe(false);
+
+    const arrivedNight = ne.evaluateNotificationDelivery({
+      category: 'orders',
+      isArrived: true,
+      preferences: ne.DEFAULT_NOTIFICATION_PREFERENCES,
+      currentHour24: 23,
+    });
+    expect(arrivedNight.deliverInApp).toBe(true);
+    expect(arrivedNight.deliverPush).toBe(true);
+
+    const securityNight = ne.evaluateNotificationDelivery({
+      category: 'account',
+      isSecurity: true,
+      preferences: ne.DEFAULT_NOTIFICATION_PREFERENCES,
+      currentHour24: 2,
+    });
+    expect(securityNight.deliverInApp).toBe(true);
+    expect(securityNight.deliverEmail).toBe(true);
+    expect(securityNight.deliverPush).toBe(true);
+
+    // Grouping multiple price drops
+    const grouped = ne.groupNotificationsForCentre([
+      { id: 'n1', userId: 'u', title: 'Price drop on Phone', body: 'Now KES 10,000', type: 'promo', channel: 'in_app', read: false, createdAt: now - 1000 },
+      { id: 'n2', userId: 'u', title: 'Price drop on Case', body: 'Now KES 500', type: 'promo', channel: 'in_app', read: false, createdAt: now - 2000 },
+      { id: 'n3', userId: 'u', title: 'Price drop on Watch', body: 'Now KES 3,000', type: 'promo', channel: 'in_app', read: true, createdAt: now - 3000 },
+    ] as any);
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0].isGroup).toBe(true);
+    expect(grouped[0].title).toBe('3 price drops in Saved Items');
+
+    // 90-day read auto-prune keeps security & unread items
+    const oldMs = now - 100 * 24 * 60 * 60 * 1000;
+    const pruned = ne.pruneExpiredReadNotifications(
+      [
+        { id: 'old-read', userId: 'u', title: 'Promo', body: 'Old deal', type: 'promo', channel: 'in_app', read: true, createdAt: oldMs },
+        { id: 'old-sec', userId: 'u', title: 'Security alert: Password changed', body: 'Changed', type: 'system', channel: 'in_app', read: true, createdAt: oldMs },
+        { id: 'old-unread', userId: 'u', title: 'Order update', body: 'Unread', type: 'order', channel: 'in_app', read: false, createdAt: oldMs },
+      ] as any,
+      now
+    );
+    expect(pruned.map((i) => i.id)).toEqual(['old-sec', 'old-unread']);
+
+    // Safe push preview strips full home address & OTP/password
+    const preview = ne.buildSafePushPreview(
+      'Arrived at Apt 4B Rose Ave Kilimani. OTP: 987654',
+      'Apt 4B Rose Ave Kilimani'
+    );
+    expect(preview).not.toContain('Apt 4B Rose Ave Kilimani');
+    expect(preview).not.toContain('987654');
+    expect(preview).toContain('your delivery area');
+  });
+
+  it('66. Bonlee rebrand, 6% + 6% escrow math, 15 policy pages, trust row, checkout checkbox, and Order Complete modal', async () => {
+    const brand = await import('../src/lib/bonleeBrand');
+    const policies = await import('../src/data/bonleePolicies');
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    expect(brand.BONLEE_BRAND.name).toBe('Bonlee');
+    expect(brand.BONLEE_BRAND.website).toBe('https://www.bonlee.co.ke');
+    expect(brand.BONLEE_BRAND.email).toBe('c-care@bonlee.co.ke');
+    expect(brand.BONLEE_BRAND.phoneDisplay).toBe('+254 111 296 955');
+
+    // Exact worked example: KES 1,000 product + KES 200 delivery
+    const ex = brand.computeBonleeEscrowBreakdown({
+      productAmountKES: 1000,
+      deliveryFeeKES: 200,
+    });
+    expect(ex.totalPaidKES).toBe(1200);
+    expect(ex.productCommissionKES).toBe(60);
+    expect(ex.shippingCommissionKES).toBe(12);
+    expect(ex.totalCommissionKES).toBe(72);
+    expect(ex.sellerProductPayoutKES).toBe(940);
+    expect(ex.sellerDeliveryPayoutKES).toBe(188);
+    expect(ex.sellerNetPayoutKES).toBe(1128);
+
+    // All 15 top-level policy pages exist with Last updated date and contact info
+    expect(policies.BONLEE_POLICY_DOCS.length).toBe(15);
+    const appSrc = readSrc('src/App.tsx');
+    for (const p of brand.BONLEE_POLICY_PATHS) {
+      expect(appSrc).toContain(`path="${p}"`);
+    }
+    expect(appSrc).toContain('CookieConsentBanner');
+
+    // Product trust row & Checkout escrow card/checkbox & Order Complete modal
+    expect(readSrc('src/components/products/BonleeProductTrust.tsx')).toContain('Buyer Protection');
+    expect(readSrc('src/components/products/BonleeProductTrust.tsx')).toContain('Visit Seller Shop');
+    expect(readSrc('src/pages/CheckoutPage.tsx')).toContain('Secure payment held by Bonlee');
+    expect(readSrc('src/pages/CheckoutPage.tsx')).toContain('agreedBonleePolicies');
+    expect(readSrc('src/components/orders/OrderCompleteModal.tsx')).toContain('Mark order Complete?');
+    expect(readSrc('src/components/orders/OrderCompleteModal.tsx')).toContain('Open Dispute');
+    expect(readSrc('src/components/orders/OrderCompleteModal.tsx')).toContain('Yes Complete Order');
+
+    // SEO & Manifest rebranded
+    expect(readSrc('index.html')).toContain('Bonlee | Affordable Online Shopping in Kenya');
+    expect(readSrc('public/manifest.json')).toContain('"name": "Bonlee"');
+    expect(readSrc('server.ts')).toContain('https://www.bonlee.co.ke');
+    expect(readSrc('server.ts')).toContain('Disallow: /checkout');
+    expect(readSrc('server.ts')).toContain('/seller-fees');
+  });
+
+  it('67. Bonlee Seller Dashboard includes 9 KPI cards, Money Held explanation, 6% + 6% order breakdown, CSV export, and blocks seller completing orders', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const panelSrc = readSrc('src/components/seller/BonleeSellerDashboardPanels.tsx');
+    const sellerPageSrc = readSrc('src/pages/SellerDashboardPage.tsx');
+
+    for (const cardLabel of [
+      "Today's Orders",
+      'Orders to Deliver',
+      'Money Held by Bonlee',
+      'Ready for Payout',
+      'Total Payouts',
+      'Products Live',
+      'Low Stock',
+      'Seller Rating',
+      'Disputes Open',
+    ]) {
+      expect(panelSrc).toContain(cardLabel);
+    }
+    expect(panelSrc).toContain('6% product commission');
+    expect(panelSrc).toContain('6% shipping commission');
+    expect(panelSrc).toContain('Download CSV');
+    expect(panelSrc).toContain('Only the buyer (or Bonlee Support after a dispute/investigation) can mark an order Complete');
+    expect(sellerPageSrc).toContain('BonleeSellerHomePanel');
+    expect(sellerPageSrc).toContain('BonleeSellerOrderBreakdownBar');
+    expect(sellerPageSrc).toContain('BonleeSellerPayoutStatementPanel');
+    // Seller allowed buttons no longer include Picked by Buyer
+    expect(sellerPageSrc).toContain("['Confirmed', 'Processing', 'Ready for Pickup', 'In Transit', 'Delivered', 'Cancelled']");
+  });
+
+  it('68. Bonlee Admin Escrow, Buyer Account Overview, exact Order Complete modal, and Checkout noindex/copy', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    const adminPanel = readSrc('src/components/admin/BonleeAdminEscrowPanel.tsx');
+    expect(adminPanel).toContain('Money Held in Escrow');
+    expect(adminPanel).toContain('Product Comm (6%)');
+    expect(adminPanel).toContain('Shipping Comm (6%)');
+    expect(adminPanel).toContain('Export Escrow CSV');
+    expect(readSrc('src/pages/AdminDashboardPage.tsx')).toContain('BonleeAdminEscrowPanel');
+
+    const buyerStrip = readSrc('src/components/orders/BonleeBuyerAccountPanels.tsx');
+    expect(buyerStrip).toContain('on the way');
+    expect(buyerStrip).toContain('Confirm Receipt');
+    expect(buyerStrip).toContain('No action needed');
+    expect(buyerStrip).toContain('Buyer Protection: Money held safely by Bonlee');
+    expect(buyerStrip).toContain('BONLEE_BRAND.email');
+    expect(readSrc('src/pages/CustomerDashboardPage.tsx')).toContain('BonleeBuyerOverviewStrip');
+
+    const modalSrc = readSrc('src/components/orders/OrderCompleteModal.tsx');
+    expect(modalSrc).toContain('Confirm you received correct item in good condition.');
+    expect(modalSrc).toContain('Open Dispute');
+    expect(modalSrc).toContain('Yes Complete Order');
+
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    expect(checkoutSrc).toContain('noindex');
+    expect(checkoutSrc).toContain('You pay Bonlee product + delivery. We hold the money safely.');
+    expect(checkoutSrc).toContain('No extra delivery payment to seller');
+    expect(checkoutSrc).toContain('Send me offers by SMS/WhatsApp/email');
+    expect(checkoutSrc).toContain('with M-Pesa');
+    expect(checkoutSrc).toContain('Enter M-Pesa PIN on your phone only.');
+  });
+
+  it('69. Homepage corrections, Cart-only naming, /basket redirect, real-only ratings, and Admin Earned vs Expected commission', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    const headerSrc = readSrc('src/components/layout/Header.tsx');
+    expect(headerSrc).not.toContain('KenyaFlagIcon');
+    expect(headerSrc).not.toContain('navigate(-1)');
+    expect(headerSrc).not.toContain('navigate(1)');
+    expect(headerSrc).not.toContain('>All Products<');
+    expect(headerSrc).toContain('Track Order');
+    expect(headerSrc).toContain('Popular searches');
+    expect(headerSrc).toContain('More');
+    expect(headerSrc).toContain('Need help finding it? WhatsApp');
+
+    const footerSrc = readSrc('src/components/layout/Footer.tsx');
+    expect(footerSrc).not.toContain('Pay with M-Pesa');
+    expect(footerSrc).not.toContain('Money held by Bonlee until order Complete');
+    expect(footerSrc).not.toContain('Seller delivers, delivery paid through Bonlee checkout');
+    expect(footerSrc).not.toContain('Seller Fees (6% + 6%)');
+    expect(footerSrc).not.toContain('Seller Terms');
+    expect(footerSrc).not.toContain('Legal Business Name');
+    expect(footerSrc).toContain('© {year} Bonlee · Affordable Online Shopping in Kenya');
+    expect(footerSrc).toContain('new Date().getFullYear()');
+
+    const cardSrc = readSrc('src/components/products/ProductCard.tsx');
+    expect(cardSrc).toContain('Sold by ');
+    expect(cardSrc).toContain('New Product');
+    expect(cardSrc).not.toContain('product.ratingAvg ?? 4.5');
+
+    const homeSrc = readSrc('src/pages/HomePage.tsx');
+    expect(homeSrc).toContain('Load More Products');
+    expect(homeSrc).not.toContain('Showing {visibleBestSellers.length} of {bestSellersAll.length} products');
+    expect(homeSrc).not.toContain('Showing {visibleOffers.length} of {products.length} products');
+    expect(readSrc('src/components/admin/WpDataTable.tsx')).not.toContain('{sortedRows.length} items');
+    expect(homeSrc).toContain('View All');
+
+    expect(readSrc('src/components/common/CookieConsentBanner.tsx')).not.toMatch(/\bbasket\b/i);
+    expect(readSrc('src/data/bonleePolicies.ts')).not.toMatch(/\bbasket/i);
+    expect(readSrc('src/App.tsx')).toContain('path="/basket"');
+    expect(readSrc('server.ts')).toContain("res.redirect(301, '/cart')");
+
+    const adminPanel = readSrc('src/components/admin/BonleeAdminEscrowPanel.tsx');
+    expect(adminPanel).toContain('Commission Earned Today');
+    expect(adminPanel).toContain('Commission Earned Month');
+    expect(adminPanel).toContain('Commission Earned Total');
+    expect(adminPanel).toContain('Expected Comm (Held)');
+    expect(adminPanel).toContain('Paid Out to Sellers');
+    expect(adminPanel).toContain('Print / PDF');
+
+    const commPage = readSrc('src/components/admin/WpFinanceAndLogisticsPages.tsx');
+    expect(commPage).not.toContain('delivery excluded');
+    expect(commPage).toContain('Earned Comm (Total)');
+    expect(commPage).toContain('Expected (Held Orders)');
+
+    const orderDetail = readSrc('src/components/admin/WpMarketplaceTables.tsx');
+    expect(orderDetail).toContain('Sold by {sub.sellerName}');
+    expect(orderDetail).toContain('shipping ({formatKES(shipComm)})');
+  });
+
+  it('70. Corrected About, Delivery, Payment Protection, no auto-complete, COD copy, hidden public commission, and Seller Terms acceptance', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    const policiesSrc = readSrc('src/data/bonleePolicies.ts');
+    expect(policiesSrc).toContain("title: 'About Bonlee Marketplace'");
+    expect(policiesSrc).toContain('Bonlee Official Store may sell products directly on the platform with an Official Store badge');
+    expect(policiesSrc).not.toContain('configurable by Bonlee Admin');
+    expect(policiesSrc).not.toContain('admin-configured');
+    expect(policiesSrc).not.toContain('Cash on Delivery is disabled for escrow-protected orders');
+    expect(policiesSrc).toContain('Cash on Delivery is not available for now.');
+    expect(policiesSrc).toContain('Bonlee sets delivery zones, delivery addresses/areas, and delivery prices depending on zone.');
+    expect(policiesSrc).toContain('There is no auto-complete order and no auto-complete period on Bonlee.');
+    expect(policiesSrc).toContain('const LEGAL_ENTITY = BONLEE_BRAND.name;');
+
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    expect(checkoutSrc).not.toContain('auto-complete period ends');
+    expect(checkoutSrc).toContain('I understand Bonlee holds payment until I mark order Complete with no open dispute.');
+
+    const productTrustSrc = readSrc('src/components/products/BonleeProductTrust.tsx');
+    expect(productTrustSrc).not.toContain('auto-complete period ends');
+
+    const sellerPanelsSrc = readSrc('src/components/seller/BonleeSellerDashboardPanels.tsx');
+    expect(sellerPanelsSrc).not.toContain('auto-complete ends');
+    expect(sellerPanelsSrc).not.toContain('auto-complete system');
+
+    const richFormSrc = readSrc('src/components/seller/RichProductForm.tsx');
+    expect(richFormSrc).toContain('Sellers do not set delivery fees.');
+    expect(richFormSrc).toContain('Sellers do not enter delivery fees.');
+
+    const sellSrc = readSrc('src/pages/SellOnboardingPage.tsx');
+    expect(sellSrc).toContain('I have read and accept Seller Terms');
+    expect(sellSrc).toContain('I accept Seller Fees');
+    expect(sellSrc).toContain('I accept Prohibited Items and marketplace policies');
+    expect(sellSrc).toContain('!allPoliciesAccepted');
+    expect(sellSrc).toContain('SELLER_POLICY_VERSION');
+
+    expect(readSrc('src/data/seedCatalog.ts')).not.toContain('Cash on Delivery is disabled');
+    expect(readSrc('src/data/seedCatalog.ts')).not.toContain('faq-commission-rates');
+    expect(readSrc('src/lib/notificationsEngine.ts')).not.toContain('auto-completes soon');
+  });
+
+  it('71. Changes to Terms and Policies clause on all policies, version/date display, checkout notice, and admin version history', async () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const { BONLEE_POLICY_DOCS, BONLEE_POLICY_VERSION, renderPolicyDocToText } = await import(
+      '../src/data/bonleePolicies'
+    );
+
+    expect(BONLEE_POLICY_DOCS.length).toBeGreaterThanOrEqual(14);
+    for (const doc of BONLEE_POLICY_DOCS) {
+      expect(doc.version).toBe(BONLEE_POLICY_VERSION);
+      expect(doc.lastUpdated.length).toBeGreaterThan(4);
+      const clause = doc.sections.find((s) => s.heading === 'Changes to Terms and Policies');
+      expect(clause, `Missing Changes to Terms and Policies on /${doc.slug}`).toBeTruthy();
+      const joined = `${clause!.paragraphs.join(' ')} ${(clause!.bullets || []).join(' ')}`;
+      expect(joined).toContain('without prior warning or prior notice');
+      expect(joined).toContain('take effect immediately');
+      expect(joined).toContain('continuously read and review');
+      expect(joined).toContain('stop using Bonlee');
+      expect(joined).toContain('Orders already placed and paid remain governed');
+      expect(joined).toContain('mandatory rights under Kenyan law');
+      expect(joined).toContain('re-accept materially updated seller policies');
+      expect(renderPolicyDocToText(doc)).toContain(`Version: ${doc.version}`);
+    }
+
+    const cmsViewSrc = readSrc('src/pages/CmsPageView.tsx');
+    expect(cmsViewSrc).toContain('Last updated: {bonleePolicy.lastUpdated} · Version {bonleePolicy.version}');
+    expect(cmsViewSrc).toContain('Version {BONLEE_POLICY_VERSION}');
+    expect(cmsViewSrc).not.toContain('changeSummary');
+
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    expect(checkoutSrc).toContain(
+      'By placing this order, you agree to Bonlee Terms and Policies as updated and posted on bonlee.co.ke. Please read them regularly.'
+    );
+
+    const sellSrc = readSrc('src/pages/SellOnboardingPage.tsx');
+    expect(sellSrc).toContain('Changes to Terms and Policies:');
+    expect(sellSrc).toContain('re-accept materially updated seller policies');
+
+    const sellerPanelsSrc = readSrc('src/components/seller/BonleeSellerDashboardPanels.tsx');
+    expect(sellerPanelsSrc).toContain('Policy Version {BONLEE_POLICY_VERSION} — review regularly.');
+
+    const adminCmsSrc = readSrc('src/components/admin/WebsiteCmsTab.tsx');
+    expect(adminCmsSrc).toContain('versionHistory: nextHistory');
+    expect(adminCmsSrc).toContain('Internal change summary (admin only');
+
+    // No conflicting advance-notice wording in policy source or views
+    for (const rel of ['src/data/bonleePolicies.ts', 'src/pages/CmsPageView.tsx', 'src/pages/CheckoutPage.tsx']) {
+      expect(readSrc(rel)).not.toMatch(/we will notify you before|30 days notice|advance notice|email notice|changes apply only after/i);
+    }
+
+    // Still Cart-only everywhere in policy files
+    expect(readSrc('src/data/bonleePolicies.ts')).not.toMatch(/\bbasket\b/i);
+  });
+
+  it('72. Checkout trust fixes: unified pickup fee math, promo rules, Kenyan phone validation, slim checkout header, colour cleanup, and action cards', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+    // 1. Unified pickup fee default = KSh 100 per seller shipment
+    expect(DEFAULT_MARKETPLACE_SETTINGS.pickupBaseFeeKES).toBe(100);
+    const productsById = new Map<string, CanonicalProductRef>([
+      [
+        'p-a',
+        {
+          id: 'p-a',
+          sellerId: 'seller-1',
+          sellerName: 'CayoTech',
+          name: 'Phone A',
+          slug: 'phone-a',
+          sku: 'PA-1',
+          categoryId: 'phones',
+          priceKES: 50000,
+          stock: 10,
+          images: [],
+          freeDelivery: false,
+          status: 'active',
+        },
+      ],
+      [
+        'p-b',
+        {
+          id: 'p-b',
+          sellerId: 'seller-2',
+          sellerName: 'Nairobi Gear',
+          name: 'Accessory B',
+          slug: 'accessory-b',
+          sku: 'PB-1',
+          categoryId: 'accessories',
+          priceKES: 27497,
+          stock: 10,
+          images: [],
+          freeDelivery: false,
+          status: 'active',
+        },
+      ],
+    ]);
+
+    const items = [
+      { productId: 'p-a', quantity: 1 },
+      { productId: 'p-b', quantity: 1 },
+    ];
+
+    // No promo: Subtotal 77,497 + Pickup (2 shipments) 200 = Total 77,697
+    const baseBreakdown = computeMultivendorBreakdown({
+      items,
+      productsById,
+      deliveryMethod: 'pickup',
+      deliveryMethodCode: 'pickup_station',
+      settings: { ...DEFAULT_MARKETPLACE_SETTINGS, pickupBaseFeeKES: undefined },
+    });
+    expect(baseBreakdown.subtotalKES).toBe(77497);
+    expect(baseBreakdown.deliveryFeeKES).toBe(200);
+    expect(baseBreakdown.sellerGroups.map((g) => g.deliveryFeeKES)).toEqual([100, 100]);
+    expect(baseBreakdown.discountKES).toBe(0);
+    expect(baseBreakdown.totalKES).toBe(77697);
+
+    // With ADBAY10 (-10%): Subtotal 77,497 - Discount 7,750 + Pickup 200 = 69,947
+    const promoBreakdown = computeMultivendorBreakdown({
+      items,
+      productsById,
+      deliveryMethod: 'pickup',
+      deliveryMethodCode: 'pickup_station',
+      coupon: {
+        code: 'ADBAY10',
+        discountType: 'percent',
+        discountValue: 10,
+        minSpendKES: 1000,
+        active: true,
+      },
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(promoBreakdown.subtotalKES).toBe(77497);
+    expect(promoBreakdown.discountKES).toBe(7750);
+    expect(promoBreakdown.deliveryFeeKES).toBe(200);
+    expect(promoBreakdown.totalKES).toBe(69947);
+
+    // Inactive coupon leaves total unchanged
+    const inactivePromoBreakdown = computeMultivendorBreakdown({
+      items,
+      productsById,
+      deliveryMethod: 'pickup',
+      deliveryMethodCode: 'pickup_station',
+      coupon: {
+        code: 'ADBAY10',
+        discountType: 'percent',
+        discountValue: 10,
+        minSpendKES: 1000,
+        active: false,
+      },
+      settings: DEFAULT_MARKETPLACE_SETTINGS,
+    });
+    expect(inactivePromoBreakdown.discountKES).toBe(0);
+    expect(inactivePromoBreakdown.totalKES).toBe(77697);
+
+    // Unavailable home delivery is never labelled FREE and carries clear reason
+    const unavailableOpts = getAvailableDeliveryOptionsForGroup({
+      sellerId: 'seller-1',
+      sellerName: 'CayoTech',
+      subtotalKES: 5000,
+      products: [
+        {
+          product: {
+            id: 'p-a',
+            sellerId: 'seller-1',
+            sellerName: 'CayoTech',
+            name: 'Phone A',
+            slug: 'phone-a',
+            sku: 'PA-1',
+            categoryId: 'phones',
+            priceKES: 5000,
+            stock: 5,
+            images: [],
+            freeDelivery: false,
+            status: 'active',
+          } as never,
+          quantity: 1,
+        },
+      ],
+      store: {
+        id: 'seller-1',
+        live_data: {
+          deliveryConfig: {
+            homeDeliveryEnabled: true,
+            homeDeliveryFeeKES: 0,
+            homeDeliveryAreas: ['Kisumu'],
+            pickupStationEnabled: true,
+          },
+        },
+      } as never,
+      courierFeeKES: 250,
+      pickupStationFeeKES: 100,
+      pickupStationAvailable: true,
+      buyerTown: 'Embakasi',
+      buyerCounty: 'Nairobi',
+    });
+    const homeOpt = unavailableOpts.find((o) => o.code === 'home_delivery');
+    expect(homeOpt?.available).toBe(false);
+    expect(homeOpt?.isFree).toBe(false);
+    expect(homeOpt?.shortLabel).toBe('Unavailable');
+    expect(homeOpt?.unavailableReason).toBe(
+      'Home delivery not available in Embakasi for this seller. Try Pickup Station.'
+    );
+
+    // 2. Kenyan phone validation & owner-facing display format
+    expect(isValidKenyanPhone('0717123250')).toBe(true);
+    expect(isValidKenyanPhone('+254717123250')).toBe(true);
+    expect(isValidKenyanPhone('0111296955')).toBe(true);
+    expect(isValidKenyanPhone('12345')).toBe(false);
+    expect(isValidKenyanPhone('0817123250')).toBe(false);
+    expect(formatKenyanPhoneDisplay('0717123250')).toBe('0717 123 250');
+    expect(formatKenyanPhoneDisplay('+254717123250')).toBe('0717 123 250');
+
+    // 3. Header cleanup: slim checkout header, short top banner, categories hidden on /account
+    const headerSrc = readSrc('src/components/layout/Header.tsx');
+    expect(headerSrc).toContain('Pay with M-Pesa • Buyer Protection');
+    expect(headerSrc).toContain('Secure Checkout');
+    expect(headerSrc).toContain("location.pathname === '/checkout'");
+    expect(headerSrc).toContain("location.pathname === '/account'");
+    expect(headerSrc).not.toContain('bg-[#4C1D95]');
+
+    // 4. App hides MobileBottomNav on /checkout
+    const appSrc = readSrc('src/App.tsx');
+    expect(appSrc).toContain('!isCheckoutRoute && <MobileBottomNav />');
+
+    // 5. LeftSidebar mobile menu includes Wishlist, Settings, Help & Support, Log Out, KES
+    const sidebarSrc = readSrc('src/components/layout/LeftSidebar.tsx');
+    expect(sidebarSrc).toContain('Wishlist');
+    expect(sidebarSrc).toContain('Settings');
+    expect(sidebarSrc).toContain('Help &amp; Support');
+    expect(sidebarSrc).toContain('Log Out');
+    expect(sidebarSrc).toContain('KES');
+
+    // 6. Colour cleanup: no purple Admin Dashboard, no teal upsell/box, no indigo/purple shelf headers
+    expect(readSrc('src/components/common/RoleActionButton.tsx')).not.toContain('bg-[#6D28D9]');
+    expect(readSrc('src/pages/HomePage.tsx')).not.toContain('bg-[#3730A3]');
+    expect(readSrc('src/pages/HomePage.tsx')).not.toContain('bg-[#6D28D9]');
+    expect(readSrc('src/components/common/BecomePartnerModal.tsx')).not.toContain('bg-teal-50/70');
+    expect(readSrc('src/pages/ProductDetailPage.tsx')).not.toContain('bg-purple-50');
+    expect(readSrc('src/pages/StoresPage.tsx')).not.toContain('bg-purple-50');
+    expect(readSrc('src/components/common/AccountBadges.tsx')).not.toContain('bg-purple-50');
+    expect(readSrc('src/components/admin/PromotionsBrandsTab.tsx')).not.toContain('bg-purple-50');
+
+    // 7. Checkout short steps, Change Number, and expired coupon checks
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    expect(checkoutSrc).toContain("title: 'Delivery'");
+    expect(checkoutSrc).toContain("title: 'Payment'");
+    expect(checkoutSrc).toContain("title: 'Review'");
+    expect(checkoutSrc).toContain('Change Number');
+    expect(checkoutSrc).toContain('M-Pesa prompt will be sent to');
+    expect(checkoutSrc).toContain('isCheckoutCouponExpired');
+
+    // 8. Cart sticky mobile bar & server-side coupon expiration check
+    const cartSrc = readSrc('src/pages/CartPage.tsx');
+    expect(cartSrc).toContain('fixed bottom-[72px]');
+    expect(cartSrc).toContain('isCouponExpired');
+    expect(readSrc('server.ts')).toContain('expiresAt');
+  });
+
+  it('73. Checkout uses single DeliverToSelector only: no duplicate per-seller selection, accurate 1/2/3 seller fees (140+140=280), and zero legacy phrases', () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const checkoutSrc = readSrc('src/pages/CheckoutPage.tsx');
+    const deliverSrc = readSrc('src/components/delivery/DeliverToSelector.tsx');
+
+    // 1. Deleted duplicate per-seller component file
+    expect(
+      fs.existsSync(path.resolve(process.cwd(), 'src/components/delivery/CheckoutSellerDeliveryOptions.tsx'))
+    ).toBe(false);
+
+    // 2. Zero occurrences of removed delivery phrases across src/
+    const bannedPatterns = [
+      /Select Delivery Option/i,
+      /per Seller/,
+      /Switch Option/i,
+      /Selected Preset/i,
+      /Please select Home Delivery/i,
+      /Seller delivers/,
+    ];
+    const collectFiles = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...collectFiles(full));
+        else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) out.push(full);
+      }
+      return out;
+    };
+    const srcFiles = collectFiles(path.resolve(process.cwd(), 'src'));
+    for (const file of srcFiles) {
+      const content = fs.readFileSync(file, 'utf8');
+      for (const pat of bannedPatterns) {
+        expect(content, `${path.relative(process.cwd(), file)} matched ${pat}`).not.toMatch(pat);
+      }
+    }
+
+    // 3. CheckoutPage uses single DeliverToSelector, full owner mobile phone, clean sellerGroups breakdown, and single disabled reason
+    expect(checkoutSrc).toContain('<DeliverToSelector');
+    expect(checkoutSrc).not.toContain('groupSelections');
+    expect(checkoutSrc).not.toContain('sellerDeliveryGroups');
+    expect(checkoutSrc).not.toContain('multiDeliverySummary');
+    expect(checkoutSrc).toContain('formatKenyanPhoneDisplay(customerPhone)');
+    expect(checkoutSrc).toContain('continueDisabledReason');
+    expect(checkoutSrc).toContain('g.deliveryFeeKES === 0 ? \'KSh 0 (Free)\' : formatKES(g.deliveryFeeKES)');
+
+    // 4. DeliverToSelector shows clear prompt & Select button when unselected
+    expect(deliverSrc).toContain("return 'Select pickup station or delivery address';");
+    expect(deliverSrc).toContain("!isSelectionValid ? 'Select'");
+
+    // 5. Single selection automatic shipment fee math: 1, 2, and 3 sellers
+    const raptureStation = {
+      id: 'st-rapture-tassia',
+      name: 'Rapture Centre',
+      county: 'Nairobi',
+      town: 'Tassia',
+      address: 'Rapture Centre, Tassia, Nairobi',
+      feeKES: 140,
+      status: 'active',
+      companyId: 'bonlee-hub',
+      stationCode: 'RAP-TAS',
+    } as any;
+
+    const pNairobi = buildProduct({ id: 'p-nth', sellerId: 'seller-nth', sellerName: 'Nairobi Tech Hub', priceKES: 24999, stock: 5 });
+    const pCoast = buildProduct({ id: 'p-cbk', sellerId: 'seller-cbk', sellerName: 'Coast Botanicals KE', priceKES: 3249, stock: 5 });
+    const pRift = buildProduct({ id: 'p-rfk', sellerId: 'seller-rfk', sellerName: 'Rift Valley Roasters', priceKES: 1500, stock: 5 });
+    const productsMap = new Map<string, CanonicalProductRef>([
+      ['p-nth', pNairobi],
+      ['p-cbk', pCoast],
+      ['p-rfk', pRift],
+    ]);
+
+    // 1 seller pickup
+    const oneSeller = computeMultivendorBreakdown({
+      items: [{ productId: 'p-nth', quantity: 1 }],
+      productsById: productsMap,
+      deliveryMethod: 'pickup',
+      deliveryMethodCode: 'pickup_station',
+      pickupStation: raptureStation,
+      useDynamicPricing: false,
+      deliveryCounty: 'Nairobi',
+      deliveryTown: 'Tassia',
+    });
+    expect(oneSeller.subtotalKES).toBe(24999);
+    expect(oneSeller.deliveryFeeKES).toBe(140);
+    expect(oneSeller.totalKES).toBe(25139);
+    expect(oneSeller.sellerGroups.map((g) => g.deliveryFeeKES)).toEqual([140]);
+
+    // 2 sellers pickup (exact user example: 24,999 + 3,249 = 28,248; 140 + 140 = 280; total = 28,528)
+    const twoSellers = computeMultivendorBreakdown({
+      items: [
+        { productId: 'p-nth', quantity: 1 },
+        { productId: 'p-cbk', quantity: 1 },
+      ],
+      productsById: productsMap,
+      deliveryMethod: 'pickup',
+      deliveryMethodCode: 'pickup_station',
+      pickupStation: raptureStation,
+      useDynamicPricing: false,
+      deliveryCounty: 'Nairobi',
+      deliveryTown: 'Tassia',
+    });
+    expect(twoSellers.subtotalKES).toBe(28248);
+    expect(twoSellers.deliveryFeeKES).toBe(280);
+    expect(twoSellers.totalKES).toBe(28528);
+    expect(twoSellers.sellerGroups.map((g) => g.deliveryFeeKES)).toEqual([140, 140]);
+
+    // 3 sellers pickup (140 * 3 = 420)
+    const threeSellers = computeMultivendorBreakdown({
+      items: [
+        { productId: 'p-nth', quantity: 1 },
+        { productId: 'p-cbk', quantity: 1 },
+        { productId: 'p-rfk', quantity: 1 },
+      ],
+      productsById: productsMap,
+      deliveryMethod: 'pickup',
+      deliveryMethodCode: 'pickup_station',
+      pickupStation: raptureStation,
+      useDynamicPricing: false,
+      deliveryCounty: 'Nairobi',
+      deliveryTown: 'Tassia',
+    });
+    expect(threeSellers.subtotalKES).toBe(29748);
+    expect(threeSellers.deliveryFeeKES).toBe(420);
+    expect(threeSellers.totalKES).toBe(30168);
+    expect(threeSellers.sellerGroups.map((g) => g.deliveryFeeKES)).toEqual([140, 140, 140]);
+
+    // Changing to Door Delivery automatically applies to all 2 shipments
+    const twoSellersDoor = computeMultivendorBreakdown({
+      items: [
+        { productId: 'p-nth', quantity: 1 },
+        { productId: 'p-cbk', quantity: 1 },
+      ],
+      productsById: productsMap,
+      deliveryMethod: 'standard',
+      deliveryMethodCode: 'home_delivery',
+      pickupStation: null,
+      useDynamicPricing: false,
+      deliveryCounty: 'Nairobi',
+      deliveryTown: 'Kilimani',
+    });
+    expect(twoSellersDoor.subtotalKES).toBe(28248);
+    expect(twoSellersDoor.sellerGroups).toHaveLength(2);
+    expect(twoSellersDoor.deliveryFeeKES).toBe(
+      twoSellersDoor.sellerGroups.reduce((s, g) => s + g.deliveryFeeKES, 0)
+    );
+    expect(twoSellersDoor.totalKES).toBe(28248 + twoSellersDoor.deliveryFeeKES);
   });
 });

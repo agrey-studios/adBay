@@ -1,7 +1,7 @@
 {
-  "name": "adBay",
-  "short_name": "adBay",
-  "description": "Buy and sell on adBay",
+  "name": "Bonlee",
+  "short_name": "Bonlee",
+  "description": "Bonlee | Affordable Online Shopping in Kenya",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

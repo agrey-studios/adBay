@@ -32,8 +32,8 @@ export function StoresPage() {
   return (
     <div className="w-full px-1.5 sm:px-5 py-2.5 sm:py-4 space-y-3 sm:space-y-4">
       <SeoHead
-        title="Official Brands | adBay"
-        description="Browse official product brand companies selling genuine electronics, fashion, appliances, and skincare on adBay."
+        title="Official Brands | Bonlee"
+        description="Browse official product brand companies selling genuine electronics, fashion, appliances, and skincare on Bonlee."
         canonicalPath="/brands"
       />
 
@@ -41,7 +41,7 @@ export function StoresPage() {
         <div>
           <h1 className="text-[19px] sm:text-[23px] font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
             <Award className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-            <span>Official Brands on adBay</span>
+            <span>Official Brands on Bonlee</span>
           </h1>
           <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3] mt-0.5">
             Official product brand companies with verified authenticity and manufacturer warranties.
@@ -94,7 +94,7 @@ export function StoresPage() {
                     </div>
                   </div>
                   {isOfficial ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30 shrink-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#E6F4EA] dark:bg-[#15803D]/20 text-[#15803D] dark:text-[#4ADE80] border border-[#15803D]/30 shrink-0">
                       <Award className="w-3.5 h-3.5" />
                       <span>Official</span>
                     </span>

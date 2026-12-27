@@ -9,13 +9,14 @@ import { SellStatusPanel } from '../components/sell/SellStatusPanel';
 import { submitPartnerApplication } from '../services/logisticsService';
 import { KENYA_COUNTIES, KENYA_COUNTY_TOWNS } from '../data/kenyaLocations';
 import {
+  isShopHandleTaken,
   isValidKenyaPhone,
   normalizeKenyaPhone,
   resolveSellPageStatus,
   type SellPageStatusResult,
 } from '../lib/sellApplicationStatus';
 import type { PartnerApplication } from '../types/logistics';
-import type { Seller, UserProfile } from '../types/marketplace';
+import type { Seller, Store, UserProfile } from '../types/marketplace';
 
 export function SellOnboardingPage() {
   const {
@@ -23,6 +24,7 @@ export function SellOnboardingPage() {
     user,
     userProfile,
     categories,
+    stores,
     isAdmin,
     hasLogisticsPortalAccess,
     courierProfile,
@@ -34,6 +36,7 @@ export function SellOnboardingPage() {
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [statusResult, setStatusResult] = useState<SellPageStatusResult>({
     state: 'guest',
+    sellerStatus: 'none',
     appliedDate: '',
   });
   const [showReapplyForm, setShowReapplyForm] = useState(false);
@@ -51,7 +54,11 @@ export function SellOnboardingPage() {
   const [description, setDescription] = useState('');
   const [documentUrls, setDocumentUrls] = useState<string[]>([]);
   const [uploadingDoc, setUploadingDoc] = useState(false);
-  const [agreedPolicy, setAgreedPolicy] = useState(false);
+  const [acceptedSellerTerms, setAcceptedSellerTerms] = useState(false);
+  const [acceptedSellerFees, setAcceptedSellerFees] = useState(false);
+  const [acceptedPolicies, setAcceptedPolicies] = useState(false);
+  const SELLER_POLICY_VERSION = '2026-12-26-v1';
+  const allPoliciesAccepted = acceptedSellerTerms && acceptedSellerFees && acceptedPolicies;
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -59,7 +66,7 @@ export function SellOnboardingPage() {
   const loadBackendStatus = useCallback(async () => {
     if (!authReady) return;
     if (!user) {
-      setStatusResult({ state: 'guest', appliedDate: '' });
+      setStatusResult({ state: 'guest', sellerStatus: 'none', appliedDate: '' });
       setCheckingStatus(false);
       return;
     }
@@ -91,10 +98,19 @@ export function SellOnboardingPage() {
           }))
         : [];
 
+      const storeDoc: Store | null =
+        stores.find(
+          (s) =>
+            s.ownerId === user.uid ||
+            s.id === user.uid ||
+            (sellerDoc?.id && (s.id === sellerDoc.id || s.ownerId === sellerDoc.id))
+        ) || null;
+
       const resolved = resolveSellPageStatus({
         isAuthenticated: true,
         userProfile: freshUserProfile,
         sellerDoc,
+        storeDoc,
         applications,
         isAdmin,
         hasLogisticsPortalAccess,
@@ -128,7 +144,7 @@ export function SellOnboardingPage() {
     } finally {
       setCheckingStatus(false);
     }
-  }, [authReady, user, userProfile, isAdmin, hasLogisticsPortalAccess, courierProfile, myCourierProfile]);
+  }, [authReady, user, userProfile, stores, isAdmin, hasLogisticsPortalAccess, courierProfile, myCourierProfile]);
 
   useEffect(() => {
     void loadBackendStatus();
@@ -175,6 +191,10 @@ export function SellOnboardingPage() {
       setFormError('Please enter your shop name.');
       return;
     }
+    if (isShopHandleTaken(cleanShopName, stores, user.uid)) {
+      setFormError('A shop with this name or @handle already exists on Bonlee. Please choose a unique shop name.');
+      return;
+    }
     if (!isValidKenyaPhone(cleanPhone)) {
       setFormError('Enter a valid Kenyan phone number in +254 format (e.g. +254712345678).');
       return;
@@ -187,8 +207,8 @@ export function SellOnboardingPage() {
       setFormError('Please enter your National ID, CR12, or Business Permit number.');
       return;
     }
-    if (!agreedPolicy) {
-      setFormError('Please confirm your details are accurate and agree to adBay Seller Policies.');
+    if (!allPoliciesAccepted) {
+      setFormError('Please read and accept Seller Terms, Seller Fees, and all Bonlee marketplace policies before submitting.');
       return;
     }
 
@@ -229,8 +249,7 @@ export function SellOnboardingPage() {
         town,
         address: cleanLocation,
         description:
-          cleanDesc ||
-          `Category: ${selectedCategoryName}. WhatsApp: ${cleanWhatsapp}. ID/Business Ref: ${cleanIdRef}.`,
+          `${cleanDesc || `Category: ${selectedCategoryName}. WhatsApp: ${cleanWhatsapp}. ID/Business Ref: ${cleanIdRef}.`}\n[Policy Acceptance: version=${SELLER_POLICY_VERSION} | uid=${user.uid} | acceptedAt=${new Date().toISOString()} | SellerTerms+SellerFees(6%+6%)+ProhibitedItems=ACCEPTED]`,
         registrationNumber: cleanIdRef,
         nationalIdLast4: cleanIdRef.replace(/\D/g, '').slice(-4) || undefined,
         documentUrls,
@@ -239,6 +258,7 @@ export function SellOnboardingPage() {
       setShowReapplyForm(false);
       setStatusResult({
         state: 'pending_approval',
+        sellerStatus: 'pending',
         appliedDate: new Date().toLocaleDateString('en-KE', {
           day: 'numeric',
           month: 'short',
@@ -266,8 +286,8 @@ export function SellOnboardingPage() {
   return (
     <div className="w-full max-w-[1200px] mx-auto px-2 sm:px-4 py-4 sm:py-8">
       <SeoHead
-        title="Sell on adBay | adBay"
-        description="Apply to sell on adBay and reach shoppers across Kenya with M-Pesa protected checkout."
+        title="Sell on Bonlee | Bonlee"
+        description="Apply to sell on Bonlee and reach shoppers across Kenya with M-Pesa protected checkout."
       />
 
       {!authReady || checkingStatus ? (
@@ -286,7 +306,7 @@ export function SellOnboardingPage() {
         <div className="max-w-2xl mx-auto bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[12px] p-5 sm:p-7 space-y-5 shadow-xs dark:shadow-none">
           <div className="border-b border-slate-200 dark:border-white/10 pb-3">
             <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-              Sell on adBay
+              Sell on Bonlee
             </h1>
             <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3] mt-1">
               {statusResult.state === 'rejected'
@@ -489,17 +509,66 @@ export function SellOnboardingPage() {
               )}
             </div>
 
-            <label className="sm:col-span-2 flex items-start gap-2 text-[12px] text-slate-600 dark:text-[#B3B3B3] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={agreedPolicy}
-                onChange={(e) => setAgreedPolicy(e.target.checked)}
-                className="mt-0.5 accent-[#00C853]"
-              />
-              <span>
-                I confirm these details are accurate and agree to adBay&apos;s Seller Terms ({settings.defaultCommissionRate}% commission on completed product orders).
-              </span>
-            </label>
+            <div className="sm:col-span-2 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 space-y-2.5 text-[12px]">
+              <p className="font-bold text-slate-900 dark:text-white">
+                Step 3: Review &amp; Accept Seller Terms and Policies (Version {SELLER_POLICY_VERSION})
+              </p>
+              <div className="max-h-36 overflow-y-auto rounded-[6px] border border-slate-200 dark:border-white/10 bg-white dark:bg-[#181818] p-3 space-y-2 text-[11.5px] text-slate-600 dark:text-[#B3B3B3] leading-relaxed">
+                <p>
+                  <strong className="text-slate-900 dark:text-white">Seller Terms &amp; Fees:</strong>{' '}
+                  Bonlee charges <strong>6% product commission + 6% shipping/delivery commission</strong> on completed orders only. Bonlee calculates delivery zone fees at checkout; sellers do not set delivery prices. There is no auto-complete order period — payouts release only after the buyer marks the order Complete (or Bonlee Support manually resolves a dispute).
+                </p>
+                <p>
+                  <strong className="text-slate-900 dark:text-white">Prohibited Items &amp; Compliance:</strong>{' '}
+                  Counterfeit, stolen, illegal, or prohibited listings are strictly banned. You must fulfil orders honestly, honour warranties, handle returns/disputes fairly, and respect buyer privacy under the Kenya Data Protection Act, 2019.
+                </p>
+                <p>
+                  <strong className="text-slate-900 dark:text-white">Changes to Terms and Policies:</strong>{' '}
+                  Bonlee may revise Terms and Policies at any time without prior warning or notice. Please review them regularly; sellers may be asked to re-accept materially updated seller policies.
+                </p>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1 font-semibold text-[#15803D] dark:text-[#4ADE80]">
+                  <a href="/seller-terms" target="_blank" rel="noopener noreferrer" className="underline">Seller Terms</a>
+                  <a href="/seller-fees" target="_blank" rel="noopener noreferrer" className="underline">Seller Fees (6% + 6%)</a>
+                  <a href="/prohibited-items" target="_blank" rel="noopener noreferrer" className="underline">Prohibited Items</a>
+                  <a href="/delivery" target="_blank" rel="noopener noreferrer" className="underline">Delivery</a>
+                  <a href="/returns" target="_blank" rel="noopener noreferrer" className="underline">Returns</a>
+                  <a href="/dispute-resolution" target="_blank" rel="noopener noreferrer" className="underline">Disputes</a>
+                  <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline">Privacy</a>
+                  <a href="/warranty" target="_blank" rel="noopener noreferrer" className="underline">Warranty</a>
+                  <a href="/complaints" target="_blank" rel="noopener noreferrer" className="underline">Complaints</a>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <label className="flex items-start gap-2 text-slate-700 dark:text-[#D4D4D4] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptedSellerTerms}
+                    onChange={(e) => setAcceptedSellerTerms(e.target.checked)}
+                    className="mt-0.5 accent-[#00C853]"
+                  />
+                  <span>I have read and accept Seller Terms</span>
+                </label>
+                <label className="flex items-start gap-2 text-slate-700 dark:text-[#D4D4D4] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptedSellerFees}
+                    onChange={(e) => setAcceptedSellerFees(e.target.checked)}
+                    className="mt-0.5 accent-[#00C853]"
+                  />
+                  <span>I accept Seller Fees ({settings.defaultCommissionRate}% product + 6% shipping commission on completed orders)</span>
+                </label>
+                <label className="flex items-start gap-2 text-slate-700 dark:text-[#D4D4D4] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptedPolicies}
+                    onChange={(e) => setAcceptedPolicies(e.target.checked)}
+                    className="mt-0.5 accent-[#00C853]"
+                  />
+                  <span>I accept Prohibited Items and marketplace policies</span>
+                </label>
+              </div>
+            </div>
 
             {formError && (
               <p className="sm:col-span-2 text-[12px] font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-[8px] px-3 py-2">
@@ -519,7 +588,7 @@ export function SellOnboardingPage() {
               )}
               <button
                 type="submit"
-                disabled={submitting || uploadingDoc}
+                disabled={submitting || uploadingDoc || !allPoliciesAccepted}
                 className="flex-1 h-11 bg-[#00C853] hover:bg-[#00B248] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-full flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <ShieldCheck className="w-4 h-4 shrink-0" />

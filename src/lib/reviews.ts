@@ -89,7 +89,7 @@ export function buildSellerReviewPayload(params: {
     sellerId: params.sellerId,
     suborderId: params.suborderId,
     userId: params.userId,
-    userName: (params.userName.trim() || 'adBay Customer').slice(0, 120),
+    userName: (params.userName.trim() || 'Bonlee Customer').slice(0, 120),
     rating,
     comment: cleanComment,
     verifiedPurchase: true,

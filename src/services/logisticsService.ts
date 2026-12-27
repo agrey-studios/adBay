@@ -206,7 +206,7 @@ export async function registerPartnerApplication(
     batch.set(doc(db, 'couriers', entityId), {
       userId: input.applicantUid,
       companyId: null,
-      companyName: 'Independent adBay Rider',
+      companyName: 'Independent Bonlee Rider',
       courierType: 'independent',
       fullName: input.applicantName.trim().slice(0, 120),
       phone: input.phone.trim().slice(0, 30),
@@ -380,7 +380,7 @@ export async function reviewPartnerApplication(params: {
     body:
       params.reviewNote ||
       (isApproved
-        ? `Your adBay logistics account "${params.entityName}" is verified and active.`
+        ? `Your Bonlee logistics account "${params.entityName}" is verified and active.`
         : `Status changed to ${params.decision}.`),
     link:
       params.targetCollection === 'couriers'

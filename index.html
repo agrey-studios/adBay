@@ -4,50 +4,73 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="manifest" href="/manifest.json" />
+    <link rel="canonical" href="https://www.bonlee.co.ke/" />
     <meta name="theme-color" content="#00C853" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="adBay" />
+    <meta name="apple-mobile-web-app-title" content="Bonlee" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <link rel="icon" type="image/png" href="/icons/icon-192.png" />
-    <title>adBay – Buy &amp; Sell Online | B2C Retail Marketplace</title>
+    <title>Bonlee | Affordable Online Shopping in Kenya</title>
     <meta
       name="description"
-      content="Shop smartphones, laptops, electronics, fashion, and home essentials from verified sellers on adBay.co.ke with M-Pesa &amp; nationwide delivery."
+      content="Shop affordable phones, electronics, fashion, home &amp; kitchen, beauty, and computing on Bonlee Kenya. Pay securely with M-Pesa — money is held by Bonlee until your order is complete."
     />
-    <meta property="og:title" content="adBay – Buy &amp; Sell Online | B2C Retail Marketplace" />
+    <meta property="og:title" content="Bonlee | Affordable Online Shopping in Kenya" />
     <meta
       property="og:description"
-      content="Shop smartphones, laptops, electronics, fashion, and home essentials from verified sellers on adBay.co.ke with M-Pesa &amp; nationwide delivery."
+      content="Shop affordable phones, electronics, fashion, home &amp; kitchen, beauty, and computing on Bonlee Kenya. Pay securely with M-Pesa — money is held by Bonlee until your order is complete."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="adBay" />
+    <meta property="og:url" content="https://www.bonlee.co.ke/" />
+    <meta property="og:site_name" content="Bonlee" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="adBay – Buy &amp; Sell Online | B2C Retail Marketplace" />
+    <meta name="twitter:title" content="Bonlee | Affordable Online Shopping in Kenya" />
     <meta
       name="twitter:description"
-      content="Shop smartphones, laptops, electronics, fashion, and home essentials from verified sellers on adBay.co.ke."
+      content="Shop affordable phones, electronics, fashion, home &amp; kitchen, beauty, and computing on Bonlee Kenya. Pay securely with M-Pesa."
     />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "adBay",
-        "alternateName": "adBay Marketplace",
-        "url": "https://adbay.co.ke",
-        "description": "Trusted B2C multivendor e-commerce marketplace connecting independent sellers directly with consumers.",
-        "potentialAction": {
-          "@type": "SearchAction",
-          "target": "https://adbay.co.ke/search?q={search_term_string}",
-          "query-input": "required name=search_term_string"
-        }
+        "@graph": [
+          {
+            "@type": "Organization",
+            "name": "Bonlee",
+            "url": "https://www.bonlee.co.ke",
+            "email": "c-care@bonlee.co.ke",
+            "telephone": "+254111296955",
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "contactType": "customer service",
+              "email": "c-care@bonlee.co.ke",
+              "telephone": "+254111296955",
+              "areaServed": "KE",
+              "availableLanguage": ["en", "sw"]
+            }
+          },
+          {
+            "@type": "WebSite",
+            "name": "Bonlee",
+            "alternateName": "Bonlee Marketplace Kenya",
+            "url": "https://www.bonlee.co.ke",
+            "description": "Affordable online shopping marketplace in Kenya with buyer-protected M-Pesa payments.",
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": "https://www.bonlee.co.ke/search?q={search_term_string}",
+              "query-input": "required name=search_term_string"
+            }
+          }
+        ]
       }
     </script>
     <script>
       (function () {
         try {
-          var isDark = localStorage.getItem('adbay_theme_v1') === 'dark';
+          var isDark =
+            localStorage.getItem('bonlee_theme_v1') === 'dark' ||
+            localStorage.getItem('adbay_theme_v1') === 'dark';
           if (isDark) {
             document.documentElement.classList.add('dark');
           }

@@ -441,8 +441,8 @@ export function CourierCompanyDashboardPage() {
       }
     >
       <SeoHead
-        title={`${activeCompany.companyName} · Courier Company | adBay`}
-        description="adBay courier company management dashboard for dispatch officers, fleet drivers, rates, and GPS tracking."
+        title={`${activeCompany.companyName} · Courier Company | Bonlee`}
+        description="Bonlee courier company management dashboard for dispatch officers, fleet drivers, rates, and GPS tracking."
       />
 
       <div className="max-w-6xl mx-auto space-y-4">

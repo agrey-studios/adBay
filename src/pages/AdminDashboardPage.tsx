@@ -56,6 +56,8 @@ import { db, handleFirestoreError, OperationType, uploadMarketplaceFile } from '
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useConfirmAction } from '../context/ConfirmActionContext';
 import { AdminModuleKey, SYSTEM_ROLE_LABELS } from '../lib/rbac';
+import { AdminDeliveryAndNotifPanel } from '../components/admin/AdminDeliveryAndNotifPanel';
+import { BonleeAdminEscrowPanel } from '../components/admin/BonleeAdminEscrowPanel';
 import {
   AdminNotification,
   AuditLog,
@@ -387,7 +389,7 @@ export function AdminDashboardPage() {
   const [settlementDay, setSettlementDay] = useState(settings.settlementDay || DEFAULT_SETTLEMENT_DAY);
   const [stdFee, setStdFee] = useState(String(settings.standardDeliveryFeeKES || 250));
   const [expFee, setExpFee] = useState(String(settings.expressDeliveryFeeKES || 550));
-  const [pickupFee, setPickupFee] = useState(String(settings.pickupBaseFeeKES ?? 120));
+  const [pickupFee, setPickupFee] = useState(String(settings.pickupBaseFeeKES ?? 100));
   const [catShippingRates, setCatShippingRates] = useState<Record<string, string>>(() => {
     const out: Record<string, string> = {};
     Object.entries(settings.categoryShippingRates || {}).forEach(([k, v]) => {
@@ -403,7 +405,7 @@ export function AdminDashboardPage() {
     setSettlementDay(settings.settlementDay || DEFAULT_SETTLEMENT_DAY);
     setStdFee(String(settings.standardDeliveryFeeKES || 250));
     setExpFee(String(settings.expressDeliveryFeeKES || 550));
-    setPickupFee(String(settings.pickupBaseFeeKES ?? 120));
+    setPickupFee(String(settings.pickupBaseFeeKES ?? 100));
     const nextCat: Record<string, string> = {};
     Object.entries(settings.categoryShippingRates || {}).forEach(([k, v]) => {
       nextCat[k] = String(v);
@@ -574,7 +576,7 @@ export function AdminDashboardPage() {
           <ShieldAlert className="w-10 h-10 text-red-600 dark:text-red-400 mx-auto" />
           <h1 className="text-lg font-bold text-[#1D2327] dark:text-white">Administrator Access Required</h1>
           <p className="text-[13px] text-[#646970] dark:text-[#A0A5AA]">
-            This console is strictly restricted to verified adBay administrators and support operators.
+            This console is strictly restricted to verified Bonlee administrators and support operators.
           </p>
         </div>
       </div>
@@ -823,8 +825,8 @@ export function AdminDashboardPage() {
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-[#121212] text-[#1D2327] dark:text-white">
       <SeoHead
-        title={`${activeNavItem.label} | adBay Admin`}
-        description="WordPress-inspired administration console for adBay."
+        title={`${activeNavItem.label} | Bonlee Admin`}
+        description="WordPress-inspired administration console for Bonlee."
       />
 
       {/* TOP ADMINISTRATION BAR */}
@@ -856,7 +858,7 @@ export function AdminDashboardPage() {
             className="flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <span className="font-display font-black text-[20px] sm:text-[22px] tracking-tight text-[#171717] dark:text-white leading-none">
-              adBay
+              Bonlee
             </span>
             <KenyaFlagIcon className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px] shrink-0 translate-y-[1px]" />
           </button>
@@ -1190,7 +1192,7 @@ export function AdminDashboardPage() {
             <aside className="relative z-10 w-[256px] max-w-[82vw] h-full bg-[#F3F5F2] dark:bg-[#1A1A1A] border-r border-[#D4D9D1] dark:border-white/10 flex flex-col">
               <div className="h-[58px] px-3.5 bg-white dark:bg-[#141414] border-b border-[#D4D9D1] dark:border-white/10 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-display font-black text-[18px] text-[#171717] dark:text-white">adBay</span>
+                  <span className="font-display font-black text-[18px] text-[#171717] dark:text-white">Bonlee</span>
                   <KenyaFlagIcon className="w-3.5 h-3.5 shrink-0" />
                   <span className="ml-1 rounded bg-[#171717] px-1.5 py-0.5 text-[10px] font-bold text-[#9DFC03]">Admin</span>
                 </div>
@@ -1237,6 +1239,16 @@ export function AdminDashboardPage() {
                       </button>
                     ) : undefined
                   }
+                />
+
+                <BonleeAdminEscrowPanel
+                  suborders={suborders}
+                  sellers={sellers}
+                  products={products}
+                  buyersCount={users.filter((u) => !(Array.isArray(u.roles) && u.roles.includes('super_admin'))).length}
+                  refunds={refunds}
+                  payouts={payouts}
+                  onNavigateTab={(tabId) => setTabState(tabId as AdminPageId)}
                 />
 
                 {/* Summary Indicators */}
@@ -1843,7 +1855,7 @@ export function AdminDashboardPage() {
                 sellerReviews={sellerReviews}
                 liveProductIds={liveProductIds}
                 actorUid={user.uid}
-                actorEmail={user.email || 'admin@adbay.co.ke'}
+                actorEmail={user.email || 'admin@bonlee.co.ke'}
                 canManage={hasPermission('orders', 'manage')}
                 canEdit={hasPermission('orders', 'edit')}
                 canViewSupport={hasPermission('support')}
@@ -1860,7 +1872,7 @@ export function AdminDashboardPage() {
                 transactions={transactions}
                 orders={orders}
                 actorUid={user.uid}
-                actorEmail={user.email || 'admin@adbay.co.ke'}
+                actorEmail={user.email || 'admin@bonlee.co.ke'}
                 canManage={hasPermission('payments', 'manage')}
                 logAudit={logAudit}
                 showToast={showToast}
@@ -2090,7 +2102,7 @@ export function AdminDashboardPage() {
             {tab === 'database' && hasPermission('database') && (
               <DatabaseManagementTab
                 actorUid={user.uid}
-                actorEmail={user.email || 'admin@adbay.co.ke'}
+                actorEmail={user.email || 'admin@bonlee.co.ke'}
                 isSuperAdmin={isSuperAdmin}
                 canEdit={hasPermission('database', 'edit')}
                 canDelete={hasPermission('database', 'delete')}
@@ -2266,6 +2278,11 @@ export function AdminDashboardPage() {
                     </div>
                   )}
                 </form>
+
+                <AdminDeliveryAndNotifPanel
+                  canConfigure={hasPermission('settings', 'configure')}
+                  wpInput={wpInput}
+                />
               </div>
             )}
           </div>

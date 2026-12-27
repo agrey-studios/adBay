@@ -46,7 +46,7 @@ export function PWAInstallButton({
             } ${className}`}
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>{label === 'Install App' ? 'Install adBay App' : label}</span>
+            <span>{label === 'Install App' ? 'Install Bonlee App' : label}</span>
           </button>
         )}
 
@@ -55,7 +55,7 @@ export function PWAInstallButton({
             className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Install adBay on iOS"
+            aria-label="Install Bonlee on iOS"
             onClick={() => {
               setShowIOSModal(false);
               onAction?.();
@@ -69,10 +69,10 @@ export function PWAInstallButton({
                 <div className="flex items-center gap-2.5">
                   <img
                     src="/icons/icon-192.png"
-                    alt="adBay"
+                    alt="Bonlee"
                     className="w-10 h-10 rounded-[10px] shrink-0"
                   />
-                  <h3 className="text-[14px] font-bold">Install adBay</h3>
+                  <h3 className="text-[14px] font-bold">Install Bonlee</h3>
                 </div>
                 <button
                   type="button"
@@ -138,7 +138,7 @@ export function PWAInstallButton({
       } ${className}`}
     >
       <Download className="w-3.5 h-3.5 shrink-0" />
-      <span>{label === 'Install App' ? 'Install adBay App' : label}</span>
+      <span>{label === 'Install App' ? 'Install Bonlee App' : label}</span>
     </button>
   );
 }
@@ -192,20 +192,20 @@ export function PWAInstallBanner() {
   return (
     <aside
       role="dialog"
-      aria-label="Install adBay App"
+      aria-label="Install Bonlee App"
       className="fixed left-2 right-2 bottom-[80px] lg:left-auto lg:right-4 lg:bottom-4 lg:w-[360px] z-50 bg-white dark:bg-[#1E1E1E] border border-slate-200 dark:border-white/15 rounded-[14px] shadow-[0_10px_30px_rgba(15,23,42,0.18)] p-3 text-slate-900 dark:text-white"
     >
       <div className="flex items-start gap-2.5">
         <img
           src="/icons/icon-192.png"
-          alt="adBay"
+          alt="Bonlee"
           className="w-12 h-12 rounded-[11px] shrink-0 shadow-xs"
         />
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[12px] lg:text-[14px] font-bold leading-tight truncate">
-                Install adBay App
+                Install Bonlee App
               </p>
               <p className="text-[12px] text-slate-600 dark:text-[#B3B3B3] leading-snug mt-0.5">
                 Quick access &amp; order alerts

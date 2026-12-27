@@ -486,7 +486,7 @@ export function scoreAndSelectLogisticsCompany(params: {
     company: adbayDefault,
     score: 82,
     quote: fallbackQuote,
-    reason: 'Routed to adBay Express Network central fleet fallback.',
+    reason: 'Routed to Bonlee Express Network central fleet fallback.',
   };
 
   return {

@@ -113,7 +113,7 @@ export function ParcelLabelModal({ shipment, parcel, onClose }: ParcelLabelModal
           <div className="flex items-start justify-between gap-3 border-b-2 border-[#0F172A] pb-2.5">
             <div>
               <p className="text-[10px] uppercase tracking-wider font-extrabold text-slate-500">
-                adBay Central Logistics Waybill
+                Bonlee Central Logistics Waybill
               </p>
               <p className="text-[18px] font-black font-mono tracking-tight text-[#0F172A]">
                 {shipment.trackingNumber}

@@ -66,11 +66,20 @@ export function ProductCard({
   const wished = wishlistIds.has(product.id);
   const displayStock = Math.max(0, Math.floor(product.stock) - optimisticAddedQty);
   const stockStatus = getStockStatusLabel(displayStock);
-  const discount =
-    product.discountPercent ||
-    (product.originalPriceKES && product.originalPriceKES > product.priceKES
-      ? Math.round(((product.originalPriceKES - product.priceKES) / product.originalPriceKES) * 100)
-      : 0);
+  const hasRealDiscount =
+    typeof product.originalPriceKES === 'number' &&
+    product.originalPriceKES > product.priceKES &&
+    product.priceKES > 0;
+  const discount = hasRealDiscount
+    ? Math.round((((product.originalPriceKES as number) - product.priceKES) / (product.originalPriceKES as number)) * 100)
+    : 0;
+  const hasRealReviews = !product.isDemo && (product.reviewCount ?? 0) > 0 && (product.ratingAvg ?? 0) > 0;
+  const dispatchTown = product.deliveryLocations?.[0];
+  const deliveryLabel = product.freeDelivery
+    ? 'Free delivery'
+    : typeof product.deliveryFeeKES === 'number' && product.deliveryFeeKES > 0
+      ? `Delivery ${formatKES(product.deliveryFeeKES)}`
+      : 'Delivery calculated at checkout';
 
   const outlineClass = getAddToCartOutlineClass(accentColor);
 
@@ -118,11 +127,11 @@ export function ProductCard({
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 dark:text-[#B3B3B3] gap-1">
               <Package className="w-7 h-7 opacity-60" />
-              <span className="text-[11px]">adBay Product</span>
+              <span className="text-[11px]">Bonlee Product</span>
             </div>
           )}
 
-          {/* Top-left stack: Discount pill + Refurbished badge directly underneath */}
+          {/* Top-left stack: genuine Discount pill + non-New condition badge */}
           <div className="absolute top-1.5 left-1.5 flex flex-col items-start gap-1 z-10">
             {discount > 0 && (
               <span className="bg-[#EA580C] text-white text-[11px] font-bold px-[6px] h-[20px] rounded-full inline-flex items-center tabular-nums leading-none">
@@ -133,6 +142,11 @@ export function ProductCard({
               <span className="inline-flex items-center gap-0.5 bg-[#0F172A] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] leading-none">
                 <span>Refurbished</span>
                 <Check className="w-2.5 h-2.5 text-[#9DFC03] shrink-0" strokeWidth={3} />
+              </span>
+            )}
+            {String(product.condition) === 'used' && (
+              <span className="inline-flex items-center bg-slate-700 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] leading-none">
+                Used
               </span>
             )}
           </div>
@@ -166,33 +180,43 @@ export function ProductCard({
           {product.name}
         </Link>
 
-        {/* Stars (12px) + Rating + Count (hidden in Users Also Bought to avoid showing counts) */}
-        {!hideCounts ? (
+        {/* Real verified-purchase rating only; hide stars when no reviews */}
+        {!hideCounts && hasRealReviews ? (
           <div className="flex items-center gap-1 text-[11px] leading-none text-slate-500 dark:text-[#B3B3B3] whitespace-nowrap overflow-hidden">
             <StarRating
-              rating={product.ratingAvg ?? 4.5}
+              rating={product.ratingAvg ?? 0}
               size="xs"
               showScore
               scoreClassName="text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3]"
             />
-            <span className="tabular-nums text-[11px]">({product.reviewCount ?? 0})</span>
-            {!product.isDemo && (product.reviewCount ?? 0) > 0 && (
-              <span className="text-[10px] font-semibold text-[#15803D] dark:text-[#4ADE80] truncate">
-                · Verified Purchase
-              </span>
-            )}
+            <span className="tabular-nums text-[11px]">({product.reviewCount})</span>
+            <span className="text-[10px] font-semibold text-[#15803D] dark:text-[#4ADE80] truncate">
+              · Verified
+            </span>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 text-[11px] leading-none text-slate-500 dark:text-[#B3B3B3] whitespace-nowrap overflow-hidden">
-            <span className="capitalize truncate">{product.condition}</span>
-            {product.deliveryLocations?.[0] && (
+          <div className="flex items-center gap-1 text-[10.5px] leading-none text-slate-500 dark:text-[#B3B3B3] whitespace-nowrap overflow-hidden">
+            <span className="font-semibold text-[#15803D] dark:text-[#4ADE80] shrink-0">
+              {product.condition !== 'new' ? (product.condition === 'refurbished' ? 'Refurbished' : 'Used') : 'New Product'}
+            </span>
+            {dispatchTown && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="truncate">{product.deliveryLocations[0]}</span>
+                <span className="truncate">{dispatchTown}</span>
               </>
             )}
           </div>
         )}
+
+        {/* Marketplace Seller & Delivery info */}
+        <div className="flex flex-col gap-0.5 text-[10.5px] leading-tight text-slate-500 dark:text-[#A3A3A3]">
+          <p className="truncate" title={`Sold by ${product.sellerName}`}>
+            Sold by <span className="font-medium text-slate-700 dark:text-slate-200">{product.sellerName || 'Verified Seller'}</span>
+          </p>
+          <p className={`truncate ${product.freeDelivery ? 'text-[#15803D] dark:text-[#4ADE80] font-semibold' : ''}`}>
+            {deliveryLabel}
+          </p>
+        </div>
 
         {/* Price + Old Price + Stock Bar + Compact Pill Add to Cart */}
         <div className="mt-auto pt-[2px] flex flex-col gap-[6px]">

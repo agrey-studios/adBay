@@ -139,7 +139,7 @@
     .text-base {
       font-size: 12px;
     }
-    header a[aria-label="adBay Home"] span {
+    header a[aria-label="Bonlee Home"] span {
       font-size: 22px;
       font-weight: 800;
     }
@@ -152,7 +152,7 @@
     }
     h1 { font-size: 13px !important; font-weight: 700; }
     h2 { font-size: 12px !important; font-weight: 700; }
-    header a[aria-label="adBay Home"] span {
+    header a[aria-label="Bonlee Home"] span {
       font-size: 22px !important;
       font-weight: 800 !important;
       line-height: 1 !important;

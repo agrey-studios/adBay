@@ -6,6 +6,7 @@ import type {
   PickupStation,
 } from '../types/logistics.ts';
 import { calculateDynamicDeliveryQuote } from './logisticsEngine.ts';
+import { resolveCombinationFromCartString } from './variants.ts';
 
 export interface CheckoutItemInput {
   productId: string;
@@ -32,6 +33,8 @@ export interface CanonicalProductRef {
   weightKg?: number;
   dimensionsCm?: string;
   handlingTags?: string[];
+  variations?: Array<{ name: string; options: string[] }>;
+  live_data?: Record<string, unknown>;
   status: string;
   isDemo?: boolean;
 }
@@ -94,8 +97,10 @@ export interface PickupPointInput {
   assignedAgentUids?: string[];
 }
 
-export const DEFAULT_COMMISSION_RATE = 7;
-export const DEFAULT_COMMISSION_DECIMAL = 0.07;
+export const DEFAULT_COMMISSION_RATE = 6;
+export const DEFAULT_COMMISSION_DECIMAL = 0.06;
+export const DEFAULT_SHIPPING_COMMISSION_RATE = 6;
+export const DEFAULT_SHIPPING_COMMISSION_DECIMAL = 0.06;
 export const DEFAULT_SETTLEMENT_SCHEDULE = 'weekly' as const;
 export const DEFAULT_SETTLEMENT_DAY = 'Monday' as const;
 
@@ -162,11 +167,35 @@ export const DEFAULT_MARKETPLACE_SETTINGS: CanonicalSettingsRef = {
   defaultCommissionDecimal: DEFAULT_COMMISSION_DECIMAL,
   standardDeliveryFeeKES: 250,
   expressDeliveryFeeKES: 550,
-  pickupBaseFeeKES: 120,
+  pickupBaseFeeKES: 100,
   freeDeliveryThresholdKES: 0,
   settlementSchedule: DEFAULT_SETTLEMENT_SCHEDULE,
   settlementDay: DEFAULT_SETTLEMENT_DAY,
 };
+
+/** Validates Kenyan mobile phone numbers (07/01, +2547/+2541, 2547/2541). */
+export function isValidKenyanPhone(raw: string): boolean {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 10 && (digits.startsWith('07') || digits.startsWith('01'))) return true;
+  if (digits.length === 12 && (digits.startsWith('2547') || digits.startsWith('2541'))) return true;
+  if (digits.length === 9 && (digits.startsWith('7') || digits.startsWith('1'))) return true;
+  return false;
+}
+
+/** Formats Kenyan mobile number cleanly for display to the owner (e.g. 0717 123 250). */
+export function formatKenyanPhoneDisplay(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  let local = digits;
+  if (digits.length === 12 && digits.startsWith('254')) {
+    local = `0${digits.slice(3)}`;
+  } else if (digits.length === 9 && (digits.startsWith('7') || digits.startsWith('1'))) {
+    local = `0${digits}`;
+  }
+  if (local.length === 10) {
+    return `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}`;
+  }
+  return raw.trim();
+}
 
 export function mapLegacyDeliveryMethodToCode(method: string): DeliveryMethodCode {
   switch (method) {
@@ -297,7 +326,7 @@ export function getLogisticsCarrierRatePreview(params: {
         matchedZone?.pickupStationFeeKES ??
         provider?.defaultPickupStationFeeKES ??
         settings.pickupBaseFeeKES ??
-        120
+        100
     )
   );
 
@@ -414,7 +443,6 @@ export function computeMultivendorBreakdown(params: {
       throw new Error(`Insufficient stock for "${prod.name}" (available: ${prod.stock}, requested: ${qty}).`);
     }
 
-    const lineTotal = Math.round(prod.priceKES) * qty;
     const itemRate =
       sellerRates[prod.sellerId] ??
       categoryRates[prod.categoryId] ??
@@ -423,13 +451,21 @@ export function computeMultivendorBreakdown(params: {
     const adminCatFee = settings.categoryShippingRates?.[prod.categoryId];
     const logisticsCatRate = logisticsProvider?.categoryRates?.[prod.categoryId];
 
-    const itemStandardFee = logisticsProvider
-      ? (matchedRouteZone
-          ? matchedRouteZone.standardFeeKES
-          : (logisticsCatRate?.shippingFeeKES ?? logisticsProvider.defaultShippingFeeKES))
-      : ((typeof prod.deliveryFeeKES === 'number' && prod.deliveryFeeKES > 0 ? prod.deliveryFeeKES : undefined) ??
-        adminCatFee ??
-        settings.standardDeliveryFeeKES);
+    const resolvedVariant = resolveCombinationFromCartString(prod, rawItem.selectedVariation);
+    const effectiveUnitPriceKES = resolvedVariant.priceKES;
+    const itemLineTotal = Math.round(effectiveUnitPriceKES) * qty;
+    const effectiveDeliveryFeeOverride = resolvedVariant.deliveryFeeOverrideKES;
+
+    const itemStandardFee =
+      effectiveDeliveryFeeOverride !== undefined
+        ? effectiveDeliveryFeeOverride
+        : logisticsProvider
+          ? (matchedRouteZone
+              ? matchedRouteZone.standardFeeKES
+              : (logisticsCatRate?.shippingFeeKES ?? logisticsProvider.defaultShippingFeeKES))
+          : ((typeof prod.deliveryFeeKES === 'number' && prod.deliveryFeeKES > 0 ? prod.deliveryFeeKES : undefined) ??
+            adminCatFee ??
+            settings.standardDeliveryFeeKES);
 
     const effectiveStationFee =
       pickupStation && typeof pickupStation.feeKES === 'number' && pickupStation.feeKES > 0
@@ -445,7 +481,7 @@ export function computeMultivendorBreakdown(params: {
           ? (matchedRouteZone
               ? matchedRouteZone.pickupStationFeeKES
               : (logisticsCatRate?.pickupStationFeeKES ?? logisticsProvider.defaultPickupStationFeeKES))
-          : (settings.pickupBaseFeeKES ?? 0);
+          : (settings.pickupBaseFeeKES ?? 100);
 
     const itemExpressFee =
       typeof prod.expressDeliveryFeeKES === 'number' && prod.expressDeliveryFeeKES >= 0
@@ -464,9 +500,9 @@ export function computeMultivendorBreakdown(params: {
       productId: prod.id,
       name: prod.name,
       slug: prod.slug,
-      sku: prod.sku,
-      image: prod.images[0] || '',
-      priceKES: Math.round(prod.priceKES),
+      sku: resolvedVariant.sku || prod.sku,
+      image: resolvedVariant.imageUrl || prod.images[0] || '',
+      priceKES: Math.round(effectiveUnitPriceKES),
       quantity: qty,
       selectedVariation: rawItem.selectedVariation || '',
       categoryId: prod.categoryId,
@@ -481,19 +517,19 @@ export function computeMultivendorBreakdown(params: {
         sellerId: prod.sellerId,
         sellerName: prod.sellerName,
         items: [snapshot],
-        subtotalKES: lineTotal,
+        subtotalKES: itemLineTotal,
         baseDeliveryFee: itemStandardFee,
         expressDeliveryFee: itemExpressFee,
         expressEnabled: prod.expressDeliveryEnabled !== false,
         pickupStationFee: itemPickupFee,
         totalWeightKg: itemWeight,
         hasFragile: isFragile,
-        weightedCommNumerator: lineTotal * itemRate,
+        weightedCommNumerator: itemLineTotal * itemRate,
       });
     } else {
       existing.items.push(snapshot);
-      existing.subtotalKES += lineTotal;
-      existing.weightedCommNumerator += lineTotal * itemRate;
+      existing.subtotalKES += itemLineTotal;
+      existing.weightedCommNumerator += itemLineTotal * itemRate;
       existing.baseDeliveryFee = Math.max(existing.baseDeliveryFee, itemStandardFee);
       existing.expressDeliveryFee = Math.max(existing.expressDeliveryFee, itemExpressFee);
       existing.pickupStationFee = Math.max(existing.pickupStationFee, itemPickupFee);

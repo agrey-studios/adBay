@@ -34,7 +34,7 @@ interface StationSeedInput {
 const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   {
     id: 'pp-nrb-cbd-moi',
-    name: 'adBay Nairobi CBD Moi Avenue Hub',
+    name: 'Bonlee Nairobi CBD Moi Avenue Hub',
     county: 'Nairobi',
     town: 'CBD',
     areaNote: 'Bazaar Plaza, 1st Floor Room 104, Moi Avenue',
@@ -43,7 +43,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-cbd-archive',
-    name: 'adBay Tom Mboya Parcel Desk',
+    name: 'Bonlee Tom Mboya Parcel Desk',
     county: 'Nairobi',
     town: 'CBD',
     areaNote: 'Opposite National Archives, Ground Floor Wing B',
@@ -51,7 +51,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-westlands',
-    name: 'adBay Westlands Sarit Collection Desk',
+    name: 'Bonlee Westlands Sarit Collection Desk',
     county: 'Nairobi',
     town: 'Westlands',
     areaNote: 'Westlands Commercial Centre, Karuna Rd',
@@ -62,7 +62,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-kilimani',
-    name: 'adBay Kilimani Yaya Area Point',
+    name: 'Bonlee Kilimani Yaya Area Point',
     county: 'Nairobi',
     town: 'Kilimani',
     areaNote: 'Argwings Kodhek Rd, next to TotalEnergies',
@@ -73,7 +73,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-kasarani',
-    name: 'adBay Kasarani TRM Drive Hub',
+    name: 'Bonlee Kasarani TRM Drive Hub',
     county: 'Nairobi',
     town: 'Kasarani',
     areaNote: 'Thika Road Mall Service Lane, Shop 12',
@@ -84,7 +84,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-embakasi',
-    name: 'adBay Embakasi Fedha Station',
+    name: 'Bonlee Embakasi Fedha Station',
     county: 'Nairobi',
     town: 'Embakasi',
     areaNote: 'Outering Rd near Fedha Estate Gate',
@@ -95,7 +95,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-southb',
-    name: 'adBay South B Capital Hub',
+    name: 'Bonlee South B Capital Hub',
     county: 'Nairobi',
     town: 'South B',
     areaNote: 'Mombasa Rd, Capital Centre Mezzanine',
@@ -106,7 +106,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-langata',
-    name: 'adBay Langata Galleria Point',
+    name: 'Bonlee Langata Galleria Point',
     county: 'Nairobi',
     town: 'Langata',
     areaNote: 'Langata Rd near Freedom Heights Mall',
@@ -117,7 +117,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-kileleshwa',
-    name: 'adBay Kileleshwa Kasuku Hub',
+    name: 'Bonlee Kileleshwa Kasuku Hub',
     county: 'Nairobi',
     town: 'Kileleshwa',
     areaNote: 'Migori Rd, Kasuku Shopping Centre',
@@ -128,7 +128,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-roysambu',
-    name: 'adBay Roysambu Mirema Point',
+    name: 'Bonlee Roysambu Mirema Point',
     county: 'Nairobi',
     town: 'Kasarani',
     areaNote: 'Mirema Drive, Roysambu Stage Arcade',
@@ -139,7 +139,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nrb-karen',
-    name: 'adBay Karen Crossroads Desk',
+    name: 'Bonlee Karen Crossroads Desk',
     county: 'Nairobi',
     town: 'Karen',
     areaNote: 'Ngong Rd, The Crossroads Arcade',
@@ -152,7 +152,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Mombasa
   {
     id: 'pp-msa-cbd',
-    name: 'adBay Mombasa CBD Moi Ave Hub',
+    name: 'Bonlee Mombasa CBD Moi Ave Hub',
     county: 'Mombasa',
     town: 'Mombasa CBD',
     areaNote: 'Moi Avenue near Uhuru Garden, Ambalal House',
@@ -163,7 +163,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-msa-nyali',
-    name: 'adBay Nyali City Mall Point',
+    name: 'Bonlee Nyali City Mall Point',
     county: 'Mombasa',
     town: 'Nyali',
     areaNote: 'Links Road, Nyali Cinemax Plaza Wing B',
@@ -174,7 +174,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-msa-bamburi',
-    name: 'adBay Bamburi Naivas Desk',
+    name: 'Bonlee Bamburi Naivas Desk',
     county: 'Mombasa',
     town: 'Bamburi',
     areaNote: 'Mombasa–Malindi Hwy, Bamburi Mwisho',
@@ -185,7 +185,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-msa-changamwe',
-    name: 'adBay Changamwe Airport Rd Hub',
+    name: 'Bonlee Changamwe Airport Rd Hub',
     county: 'Mombasa',
     town: 'Changamwe',
     areaNote: 'Magongo Plaza, Ground Floor Shop 3',
@@ -198,7 +198,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Kisumu
   {
     id: 'pp-ksm-cbd',
-    name: 'adBay Kisumu Oginga Odinga Hub',
+    name: 'Bonlee Kisumu Oginga Odinga Hub',
     county: 'Kisumu',
     town: 'Kisumu CBD',
     areaNote: 'Reinsurance Plaza Annex, Oginga Odinga St',
@@ -209,7 +209,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-ksm-kondele',
-    name: 'adBay Kondele Roundabout Station',
+    name: 'Bonlee Kondele Roundabout Station',
     county: 'Kisumu',
     town: 'Kondele',
     areaNote: 'Kisumu–Kakamega Hwy, Kondele Plaza',
@@ -220,7 +220,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-ksm-milimani',
-    name: 'adBay Kisumu Mega City Desk',
+    name: 'Bonlee Kisumu Mega City Desk',
     county: 'Kisumu',
     town: 'Milimani',
     areaNote: 'Nairobi Rd, Mega City Mall Ground Wing',
@@ -233,7 +233,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Nakuru
   {
     id: 'pp-nkr-cbd',
-    name: 'adBay Nakuru Kenyatta Ave Hub',
+    name: 'Bonlee Nakuru Kenyatta Ave Hub',
     county: 'Nakuru',
     town: 'Nakuru CBD',
     areaNote: 'Westside Mall Service Corridor, Kenyatta Ave',
@@ -244,7 +244,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nkr-naivasha',
-    name: 'adBay Naivasha Buffalo Mall Point',
+    name: 'Bonlee Naivasha Buffalo Mall Point',
     county: 'Nakuru',
     town: 'Naivasha',
     areaNote: 'Moi South Lake Rd, Buffalo Mall Entrance',
@@ -255,7 +255,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nkr-gilgil',
-    name: 'adBay Gilgil Highway Parcel Desk',
+    name: 'Bonlee Gilgil Highway Parcel Desk',
     county: 'Nakuru',
     town: 'Gilgil',
     areaNote: 'Kenyatta Hwy opposite Gilgil Post Office',
@@ -268,7 +268,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Kiambu
   {
     id: 'pp-kbu-thika',
-    name: 'adBay Thika CBD Commercial Hub',
+    name: 'Bonlee Thika CBD Commercial Hub',
     county: 'Kiambu',
     town: 'Thika',
     areaNote: 'Commercial St, Maisha Heights Ground Floor',
@@ -279,7 +279,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-kbu-ruiru',
-    name: 'adBay Ruiru Spur Mall Station',
+    name: 'Bonlee Ruiru Spur Mall Station',
     county: 'Kiambu',
     town: 'Ruiru',
     areaNote: 'Thika Superhighway Exit 13, Spur Mall',
@@ -290,7 +290,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-kbu-kikuyu',
-    name: 'adBay Kikuyu Town Arcade Point',
+    name: 'Bonlee Kikuyu Town Arcade Point',
     county: 'Kiambu',
     town: 'Kikuyu',
     areaNote: 'Kikuyu-Ondiri Rd, Equity Bank Building',
@@ -301,7 +301,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-kbu-juja',
-    name: 'adBay Juja City Mall Desk',
+    name: 'Bonlee Juja City Mall Desk',
     county: 'Kiambu',
     town: 'Juja',
     areaNote: 'Juja City Mall Ground Floor, Shop 9',
@@ -314,7 +314,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Uasin Gishu
   {
     id: 'pp-eld-cbd',
-    name: 'adBay Eldoret Zion Mall Hub',
+    name: 'Bonlee Eldoret Zion Mall Hub',
     county: 'Uasin Gishu',
     town: 'Eldoret CBD',
     areaNote: 'Uganda Rd, Zion Mall Mezzanine',
@@ -325,7 +325,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-eld-langas',
-    name: 'adBay Langas Kisumu Rd Point',
+    name: 'Bonlee Langas Kisumu Rd Point',
     county: 'Uasin Gishu',
     town: 'Langas',
     areaNote: 'Eldoret–Kisumu Rd, Langas Kona Mbaya',
@@ -338,7 +338,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Machakos
   {
     id: 'pp-mck-town',
-    name: 'adBay Machakos Town Ngei Rd Hub',
+    name: 'Bonlee Machakos Town Ngei Rd Hub',
     county: 'Machakos',
     town: 'Machakos Town',
     areaNote: 'Ngei Rd, Kiamba Mall Ground Floor',
@@ -349,7 +349,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-mck-syokimau',
-    name: 'adBay Syokimau Gateway Mall Desk',
+    name: 'Bonlee Syokimau Gateway Mall Desk',
     county: 'Machakos',
     town: 'Syokimau',
     areaNote: 'Mombasa Rd, Gateway Mall Express Desk',
@@ -360,7 +360,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-mck-mlolongo',
-    name: 'adBay Mlolongo Highway Point',
+    name: 'Bonlee Mlolongo Highway Point',
     county: 'Machakos',
     town: 'Mlolongo',
     areaNote: 'Mombasa Rd, Signature Mall Service Desk',
@@ -373,7 +373,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Kajiado
   {
     id: 'pp-kjd-kitengela',
-    name: 'adBay Kitengela Mall Collection Hub',
+    name: 'Bonlee Kitengela Mall Collection Hub',
     county: 'Kajiado',
     town: 'Kitengela',
     areaNote: 'Namanga Rd, Kitengela Mall Wing A',
@@ -384,7 +384,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-kjd-rongai',
-    name: 'adBay Ongata Rongai Maasai Mall Desk',
+    name: 'Bonlee Ongata Rongai Maasai Mall Desk',
     county: 'Kajiado',
     town: 'Ongata Rongai',
     areaNote: 'Magadi Rd, Maasai Mall Ground Floor',
@@ -395,7 +395,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-kjd-ngong',
-    name: 'adBay Ngong Milele Mall Point',
+    name: 'Bonlee Ngong Milele Mall Point',
     county: 'Kajiado',
     town: 'Ngong',
     areaNote: 'Ngong Rd, Milele Mall Main Entrance',
@@ -408,7 +408,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Kilifi
   {
     id: 'pp-klf-town',
-    name: 'adBay Kilifi Town Bofa Rd Hub',
+    name: 'Bonlee Kilifi Town Bofa Rd Hub',
     county: 'Kilifi',
     town: 'Kilifi Town',
     areaNote: 'Biashara St, Kilifi Arcade Ground Floor',
@@ -419,7 +419,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-klf-mtwapa',
-    name: 'adBay Mtwapa Mall Collection Desk',
+    name: 'Bonlee Mtwapa Mall Collection Desk',
     county: 'Kilifi',
     town: 'Mtwapa',
     areaNote: 'Mombasa–Malindi Rd, Mtwapa Mall',
@@ -430,7 +430,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-klf-malindi',
-    name: 'adBay Malindi Oasis Mall Point',
+    name: 'Bonlee Malindi Oasis Mall Point',
     county: 'Kilifi',
     town: 'Malindi',
     areaNote: 'Lamu Rd, Oasis Mall Service Desk',
@@ -443,7 +443,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Nyeri
   {
     id: 'pp-nyr-cbd',
-    name: 'adBay Nyeri Kimathi Way Hub',
+    name: 'Bonlee Nyeri Kimathi Way Hub',
     county: 'Nyeri',
     town: 'Nyeri Town',
     areaNote: 'Kimathi Way, Ruringu Plaza Shop 5',
@@ -454,7 +454,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-nyr-karatina',
-    name: 'adBay Karatina Market Arcade Desk',
+    name: 'Bonlee Karatina Market Arcade Desk',
     county: 'Nyeri',
     town: 'Karatina',
     areaNote: 'Commercial St near Karatina Main Bus Park',
@@ -467,7 +467,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Meru
   {
     id: 'pp-mru-cbd',
-    name: 'adBay Meru CBD Harambee St Hub',
+    name: 'Bonlee Meru CBD Harambee St Hub',
     county: 'Meru',
     town: 'Meru Town',
     areaNote: 'Harambee St, Greenwood City Mall Desk',
@@ -478,7 +478,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-mru-makutano',
-    name: 'adBay Meru Makutano Junction Point',
+    name: 'Bonlee Meru Makutano Junction Point',
     county: 'Meru',
     town: 'Meru Town',
     areaNote: 'Meru–Nanyuki Hwy, Makutano Stage Plaza',
@@ -491,7 +491,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Kakamega
   {
     id: 'pp-kkm-cbd',
-    name: 'adBay Kakamega CBD Kenyatta St Hub',
+    name: 'Bonlee Kakamega CBD Kenyatta St Hub',
     county: 'Kakamega',
     town: 'Kakamega Town',
     areaNote: 'Kenyatta Ave, Holden Mall Ground Wing',
@@ -502,7 +502,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-kkm-mumias',
-    name: 'adBay Mumias Town Parcel Point',
+    name: 'Bonlee Mumias Town Parcel Point',
     county: 'Kakamega',
     town: 'Mumias',
     areaNote: 'Mumias–Bungoma Rd, Mumias Central Arcade',
@@ -515,7 +515,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Kisii
   {
     id: 'pp-ksi-cbd',
-    name: 'adBay Kisii CBD Sansora Plaza Hub',
+    name: 'Bonlee Kisii CBD Sansora Plaza Hub',
     county: 'Kisii',
     town: 'Kisii Town',
     areaNote: 'Hospital Rd, Ouru Towers Ground Floor',
@@ -528,7 +528,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Kericho
   {
     id: 'pp-krc-cbd',
-    name: 'adBay Kericho CBD Isaac Salat Rd Hub',
+    name: 'Bonlee Kericho CBD Isaac Salat Rd Hub',
     county: 'Kericho',
     town: 'Kericho Town',
     areaNote: 'Moi Hwy, Green Square Mall Wing B',
@@ -539,7 +539,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-krc-litein',
-    name: 'adBay Litein Town Centre Desk',
+    name: 'Bonlee Litein Town Centre Desk',
     county: 'Kericho',
     town: 'Litein',
     areaNote: 'Kericho–Sotik Rd, Litein Stage Arcade',
@@ -552,7 +552,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Laikipia
   {
     id: 'pp-lkp-nanyuki',
-    name: 'adBay Nanyuki Cedar Mall Hub',
+    name: 'Bonlee Nanyuki Cedar Mall Hub',
     county: 'Laikipia',
     town: 'Nanyuki',
     areaNote: 'Nyeri–Nanyuki Rd, Cedar Mall Desk',
@@ -561,7 +561,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   },
   {
     id: 'pp-lkp-nyahururu',
-    name: 'adBay Nyahururu Kenyatta Ave Point',
+    name: 'Bonlee Nyahururu Kenyatta Ave Point',
     county: 'Laikipia',
     town: 'Nyahururu',
     areaNote: 'Kenyatta Ave, Buffalo Plaza Ground Floor',
@@ -572,7 +572,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   // Nandi
   {
     id: 'pp-nnd-kapsabet',
-    name: 'adBay Kapsabet Town Centre Hub',
+    name: 'Bonlee Kapsabet Town Centre Hub',
     county: 'Nandi',
     town: 'Kapsabet',
     areaNote: 'Eldoret–Kapsabet Rd, Kiptum Building',
@@ -615,7 +615,7 @@ const RAW_PICKUP_STATION_SEEDS: StationSeedInput[] = [
   ].map(
     (entry): StationSeedInput => ({
       id: entry.id,
-      name: `adBay ${entry.town} Hub`,
+      name: `Bonlee ${entry.town} Hub`,
       county: entry.county,
       town: entry.town,
       areaNote: entry.area,
@@ -714,16 +714,16 @@ export const DEFAULT_ADBAY_COMPANY = {
   id: DEFAULT_ADBAY_COMPANY_ID,
   ownerUid: 'system-adbay',
   companyType: 'adbay_internal' as const,
-  companyName: 'adBay Express Network',
+  companyName: 'Bonlee Express Network',
   slug: 'adbay-express',
   registrationNumber: 'ADB-LOG-001',
   businessAddress: 'Bazaar Plaza & Embakasi Central Hub, Nairobi',
   county: 'Nairobi',
   town: 'CBD',
-  contactName: 'adBay Central Dispatch',
-  email: 'dispatch@adbay.co.ke',
+  contactName: 'Bonlee Central Dispatch',
+  email: 'dispatch@bonlee.co.ke',
   phone: '+254700123456',
-  description: 'Official adBay internal hybrid logistics, regional sorting branches, and nationwide pickup station network.',
+  description: 'Official Bonlee internal hybrid logistics, regional sorting branches, and nationwide pickup station network.',
   capacityParcelsPerDay: 5000,
   deliveryCapabilities: ['home_delivery', 'office_delivery', 'pickup_station', 'seller_direct', 'intercounty_hub'] as const,
   serviceCounties: KENYA_COUNTIES,
@@ -743,7 +743,7 @@ export const DEFAULT_LOGISTICS_BRANCHES = [
   {
     id: 'branch-nrb-embakasi',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
+    companyName: 'Bonlee Express Network',
     name: 'Nairobi Embakasi Central Sorting Hub',
     code: 'HUB-NRB-01',
     branchType: 'sorting_hub' as const,
@@ -762,7 +762,7 @@ export const DEFAULT_LOGISTICS_BRANCHES = [
   {
     id: 'branch-msa-changamwe',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
+    companyName: 'Bonlee Express Network',
     name: 'Mombasa Changamwe Coast Hub',
     code: 'HUB-MSA-01',
     branchType: 'sorting_hub' as const,
@@ -781,7 +781,7 @@ export const DEFAULT_LOGISTICS_BRANCHES = [
   {
     id: 'branch-ksm-kondele',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
+    companyName: 'Bonlee Express Network',
     name: 'Kisumu Lake Region Sorting Hub',
     code: 'HUB-KSM-01',
     branchType: 'sorting_hub' as const,
@@ -800,7 +800,7 @@ export const DEFAULT_LOGISTICS_BRANCHES = [
   {
     id: 'branch-nkr-industrial',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
+    companyName: 'Bonlee Express Network',
     name: 'Nakuru Rift Valley Transit Hub',
     code: 'HUB-NKR-01',
     branchType: 'sorting_hub' as const,
@@ -819,7 +819,7 @@ export const DEFAULT_LOGISTICS_BRANCHES = [
   {
     id: 'branch-eld-uganda',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
+    companyName: 'Bonlee Express Network',
     name: 'Eldoret North Rift Hub',
     code: 'HUB-ELD-01',
     branchType: 'sorting_hub' as const,
@@ -838,7 +838,7 @@ export const DEFAULT_LOGISTICS_BRANCHES = [
   {
     id: 'branch-nyr-mtkenya',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
+    companyName: 'Bonlee Express Network',
     name: 'Nyeri Mt. Kenya Regional Hub',
     code: 'HUB-NYR-01',
     branchType: 'sorting_hub' as const,
@@ -910,7 +910,7 @@ export const DEFAULT_DELIVERY_METHODS = [
     id: 'method-pickup-station',
     code: 'pickup_station' as const,
     name: 'Pickup Station Collection',
-    description: 'Collect at an adBay or partner pickup point near you using your pickup OTP.',
+    description: 'Collect at an Bonlee or partner pickup point near you using your pickup OTP.',
     supportsStationSelection: true,
     supportsSellerDirect: false,
     speedTiers: ['standard', 'next_day'] as const,
@@ -945,8 +945,8 @@ export const DEFAULT_DELIVERY_RATES = [
   {
     id: 'rate-adbay-home-standard',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
-    name: 'adBay Home Delivery',
+    companyName: 'Bonlee Express Network',
+    name: 'Bonlee Home Delivery',
     deliveryMethodCode: 'home_delivery' as const,
     speedTier: 'standard' as const,
     originCounty: '*',
@@ -970,8 +970,8 @@ export const DEFAULT_DELIVERY_RATES = [
   {
     id: 'rate-adbay-home-express',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
-    name: 'adBay Same-Day / Express Priority',
+    companyName: 'Bonlee Express Network',
+    name: 'Bonlee Same-Day / Express Priority',
     deliveryMethodCode: 'home_delivery' as const,
     speedTier: 'express' as const,
     originCounty: '*',
@@ -995,8 +995,8 @@ export const DEFAULT_DELIVERY_RATES = [
   {
     id: 'rate-adbay-office-standard',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
-    name: 'adBay Office / Business Suite Delivery',
+    companyName: 'Bonlee Express Network',
+    name: 'Bonlee Office / Business Suite Delivery',
     deliveryMethodCode: 'office_delivery' as const,
     speedTier: 'next_day' as const,
     originCounty: '*',
@@ -1020,8 +1020,8 @@ export const DEFAULT_DELIVERY_RATES = [
   {
     id: 'rate-adbay-pickup-station',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
-    name: 'adBay Pickup Station Network',
+    companyName: 'Bonlee Express Network',
+    name: 'Bonlee Pickup Station Network',
     deliveryMethodCode: 'pickup_station' as const,
     speedTier: 'standard' as const,
     originCounty: '*',
@@ -1045,8 +1045,8 @@ export const DEFAULT_DELIVERY_RATES = [
   {
     id: 'rate-adbay-intercounty-hub',
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
-    name: 'adBay Intercounty Hub Linehaul',
+    companyName: 'Bonlee Express Network',
+    name: 'Bonlee Intercounty Hub Linehaul',
     deliveryMethodCode: 'intercounty_hub' as const,
     speedTier: 'standard' as const,
     originCounty: '*',
@@ -1074,7 +1074,7 @@ export const DEFAULT_PICKUP_STATIONS = RAW_PICKUP_STATION_SEEDS.map((pt, index) 
   return {
     id: pt.id,
     companyId: DEFAULT_ADBAY_COMPANY_ID,
-    companyName: 'adBay Express Network',
+    companyName: 'Bonlee Express Network',
     ownerUid: 'system-adbay',
     isIndependent: false,
     name: pt.name,

@@ -75,7 +75,7 @@ export function ProductShelf({
               to={seeAllLink}
               className="text-[11.5px] font-bold text-[#9DFC03] hover:text-white hover:underline whitespace-nowrap shrink-0 ml-1"
             >
-              Show all
+              View All
             </Link>
           )}
         </div>
@@ -84,7 +84,7 @@ export function ProductShelf({
       {/* Exact full-card snapping: 2 cards mobile, 3 cards tablet, 6 cards desktop */}
       <div
         ref={trackRef}
-        className="flex items-stretch gap-[3px] overflow-x-auto no-scrollbar scroll-smooth pb-0.5 snap-x snap-mandatory"
+        className="flex items-stretch gap-[3px] overflow-x-auto no-scrollbar scroll-smooth pt-1 pb-1 snap-x snap-mandatory"
       >
         {products.map((product) => (
           <div

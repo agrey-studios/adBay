@@ -8,7 +8,6 @@ import {
   CreditCard,
   Edit2,
   Lock,
-  MapPin,
   ShieldCheck,
   Smartphone,
   Store,
@@ -21,6 +20,8 @@ import { useMarketplace } from '../context/MarketplaceContext';
 import { useConfirmAction } from '../context/ConfirmActionContext';
 import {
   computeMultivendorBreakdown,
+  formatKenyanPhoneDisplay,
+  isValidKenyanPhone,
   mapCodeToLegacyDeliveryMethod,
 } from '../lib/checkoutMath';
 import { scoreAndSelectLogisticsCompany } from '../lib/logisticsEngine';
@@ -30,19 +31,12 @@ import { Address, Coupon, PaymentMethod, Product } from '../types/marketplace';
 import type { DeliveryMethodCode } from '../types/logistics';
 import { SeoHead } from '../components/common/SeoHead';
 import { DeliverToSelection, DeliverToSelector } from '../components/delivery/DeliverToSelector';
-import { CheckoutSellerDeliveryOptions } from '../components/delivery/CheckoutSellerDeliveryOptions';
-import {
-  computeMultiSellerDeliverySummary,
-  getAvailableDeliveryOptionsForGroup,
-  resolveSellerDeliveryConfig,
-  SellerGroupDeliverySelection,
-} from '../lib/checkoutDeliveryOptions';
 import {
   formatOrderDestinationSummary,
   loadDeliveryPreference,
 } from '../utils/deliveryPreference';
 import { formatKES, getOrderModeSummary } from '../utils/format';
-import { maskEmail, maskPhone } from '../utils/privacy';
+import { maskEmail } from '../utils/privacy';
 import {
   checkSimilarOrRegisteredContacts,
   placeMultivendorOrderTransaction,
@@ -59,10 +53,24 @@ interface GatewayConfig {
 }
 
 const STEPS = [
-  { id: 1, title: 'Delivery & Address', subtitle: 'Contact, option & address' },
-  { id: 2, title: 'Payment Method', subtitle: 'M-Pesa or Card' },
-  { id: 3, title: 'Review & Place Order', subtitle: 'Confirm & pay' },
+  { id: 1, title: 'Delivery', subtitle: 'Address & option' },
+  { id: 2, title: 'Payment', subtitle: 'M-Pesa or Card' },
+  { id: 3, title: 'Review', subtitle: 'Confirm & pay' },
 ];
+
+function isCheckoutCouponExpired(coupon: Coupon): boolean {
+  if (!coupon.expiresAt) return false;
+  const raw = coupon.expiresAt as unknown;
+  let ms = 0;
+  if (typeof raw === 'string' || typeof raw === 'number') {
+    ms = new Date(raw).getTime();
+  } else if (raw && typeof (raw as { toDate?: () => Date }).toDate === 'function') {
+    ms = (raw as { toDate: () => Date }).toDate().getTime();
+  } else if (raw && typeof (raw as { seconds?: number }).seconds === 'number') {
+    ms = (raw as { seconds: number }).seconds * 1000;
+  }
+  return Number.isFinite(ms) && ms > 0 && ms < Date.now();
+}
 
 export function CheckoutPage() {
   const {
@@ -101,10 +109,8 @@ export function CheckoutPage() {
   const [county, setCounty] = useState(initialPref.explicit ? initialPref.county || '' : '');
   const [town, setTown] = useState(initialPref.explicit ? initialPref.town || '' : '');
   const [street, setStreet] = useState('');
-  const [saveNewAddress, setSaveNewAddress] = useState(false);
-  const [areaEstate, setAreaEstate] = useState('');
-  const [deliveryNotes, setDeliveryNotes] = useState('');
-  const [groupSelections, setGroupSelections] = useState<Record<string, SellerGroupDeliverySelection>>({});
+  const [agreedBonleePolicies, setAgreedBonleePolicies] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
 
   const [deliveryMethodCode, setDeliveryMethodCode] = useState<
     'home_delivery' | 'office_delivery' | 'pickup_station'
@@ -120,14 +126,22 @@ export function CheckoutPage() {
       : 'mpesa_stk'
   );
   const [mpesaPhone, setMpesaPhone] = useState('');
+  const [editingMpesaPhone, setEditingMpesaPhone] = useState(false);
   const [paybillRef, setPaybillRef] = useState('');
   const [gatewayConfig, setGatewayConfig] = useState<GatewayConfig | null>(null);
 
   const [couponInput, setCouponInput] = useState('');
+  const [couponError, setCouponError] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(() => {
     try {
       const raw = sessionStorage.getItem('adbay_active_coupon');
-      return raw ? (JSON.parse(raw) as Coupon) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Coupon;
+      if (!parsed || !parsed.active || isCheckoutCouponExpired(parsed)) {
+        sessionStorage.removeItem('adbay_active_coupon');
+        return null;
+      }
+      return parsed;
     } catch {
       return null;
     }
@@ -312,6 +326,8 @@ export function CheckoutPage() {
             weightKg: product.weightKg,
             dimensionsCm: product.dimensionsCm,
             handlingTags: product.handlingTags,
+            variations: product.variations,
+            live_data: product.live_data,
             status: product.status,
             isDemo: product.isDemo,
           },
@@ -384,153 +400,40 @@ export function CheckoutPage() {
   const subtotalKES = breakdown.subtotalKES;
   const discountKES = breakdown.discountKES;
 
-  // Build per-seller 4-option delivery catalog based on seller/admin settings & product overrides
-  const sellerDeliveryGroups = useMemo(() => {
-    const bySeller = new Map<
-      string,
-      {
-        sellerId: string;
-        sellerName: string;
-        subtotalKES: number;
-        products: Array<{ product: Product; quantity: number }>;
-        courierFeeKES: number;
-      }
-    >();
-    for (const { cartItem, product } of enrichedItems) {
-      const existing = bySeller.get(product.sellerId);
-      const lineSub = product.priceKES * cartItem.quantity;
-      if (!existing) {
-        const grp = sellerGroups.find((g) => g.sellerId === product.sellerId);
-        bySeller.set(product.sellerId, {
-          sellerId: product.sellerId,
-          sellerName: product.sellerName,
-          subtotalKES: lineSub,
-          products: [{ product, quantity: cartItem.quantity }],
-          courierFeeKES: grp?.deliveryFeeKES ?? breakdown.deliveryFeeKES,
-        });
-      } else {
-        existing.subtotalKES += lineSub;
-        existing.products.push({ product, quantity: cartItem.quantity });
-      }
-    }
-
-    const activeTown = selectedPickupStation ? selectedPickupStation.town : town;
-    const activeCounty = selectedPickupStation ? selectedPickupStation.county : county;
-
-    return Array.from(bySeller.values()).map((grp) => {
-      const store = stores.find((s) => s.id === grp.sellerId || s.ownerId === grp.sellerId) || null;
-      const cfg = resolveSellerDeliveryConfig(null, store);
-      const options = getAvailableDeliveryOptionsForGroup({
-        sellerId: grp.sellerId,
-        sellerName: grp.sellerName,
-        subtotalKES: grp.subtotalKES,
-        products: grp.products,
-        store,
-        courierFeeKES: grp.courierFeeKES,
-        courierEtaText: breakdown.matchedRouteZoneEstimatedEta || '',
-        courierName: selectedCompany?.companyName || smartAllocationPreview.selectedCompany?.companyName,
-        pickupStationFeeKES: Math.max(0, Number(settings.pickupBaseFeeKES ?? 0)),
-        pickupStationAvailable: approvedPickupStations.length > 0,
-        pickupStationEtaText: '',
-        settings,
-        buyerTown: activeTown,
-        buyerCounty: activeCounty,
-        pickupStationsEnabled: approvedPickupStations.length > 0,
-      });
-      return {
-        ...grp,
-        store,
-        config: cfg,
-        options,
-        selection: groupSelections[grp.sellerId] || { option: null },
-      };
-    });
-  }, [
-    enrichedItems,
-    sellerGroups,
-    breakdown.deliveryFeeKES,
-    breakdown.matchedRouteZoneEstimatedEta,
-    stores,
-    selectedPickupStation,
-    town,
-    county,
-    selectedCompany,
-    smartAllocationPreview.selectedCompany,
-    settings,
-    approvedPickupStations.length,
-    groupSelections,
-  ]);
-
-  const multiDeliverySummary = useMemo(
-    () =>
-      computeMultiSellerDeliverySummary(
-        sellerDeliveryGroups.map((g) => ({
-          sellerId: g.sellerId,
-          sellerName: g.sellerName,
-          selection: g.selection,
-          options: g.options,
-        })),
-        {
-          fullName: customerName,
-          phone: customerPhone,
-          county,
-          town,
-          areaEstate,
-          streetBuilding: street,
-          notes: deliveryNotes,
-        }
-      ),
-    [sellerDeliveryGroups, customerName, customerPhone, county, town, areaEstate, street, deliveryNotes]
-  );
-
-  const deliveryFeeKES = multiDeliverySummary.hasAnySelection
-    ? multiDeliverySummary.totalDeliveryFeeKES
-    : breakdown.deliveryFeeKES;
+  const deliveryFeeKES = breakdown.deliveryFeeKES;
   const totalKES = Math.max(0, subtotalKES - discountKES + deliveryFeeKES);
-  const hasDeliveryLocation = multiDeliverySummary.hasAnySelection
-    ? multiDeliverySummary.allValid
-    : deliverToValid ||
-      (deliveryMethodCode === 'pickup_station'
-        ? Boolean(selectedPickupStation)
-        : Boolean(street.trim()));
+  const hasDeliveryLocation =
+    deliverToValid ||
+    (deliveryMethodCode === 'pickup_station'
+      ? Boolean(selectedPickupStation)
+      : Boolean(street.trim()));
   const displayedTotalKES = hasDeliveryLocation
     ? totalKES
     : Math.max(0, subtotalKES - discountKES);
-  const needsAddressForm = multiDeliverySummary.requiresAddress;
+  const isContactValid =
+    customerName.trim().length > 0 &&
+    customerEmail.trim().length > 0 &&
+    isValidKenyanPhone(customerPhone);
+  const continueDisabledReason =
+    contactWarnings.length > 0 && !confirmedContact
+      ? 'Confirm the contact warning above to continue.'
+      : !hasDeliveryLocation
+        ? 'Select a pickup station or delivery address to continue.'
+        : !isContactValid
+          ? 'Enter your full name, email, and a valid Kenyan mobile phone number.'
+          : '';
 
   const resolvedAddressText = useMemo(() => {
-    const allPickupFromSeller =
-      multiDeliverySummary.hasAnySelection &&
-      multiDeliverySummary.groupFees.every((g) => g.optionCode === 'seller_pickup');
-    if (allPickupFromSeller) {
-      const areas = sellerDeliveryGroups
-        .map((g) => g.config.pickupArea || 'Seller location')
-        .filter(Boolean);
-      return `Pickup from Seller (${Array.from(new Set(areas)).join(', ')})`;
-    }
     if (deliveryMethodCode === 'pickup_station' && selectedPickupStation) {
       return `${selectedPickupStation.name}, ${selectedPickupStation.town}, ${selectedPickupStation.county}`;
     }
-    const baseStreet = [areaEstate.trim(), street.trim()].filter(Boolean).join(', ');
+    const baseStreet = street.trim();
     const noteSuffix =
-      deliveryNotes.trim()
-        ? ` (Note: ${deliveryNotes.trim()})`
-        : deliveryMethodCode === 'office_delivery' && officeDeliveryNote.trim()
-          ? ` (${officeDeliveryNote.trim()})`
-          : '';
-    return `${baseStreet}${noteSuffix}, ${town.trim()}, ${county}`;
-  }, [
-    multiDeliverySummary,
-    sellerDeliveryGroups,
-    deliveryMethodCode,
-    selectedPickupStation,
-    areaEstate,
-    street,
-    deliveryNotes,
-    officeDeliveryNote,
-    town,
-    county,
-  ]);
+      deliveryMethodCode === 'office_delivery' && officeDeliveryNote.trim()
+        ? ` (${officeDeliveryNote.trim()})`
+        : '';
+    return [baseStreet + noteSuffix, town.trim(), county].filter(Boolean).join(', ');
+  }, [deliveryMethodCode, selectedPickupStation, street, officeDeliveryNote, town, county]);
 
   const deliveryMethodLabel =
     deliveryMethodCode === 'pickup_station'
@@ -541,40 +444,58 @@ export function CheckoutPage() {
 
   const handleApplyCoupon = async () => {
     const code = couponInput.trim().toUpperCase();
-    if (!code) return;
+    setCouponError('');
+    if (!code) {
+      setCouponError('Enter a promo code to apply.');
+      return;
+    }
     try {
       const snap = await getDocs(
-        query(collection(db, 'coupons'), where('code', '==', code), where('active', '==', true))
+        query(collection(db, 'coupons'), where('code', '==', code))
       );
       let found: Coupon | undefined = snap.docs[0]
         ? ({ id: snap.docs[0].id, ...(snap.docs[0].data() as Omit<Coupon, 'id'>) })
         : undefined;
       if (!found && usingDemoFallback) {
-        found = DEMO_COUPONS.find((c) => c.code === code && c.active);
+        found = DEMO_COUPONS.find((c) => c.code === code);
       }
-      if (!found) {
-        showToast('Invalid or expired coupon code', 'error');
+      if (!found || !found.active) {
+        setCouponError(`Promo code "${code}" is invalid or inactive.`);
+        showToast('Invalid promo code', 'error');
+        return;
+      }
+      if (isCheckoutCouponExpired(found)) {
+        setCouponError(`Promo code "${code}" has expired.`);
+        showToast('Promo code expired', 'error');
         return;
       }
       if (subtotalKES < found.minSpendKES) {
-        showToast(`Minimum spend of ${formatKES(found.minSpendKES)} required for ${code}`, 'error');
+        setCouponError(`Minimum spend of ${formatKES(found.minSpendKES)} required for ${found.code}.`);
+        showToast(`Minimum spend of ${formatKES(found.minSpendKES)} required for ${found.code}`, 'error');
         return;
       }
       setAppliedCoupon(found);
       sessionStorage.setItem('adbay_active_coupon', JSON.stringify(found));
       setCouponInput('');
-      showToast(`Coupon ${found.code} applied`);
+      setCouponError('');
+      showToast(`Promo ${found.code} applied`);
     } catch {
       if (usingDemoFallback) {
-        const demo = DEMO_COUPONS.find((c) => c.code === code);
-        if (demo && subtotalKES >= demo.minSpendKES) {
+        const demo = DEMO_COUPONS.find((c) => c.code === code && c.active);
+        if (demo && !isCheckoutCouponExpired(demo)) {
+          if (subtotalKES < demo.minSpendKES) {
+            setCouponError(`Minimum spend of ${formatKES(demo.minSpendKES)} required for ${demo.code}.`);
+            return;
+          }
           setAppliedCoupon(demo);
           sessionStorage.setItem('adbay_active_coupon', JSON.stringify(demo));
           setCouponInput('');
-          showToast(`Coupon ${demo.code} applied`);
+          setCouponError('');
+          showToast(`Promo ${demo.code} applied`);
           return;
         }
       }
+      setCouponError('Unable to verify promo code right now.');
       showToast('Unable to verify coupon right now', 'error');
     }
   };
@@ -774,19 +695,12 @@ export function CheckoutPage() {
   }
 
   const validateStep1 = async (): Promise<boolean> => {
-    if (!customerName.trim() || !customerEmail.trim() || customerPhone.trim().length < 9) {
-      showToast('Enter your full name, email, and valid mobile phone number.', 'error');
+    if (!hasDeliveryLocation) {
+      showToast('Select a pickup station or delivery address to continue.', 'error');
       return false;
     }
-    if (!multiDeliverySummary.allValid) {
-      showToast(
-        multiDeliverySummary.firstError || 'Please select a valid delivery option for every seller.',
-        'error'
-      );
-      return false;
-    }
-    if (needsAddressForm && (!town.trim() || (!areaEstate.trim() && !street.trim()))) {
-      showToast('Enter your Town/City and Area/Estate or Street/Building.', 'error');
+    if (!isContactValid) {
+      showToast('Enter your full name, email, and a valid Kenyan mobile phone number.', 'error');
       return false;
     }
     if (!confirmedContact) {
@@ -804,12 +718,8 @@ export function CheckoutPage() {
   };
 
   const validateStep2 = (): boolean => {
-    if (paymentMethod === 'cod' && !multiDeliverySummary.allCodEligible) {
-      showToast('Cash on Delivery is only available when enabled by the seller for eligible options.', 'error');
-      return false;
-    }
-    if (paymentMethod === 'mpesa_stk' && mpesaPhone.trim().length < 9) {
-      showToast('Enter a valid M-Pesa phone number.', 'error');
+    if (paymentMethod === 'mpesa_stk' && !isValidKenyanPhone(mpesaPhone)) {
+      showToast('Enter a valid Kenyan M-Pesa phone number (e.g. 0712 345 678).', 'error');
       return false;
     }
     if (paymentMethod === 'mpesa_paybill' && paybillRef.trim().length < 6) {
@@ -843,21 +753,25 @@ export function CheckoutPage() {
       showToast('Your sign-in session expired. Please sign in again to place your order.', 'error');
       return;
     }
-    if (!multiDeliverySummary.allValid) {
-      showToast(
-        multiDeliverySummary.firstError || 'Please complete delivery selection and address details',
-        'error'
-      );
+    if (!hasDeliveryLocation) {
+      showToast('Select a pickup station or delivery address to continue.', 'error');
       setStep(1);
       return;
     }
-    if (!customerName.trim() || !customerPhone.trim()) {
+    if (!isContactValid) {
       showToast('Please complete contact details', 'error');
       setStep(1);
       return;
     }
     if (!validateStep2()) {
       setStep(2);
+      return;
+    }
+    if (!agreedBonleePolicies) {
+      showToast(
+        'Please agree to Bonlee Terms, Delivery, Returns, and Payment Policy before paying.',
+        'error'
+      );
       return;
     }
 
@@ -872,34 +786,20 @@ export function CheckoutPage() {
     placingRef.current = true;
     setPlacing(true);
     try {
-      const allSellerPickup =
-        multiDeliverySummary.hasAnySelection &&
-        multiDeliverySummary.groupFees.every((g) => g.optionCode === 'seller_pickup');
       const matchedCountyFromTown = town.trim()
         ? KENYA_COUNTIES.find((c) => town.trim().toLowerCase().includes(c.toLowerCase())) ||
           KENYA_COUNTIES.find((c) => c.toLowerCase() === town.trim().toLowerCase()) ||
           ''
         : '';
-      const pickupLocationFallback = allSellerPickup
-        ? sellerDeliveryGroups
-            .map((g) => g.config.pickupArea || g.store?.location || '')
-            .find((v) => v.trim().length >= 2) || 'Seller Pickup'
-        : '';
-      const matchedCountyFromPickup = pickupLocationFallback
-        ? KENYA_COUNTIES.find((c) => pickupLocationFallback.toLowerCase().includes(c.toLowerCase())) || ''
-        : '';
       const effectiveCounty = (
         selectedPickupStation?.county ||
         county.trim() ||
         matchedCountyFromTown ||
-        town.trim() ||
-        matchedCountyFromPickup ||
-        pickupLocationFallback
+        town.trim()
       ).slice(0, 60);
       const effectiveTown = (
         selectedPickupStation?.town ||
         town.trim() ||
-        pickupLocationFallback ||
         effectiveCounty
       ).slice(0, 80);
 
@@ -961,18 +861,7 @@ export function CheckoutPage() {
         stores,
         settings,
         liveProductIds,
-        saveNewAddress:
-          selectedAddressId === 'new' && saveNewAddress && street.trim().length >= 2
-            ? {
-                label: `${deliveryMethodCode === 'office_delivery' ? 'Office' : 'Home'}: ${town}`.slice(0, 60),
-                town,
-                street:
-                  deliveryMethodCode === 'office_delivery' && officeDeliveryNote.trim()
-                    ? `${street.trim()} (${officeDeliveryNote.trim()})`.slice(0, 200)
-                    : street,
-                isDefault: savedAddresses.length === 0,
-              }
-            : null,
+        saveNewAddress: null,
         quoteId: validation.quoteId,
         serverBreakdown: validation.breakdown,
         availableCompanies: logisticsCompanies,
@@ -1069,15 +958,15 @@ export function CheckoutPage() {
         logisticsCompanyName: carrierCompany?.companyName || selectedPickupStation?.companyName || undefined,
         gatewayMessage,
         stkCheckoutId,
-        deliveryOptionLabels: multiDeliverySummary.groupFees.map((g) => {
+        deliveryOptionLabels: sellerGroups.map((g) => {
           const st = stores.find((s) => s.id === g.sellerId || s.ownerId === g.sellerId);
           return {
             sellerId: g.sellerId,
             sellerName: g.sellerName,
-            optionLabel: g.optionLabel,
-            feeKES: g.feeKES,
-            isToBeConfirmed: g.isToBeConfirmed,
-            etaText: g.etaText,
+            optionLabel: deliveryMethodLabel,
+            feeKES: g.deliveryFeeKES,
+            isToBeConfirmed: false,
+            etaText: breakdown.matchedRouteZoneEstimatedEta || '',
             sellerPhone: st?.whatsapp || undefined,
           };
         }),
@@ -1105,8 +994,9 @@ export function CheckoutPage() {
   return (
     <div className="w-full px-[2px] py-[7px]">
       <SeoHead
-        title="Checkout | adBay"
-        description="Fast 3-step multi-seller checkout on adBay with Home Delivery, Office Delivery, or Pick-Up Station, M-Pesa STK Push, Paybill, or Mastercard/Visa cards."
+        title="Secure Checkout | Bonlee"
+        description="Complete your Bonlee order securely with M-Pesa. Money is held safely by Bonlee until your order is Complete."
+        noindex
       />
 
       <div className="flex flex-wrap items-center justify-between gap-[7px] mb-[7px]">
@@ -1115,7 +1005,7 @@ export function CheckoutPage() {
           to="/cart"
           className="text-[12px] font-semibold text-[#15803D] dark:text-[#1DB954] hover:underline"
         >
-          ← Edit Shopping Cart
+          ← Back to Cart
         </Link>
       </div>
 
@@ -1302,7 +1192,9 @@ export function CheckoutPage() {
                       />
                     ) : (
                       <p className="font-semibold text-slate-900 dark:text-white truncate whitespace-nowrap tabular-nums">
-                        {maskPhone(customerPhone)}
+                        {customerPhone.trim()
+                          ? formatKenyanPhoneDisplay(customerPhone) || customerPhone
+                          : 'Add mobile phone'}
                       </p>
                     )}
                   </div>
@@ -1334,200 +1226,37 @@ export function CheckoutPage() {
                 )}
               </section>
 
-              {/* Per-Seller Delivery Option Selection (Pickup from Seller, Courier, Pickup Station) */}
-              <section className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-white/10">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
-                    <span>2. Select Delivery Option{sellerDeliveryGroups.length > 1 ? ' (per Seller)' : ''}</span>
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const el = document.getElementById('checkout-deliver-to');
-                      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
-                    className="text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80] hover:underline cursor-pointer"
-                  >
-                    Switch Option ↑
-                  </button>
+              {deliveryMethodCode === 'office_delivery' && hasDeliveryLocation && (
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
+                    Office Hours / Reception Instructions (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={officeDeliveryNote}
+                    onChange={(e) => setOfficeDeliveryNote(e.target.value)}
+                    placeholder="e.g. Mon–Fri 8am–5pm, leave at ground floor reception"
+                    className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#15803D]"
+                  />
                 </div>
-
-                <div className="space-y-2.5">
-                  {sellerDeliveryGroups.map((grp) => (
-                    <CheckoutSellerDeliveryOptions
-                      key={grp.sellerId}
-                      sellerId={grp.sellerId}
-                      sellerName={grp.sellerName}
-                      options={grp.options}
-                      selection={grp.selection}
-                      pickupStations={approvedPickupStations}
-                      isMultiSeller={sellerDeliveryGroups.length > 1}
-                      onChange={(nextSel) => {
-                        setGroupSelections((prev) => ({ ...prev, [grp.sellerId]: nextSel }));
-                        if (nextSel.option === 'pickup_station') {
-                          setDeliveryMethodCode('pickup_station');
-                          if (nextSel.stationId) {
-                            setSelectedStationId(nextSel.stationId);
-                            const st = approvedPickupStations.find((s) => s.id === nextSel.stationId);
-                            if (st) {
-                              setCounty(st.county);
-                              setTown(st.town);
-                            }
-                          }
-                        } else if (nextSel.option === 'courier_delivery') {
-                          setDeliveryMethodCode('home_delivery');
-                          setSelectedStationId('');
-                        }
-                      }}
-                    />
-                  ))}
-                </div>
-
-                {/* Address form shown ONLY when a selected delivery option needs an address */}
-                {needsAddressForm && (
-                  <div className="rounded-[6px] border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] p-3 space-y-2.5 text-[12px]">
-                    <p className="font-bold text-slate-900 dark:text-white text-[12.5px]">
-                      Delivery Address Details
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-0.5">
-                          Full Name *
-                        </label>
-                        <input
-                          type="text"
-                          value={customerName}
-                          onChange={(e) => setCustomerName(e.target.value)}
-                          placeholder="Full name"
-                          className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-0.5">
-                          Phone / WhatsApp (+254) *
-                        </label>
-                        <input
-                          type="tel"
-                          value={customerPhone}
-                          onChange={(e) => setCustomerPhone(e.target.value)}
-                          placeholder="+254 712 345 678"
-                          className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-0.5">
-                          Town / City *
-                        </label>
-                        <input
-                          type="text"
-                          value={town}
-                          onChange={(e) => setTown(e.target.value)}
-                          placeholder="e.g. Nairobi, Kiambu, Kisumu"
-                          className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-0.5">
-                          Area / Estate *
-                        </label>
-                        <input
-                          type="text"
-                          value={areaEstate}
-                          onChange={(e) => setAreaEstate(e.target.value)}
-                          placeholder="e.g. Kilimani, Kileleshwa"
-                          className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-0.5">
-                          Street / Building / Landmark
-                        </label>
-                        <input
-                          type="text"
-                          value={street}
-                          onChange={(e) => setStreet(e.target.value)}
-                          placeholder="e.g. Rose Avenue, Apt 4B near Yaya Centre"
-                          className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-0.5">
-                          Delivery Notes (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={140}
-                          value={deliveryNotes}
-                          onChange={(e) => setDeliveryNotes(e.target.value)}
-                          placeholder="Gate code, call on arrival, leave at reception..."
-                          className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white"
-                        />
-                      </div>
-                    </div>
-                    <label className="flex items-center gap-2 text-[11.5px] text-slate-700 dark:text-[#D4D4D4] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={saveNewAddress}
-                        onChange={(e) => setSaveNewAddress(e.target.checked)}
-                        className="accent-[#1DB954]"
-                      />
-                      <span>Save address to my account</span>
-                    </label>
-                    <p className="text-[10.5px] text-slate-500 dark:text-[#A3A3A3]">
-                      Your exact address is private and shared only with the seller for this order after confirmation.
-                    </p>
-                  </div>
-                )}
-
-                <div className="rounded-[6px] bg-[#E6F4EA]/50 dark:bg-[#15803D]/10 border border-[#15803D]/30 p-2 text-[11.5px] text-slate-900 dark:text-white flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold">
-                    {deliveryMethodCode === 'pickup_station'
-                      ? 'Selected Preset Pickup Address'
-                      : deliveryMethodCode === 'office_delivery'
-                        ? 'Office Delivery Address'
-                        : 'Home Delivery Address'}
-                  </span>
-                  <span className="text-slate-700 dark:text-[#D4D4D4] truncate">
-                    {multiDeliverySummary.hasAnySelection ? resolvedAddressText : 'Select a delivery option above'}
-                  </span>
-                </div>
-
-                {deliveryMethodCode === 'office_delivery' && needsAddressForm && (
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-                      Office Hours / Reception Instructions (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={officeDeliveryNote}
-                      onChange={(e) => setOfficeDeliveryNote(e.target.value)}
-                      placeholder="e.g. Mon–Fri 8am–5pm, leave at ground floor reception"
-                      className="w-full h-8 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12px] focus:outline-none focus:border-[#15803D]"
-                    />
-                  </div>
-                )}
-              </section>
-
-              {!multiDeliverySummary.allValid && (
-                <p className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-[6px] px-2.5 py-1.5 text-center">
-                  {multiDeliverySummary.firstError || 'Please select a delivery option to continue'}
-                </p>
               )}
-              <div className="pt-1.5 flex justify-end">
+
+              <div className="pt-1.5 flex flex-col items-end gap-1.5">
                 <button
                   type="button"
-                  disabled={
-                    (contactWarnings.length > 0 && !confirmedContact) ||
-                    !multiDeliverySummary.allValid
-                  }
+                  disabled={Boolean(continueDisabledReason)}
                   onClick={() => handleGoToStep(2)}
-                  className="px-5 py-2 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 disabled:cursor-not-allowed text-black text-[12.5px] font-bold rounded-[6px] inline-flex items-center gap-1.5"
+                  className="px-5 py-2.5 bg-[#15803D] hover:bg-[#166534] disabled:opacity-50 disabled:cursor-not-allowed text-white text-[12.5px] font-bold rounded-full inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>Continue to Payment</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
+                {continueDisabledReason && (
+                  <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300 text-right">
+                    {continueDisabledReason}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -1565,16 +1294,53 @@ export function CheckoutPage() {
                   </label>
                   {paymentMethod === 'mpesa_stk' && (
                     <div className="mt-3 pl-6 space-y-2">
-                      <label className="block text-[12px] text-slate-600 dark:text-[#B3B3B3]">
-                        M-Pesa Phone Number (Prompt sent immediately on confirmation)
-                      </label>
-                      <input
-                        type="tel"
-                        value={mpesaPhone}
-                        onChange={(e) => setMpesaPhone(e.target.value)}
-                        placeholder="0712345678"
-                        className="w-full max-w-xs h-9 px-3 border border-slate-200 dark:border-white/10 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white"
-                      />
+                      {!editingMpesaPhone && isValidKenyanPhone(mpesaPhone) ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 px-3 py-2">
+                          <p className="text-[12px] text-slate-800 dark:text-white font-medium">
+                            M-Pesa prompt will be sent to{' '}
+                            <strong className="tabular-nums">{formatKenyanPhoneDisplay(mpesaPhone)}</strong>
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMpesaPhone(true)}
+                            className="text-[11.5px] font-bold text-[#15803D] dark:text-[#4ADE80] hover:underline cursor-pointer shrink-0"
+                          >
+                            Change Number
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <label className="block text-[12px] text-slate-700 dark:text-[#D4D4D4] font-medium">
+                            M-Pesa Phone Number (for this payment only)
+                          </label>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="tel"
+                              value={mpesaPhone}
+                              onChange={(e) => setMpesaPhone(e.target.value)}
+                              placeholder="0717 123 250"
+                              className="w-full max-w-[220px] h-9 px-3 border border-slate-300 dark:border-white/15 rounded-[6px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-[#15803D]"
+                            />
+                            {isValidKenyanPhone(mpesaPhone) && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingMpesaPhone(false)}
+                                className="h-9 px-3 rounded-[6px] bg-[#15803D] text-white text-[11.5px] font-bold cursor-pointer"
+                              >
+                                Done
+                              </button>
+                            )}
+                          </div>
+                          {mpesaPhone.trim().length > 0 && !isValidKenyanPhone(mpesaPhone) && (
+                            <p className="text-[11px] text-red-600 dark:text-red-400">
+                              Enter a valid Kenyan mobile number (07XX or 01XX).
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      <p className="text-[11px] text-[#15803D] dark:text-[#4ADE80] font-semibold">
+                        Pay with M-Pesa. Money held by Bonlee until you confirm delivery.
+                      </p>
                     </div>
                   )}
                 </div>
@@ -1604,7 +1370,7 @@ export function CheckoutPage() {
                         <span className="font-mono font-bold text-[#15803D] dark:text-[#1DB954]">
                           {gatewayConfig?.mpesaPaybillShortcode || '4092811'}
                         </span>
-                        , Account <span className="font-mono font-bold text-slate-900 dark:text-white">ADBAY</span>, then enter your M-Pesa receipt code:
+                        , Account <span className="font-mono font-bold text-slate-900 dark:text-white">BONLEE</span>, then enter your M-Pesa receipt code:
                       </p>
                       <input
                         type="text"
@@ -1648,37 +1414,6 @@ export function CheckoutPage() {
                   )}
                 </div>
 
-                {multiDeliverySummary.allCodEligible && (
-                  <div
-                    className={`border rounded-[6px] p-3.5 ${
-                      paymentMethod === 'cod'
-                        ? 'border-[#1DB954] bg-[#1DB954]/10'
-                        : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424]'
-                    }`}
-                  >
-                    <label className="flex items-center justify-between gap-2 cursor-pointer">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          checked={paymentMethod === 'cod'}
-                          onChange={() => setPaymentMethod('cod')}
-                          className="accent-[#1DB954]"
-                        />
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          Cash / Pay on Delivery
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-semibold text-[#15803D] dark:text-[#4ADE80]">
-                        Enabled by seller
-                      </span>
-                    </label>
-                    {paymentMethod === 'cod' && (
-                      <p className="mt-1.5 pl-6 text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
-                        Pay directly to the seller upon pickup or delivery.
-                      </p>
-                    )}
-                  </div>
-                )}
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-2">
@@ -1719,12 +1454,12 @@ export function CheckoutPage() {
                     </button>
                   </div>
                   <p className="text-slate-600 dark:text-[#B3B3B3]">
-                    {customerName} · {maskPhone(customerPhone)}
+                    {customerName} · {formatKenyanPhoneDisplay(customerPhone) || customerPhone || '—'}
                   </p>
                   <p className="text-slate-600 dark:text-[#B3B3B3]">{resolvedAddressText}</p>
                   {selectedPickupStation && (
                     <p className="text-[#15803D] dark:text-[#1DB954] font-semibold mt-0.5">
-                      Pick-Up Station: {selectedPickupStation.name} ({selectedPickupStation.town})
+                      Pickup: {selectedPickupStation.name}, {selectedPickupStation.town}
                     </p>
                   )}
                 </div>
@@ -1734,12 +1469,13 @@ export function CheckoutPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        setStep(1);
                         const el = document.getElementById('checkout-deliver-to');
                         el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                       }}
                       className="text-[11px] font-semibold text-[#15803D] dark:text-[#1DB954] hover:underline cursor-pointer"
                     >
-                      Switch Option
+                      Change
                     </button>
                   </div>
                   <p className="text-slate-700 dark:text-[#D4D4D4] font-medium">
@@ -1757,7 +1493,7 @@ export function CheckoutPage() {
                     {paymentMethod === 'card'
                       ? 'Mastercard / Credit & Debit Card'
                       : paymentMethod === 'mpesa_stk'
-                        ? `M-Pesa STK (${mpesaPhone})`
+                        ? `M-Pesa prompt to ${formatKenyanPhoneDisplay(mpesaPhone)}`
                         : `M-Pesa Paybill (${paybillRef})`}
                   </p>
                 </div>
@@ -1772,11 +1508,11 @@ export function CheckoutPage() {
                     <div className="flex items-center justify-between font-semibold text-slate-900 dark:text-white">
                       <span className="flex items-center gap-1.5">
                         <Store className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954]" />
-                        <span>Shipment from {g.sellerName}</span>
+                        <span>Sold by {g.sellerName}</span>
                       </span>
                       {hasDeliveryLocation && (
                         <span className="tabular-nums text-slate-600 dark:text-[#B3B3B3]">
-                          Delivery: {formatKES(g.deliveryFeeKES)}
+                          Delivery: {formatKES(g.deliveryFeeKES)} · No extra delivery payment to seller
                         </span>
                       )}
                     </div>
@@ -1815,7 +1551,62 @@ export function CheckoutPage() {
                     Please select where to deliver this to
                   </p>
                 )}
-              <div className="flex items-center gap-2 pt-2">
+              <div className="rounded-[8px] border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-950/30 p-3 space-y-1.5 text-[12px]">
+                <div className="flex items-center gap-2 font-bold text-[#15803D] dark:text-[#4ADE80]">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Secure payment held by Bonlee</span>
+                </div>
+                <p className="text-slate-700 dark:text-[#D4D4D4] leading-relaxed">
+                  You pay Bonlee product + delivery. We hold the money safely. Order is delivered, you
+                  confirm receipt and mark order Complete, then we pay seller. If item is wrong,
+                  damaged, or not delivered, open a dispute before marking Complete and we keep
+                  holding the money while we help.{' '}
+                  <a
+                    href="/payment"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-[#15803D] dark:text-[#4ADE80] underline"
+                  >
+                    Payment &amp; Buyer Protection
+                  </a>
+                </p>
+                <p className="text-[11px] font-medium text-slate-600 dark:text-[#B3B3B3]">
+                  Enter M-Pesa PIN on your phone only. Bonlee or sellers will never ask for your PIN, OTP, or password.
+                </p>
+              </div>
+
+              <label className="flex items-start gap-2.5 rounded-[6px] border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] p-2.5 text-[11.5px] text-slate-700 dark:text-[#D4D4D4] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={agreedBonleePolicies}
+                  onChange={(e) => setAgreedBonleePolicies(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-[#15803D] shrink-0"
+                />
+                <span className="leading-snug">
+                  I agree to Bonlee{' '}
+                  <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline font-semibold">Terms</a>,{' '}
+                  <a href="/delivery" target="_blank" rel="noopener noreferrer" className="underline font-semibold">Delivery</a>,{' '}
+                  <a href="/returns" target="_blank" rel="noopener noreferrer" className="underline font-semibold">Returns</a>, and{' '}
+                  <a href="/payment" target="_blank" rel="noopener noreferrer" className="underline font-semibold">Payment Policy</a>.
+                  I understand Bonlee holds payment until I mark order Complete with no open dispute.
+                </span>
+              </label>
+
+              <p className="px-2.5 text-[11px] text-slate-600 dark:text-[#B3B3B3] leading-snug">
+                By placing this order, you agree to Bonlee Terms and Policies as updated and posted on bonlee.co.ke. Please read them regularly.
+              </p>
+
+              <label className="flex items-start gap-2.5 px-2.5 py-1 text-[11.5px] text-slate-600 dark:text-[#B3B3B3] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={marketingOptIn}
+                  onChange={(e) => setMarketingOptIn(e.target.checked)}
+                  className="mt-0.5 w-3.5 h-3.5 accent-[#15803D] shrink-0"
+                />
+                <span>Send me offers by SMS/WhatsApp/email (optional).</span>
+              </label>
+
+              <div className="flex items-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setStep(2)}
@@ -1827,6 +1618,7 @@ export function CheckoutPage() {
                   type="button"
                   disabled={
                     placing ||
+                    !agreedBonleePolicies ||
                     (!deliverToValid &&
                       (deliveryMethodCode === 'pickup_station'
                         ? !selectedPickupStation
@@ -1835,9 +1627,19 @@ export function CheckoutPage() {
                   onClick={handlePlaceOrder}
                   className="flex-1 py-2.5 px-5 bg-[#1DB954] hover:bg-[#1ED760] disabled:opacity-50 disabled:cursor-not-allowed text-black text-[13.5px] font-bold rounded-[6px]"
                 >
-                  {placing ? 'Processing Order...' : `Confirm & Place Order · ${formatKES(totalKES)}`}
+                  {placing
+                    ? 'Processing...'
+                    : paymentMethod === 'mpesa_stk' || paymentMethod === 'mpesa_paybill'
+                      ? `Pay ${formatKES(totalKES)} with M-Pesa`
+                      : `Confirm & Place Order · ${formatKES(totalKES)}`}
                 </button>
               </div>
+              <p className="text-[11px] text-center text-slate-500 dark:text-[#A3A3A3] pt-0.5">
+                Pay with M-Pesa | Money held until Complete | No extra delivery charges | Help WhatsApp{' '}
+                <a href="https://wa.me/254111296955" target="_blank" rel="noopener noreferrer" className="underline font-semibold">
+                  +254 111 296 955
+                </a>
+              </p>
             </div>
           )}
         </div>
@@ -1852,93 +1654,93 @@ export function CheckoutPage() {
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex gap-1.5">
-              <div className="relative flex-1">
-                <Tag className="w-3.5 h-3.5 text-slate-400 dark:text-[#B3B3B3] absolute left-2.5 top-2" />
-                <input
-                  type="text"
-                  value={couponInput}
-                  onChange={(e) => setCouponInput(e.target.value)}
-                  placeholder="Promo code"
-                  className="w-full h-8 pl-8 pr-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-[#737373] text-[12px] uppercase focus:outline-none focus:border-[#1DB954]"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={handleApplyCoupon}
-                className="px-3 h-8 border border-slate-200 dark:border-white/10 bg-slate-100 hover:bg-slate-200 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-slate-900 dark:text-white text-[11.5px] font-semibold rounded-[6px]"
-              >
-                Apply
-              </button>
-            </div>
-            {appliedCoupon && (
-              <div className="flex items-center justify-between text-[11.5px] text-[#15803D] dark:text-[#1DB954] bg-[#1DB954]/10 border border-[#1DB954]/30 rounded-[6px] px-2.5 py-1.5">
-                <span className="font-semibold">Coupon {appliedCoupon.code} applied</span>
+            {appliedCoupon ? (
+              <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#15803D] dark:text-[#4ADE80] bg-[#E6F4EA] dark:bg-[#15803D]/15 border border-[#15803D]/30 rounded-[6px] px-2.5 py-2">
+                <span className="font-semibold">
+                  {appliedCoupon.code} applied (
+                  {appliedCoupon.discountType === 'percent'
+                    ? `-${appliedCoupon.discountValue}%`
+                    : `-${formatKES(appliedCoupon.discountValue)}`}
+                  )
+                </span>
                 <button
                   type="button"
                   onClick={async () => {
                     const ok = await confirmAction({
-                      title: 'Remove Promo Coupon',
-                      message: `Remove coupon code ${appliedCoupon.code} from this order?`,
-                      confirmLabel: 'Remove Coupon',
+                      title: 'Remove promo code?',
+                      message: `Remove promo code "${appliedCoupon.code}" from this order?`,
+                      confirmLabel: 'Remove',
                       destructive: true,
                     });
                     if (!ok) return;
                     setAppliedCoupon(null);
+                    setCouponInput('');
+                    setCouponError('');
                     sessionStorage.removeItem('adbay_active_coupon');
                   }}
-                  className="underline font-medium"
+                  className="underline font-bold cursor-pointer shrink-0"
                 >
                   Remove
                 </button>
               </div>
+            ) : (
+              <>
+                <div className="flex gap-1.5">
+                  <div className="relative flex-1">
+                    <Tag className="w-3.5 h-3.5 text-slate-400 dark:text-[#B3B3B3] absolute left-2.5 top-2" />
+                    <input
+                      type="text"
+                      value={couponInput}
+                      onChange={(e) => {
+                        setCouponInput(e.target.value);
+                        if (couponError) setCouponError('');
+                      }}
+                      placeholder="Promo code"
+                      className="w-full h-8 pl-8 pr-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-[#737373] text-[12px] uppercase focus:outline-none focus:border-[#15803D]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleApplyCoupon}
+                    className="px-3 h-8 border border-[#15803D] bg-white hover:bg-[#E6F4EA] dark:bg-[#242424] text-[#15803D] dark:text-[#4ADE80] text-[11.5px] font-bold rounded-[6px] cursor-pointer"
+                  >
+                    Apply
+                  </button>
+                </div>
+                {couponError && (
+                  <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
+                    {couponError}
+                  </p>
+                )}
+              </>
             )}
           </div>
 
           <div className="space-y-1.5">
             <div className="flex justify-between">
-              <span className="text-slate-600 dark:text-[#B3B3B3]">Items Subtotal</span>
+              <span className="text-slate-600 dark:text-[#B3B3B3]">Subtotal</span>
               <span className="font-semibold text-slate-900 dark:text-white tabular-nums">{formatKES(subtotalKES)}</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-slate-600 dark:text-[#B3B3B3]">Delivery Mode</span>
-              <span className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
-                <span>{deliveryMethodLabel}</span>
-                {step !== 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setStep(1)}
-                    className="text-[10.5px] font-semibold text-[#15803D] dark:text-[#1DB954] hover:underline"
-                  >
-                    Switch
-                  </button>
-                )}
-              </span>
             </div>
             <div className="space-y-1">
               <div className="flex justify-between">
                 <span className="text-slate-600 dark:text-[#B3B3B3]">
-                  Delivery ({sellerGroups.length} {sellerGroups.length === 1 ? 'shipment' : 'shipments'})
+                  {deliveryMethodCode === 'pickup_station' ? 'Pickup' : 'Delivery'} ({sellerGroups.length}{' '}
+                  {sellerGroups.length === 1 ? 'shipment' : 'shipments'})
                 </span>
                 <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
                   {hasDeliveryLocation ? (
-                    multiDeliverySummary.hasToBeConfirmed
-                      ? `${formatKES(deliveryFeeKES)} + TBC`
-                      : deliveryFeeKES === 0
-                        ? 'FREE'
-                        : formatKES(deliveryFeeKES)
+                    deliveryFeeKES === 0 ? 'KSh 0 (Free)' : formatKES(deliveryFeeKES)
                   ) : (
-                    <span className="text-slate-500 dark:text-[#B3B3B3] font-medium">Set pickup location</span>
+                    <span className="text-slate-500 dark:text-[#B3B3B3] font-medium">Set location</span>
                   )}
                 </span>
               </div>
-              {hasDeliveryLocation && multiDeliverySummary.groupFees.length > 1 && (
+              {hasDeliveryLocation && sellerGroups.length > 1 && (
                 <p className="text-[11px] text-slate-600 dark:text-[#B3B3B3] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[5px] px-2 py-1 leading-snug tabular-nums">
-                  Delivery: {multiDeliverySummary.groupFees.length} shipments -{' '}
-                  {multiDeliverySummary.groupFees
+                  {sellerGroups
                     .map((g, idx) =>
-                      `${g.sellerName || `Seller ${idx + 1}`} (${g.optionLabel}): ${
-                        g.isToBeConfirmed ? 'TBC' : g.feeKES === 0 ? 'FREE' : formatKES(g.feeKES)
+                      `${g.sellerName || `Seller ${idx + 1}`}: ${
+                        g.deliveryFeeKES === 0 ? 'KSh 0 (Free)' : formatKES(g.deliveryFeeKES)
                       }`
                     )
                     .join(' + ')}{' '}
@@ -1946,27 +1748,27 @@ export function CheckoutPage() {
                 </p>
               )}
             </div>
-            {deliveryMethodCode === 'pickup_station' && hasDeliveryLocation && (
-              <div className="flex justify-between text-[#15803D] dark:text-[#1DB954]">
-                <span>Station Collection Fee</span>
-                <span className="font-semibold tabular-nums">KES 0 (Prepaid)</span>
-              </div>
-            )}
-            {discountKES > 0 && (
-              <div className="flex justify-between text-[#15803D] dark:text-[#1DB954]">
-                <span>Coupon Discount</span>
+            {discountKES > 0 && appliedCoupon && (
+              <div className="flex justify-between text-[#15803D] dark:text-[#4ADE80]">
+                <span>
+                  Promo ({appliedCoupon.code} ·{' '}
+                  {appliedCoupon.discountType === 'percent'
+                    ? `-${appliedCoupon.discountValue}%`
+                    : `-${formatKES(appliedCoupon.discountValue)}`}
+                  )
+                </span>
                 <span className="font-semibold tabular-nums">-{formatKES(discountKES)}</span>
               </div>
             )}
             <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-white/10 text-[13.5px] font-bold text-slate-900 dark:text-white">
-              <span>{hasDeliveryLocation ? 'Grand Total' : 'Total (excl. delivery)'}</span>
-              <span className="tabular-nums text-[#15803D] dark:text-[#1DB954]">{formatKES(displayedTotalKES)}</span>
+              <span>{hasDeliveryLocation ? 'Total' : 'Total (excl. delivery)'}</span>
+              <span className="tabular-nums text-[#15803D] dark:text-[#4ADE80]">{formatKES(displayedTotalKES)}</span>
             </div>
           </div>
 
-          <div className="pt-2 border-t border-slate-200 dark:border-white/10 flex items-center gap-2 text-[11px] text-slate-500 dark:text-[#B3B3B3]">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#1DB954] shrink-0" />
-            <span>Price + shipping prepaid online. No collection fee at pickup stations.</span>
+          <div className="pt-2 border-t border-slate-200 dark:border-white/10 flex items-center gap-2 text-[11px] text-slate-600 dark:text-[#B3B3B3]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#15803D] dark:text-[#4ADE80] shrink-0" />
+            <span>Pay with M-Pesa. Money held by Bonlee until you confirm delivery.</span>
           </div>
         </aside>
       </div>

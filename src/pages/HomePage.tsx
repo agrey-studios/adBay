@@ -182,9 +182,8 @@ export function HomePage() {
       [...products]
         .sort(
           (a, b) =>
-            (b.ratingAvg ?? 0) * 100 +
-            (b.salesCount ?? 0) -
-            ((a.ratingAvg ?? 0) * 100 + (a.salesCount ?? 0))
+            ((b.isDemo ? 0 : b.ratingAvg ?? 0) * 100 + (b.salesCount ?? 0)) -
+            ((a.isDemo ? 0 : a.ratingAvg ?? 0) * 100 + (a.salesCount ?? 0))
         )
         .slice(0, 12),
     [products]
@@ -374,7 +373,7 @@ export function HomePage() {
               to="/sell"
               className="text-[12px] font-extrabold text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.2)] hover:underline whitespace-nowrap"
             >
-              Sell on adBay →
+              Sell on Bonlee →
             </Link>
           )}
         </div>
@@ -426,7 +425,7 @@ export function HomePage() {
         title="Trending Products"
         seeAllLink="/shop?sort=popular"
         products={trending}
-        headerColorClass="bg-[#3730A3] text-white"
+        headerColorClass="bg-[#1F2937] text-white"
       />
 
       {/* Best Sellers — 6-col Desktop / 3-col Tablet / 2-col Mobile Grid with Load More (+6) */}
@@ -441,24 +440,24 @@ export function HomePage() {
             to="/shop?sort=popular"
             className="text-[11.5px] font-bold text-[#9DFC03] hover:text-white hover:underline whitespace-nowrap shrink-0"
           >
-            Show all
+            View All
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-[3px] items-stretch">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-[3px] items-stretch pt-0.5">
           {visibleBestSellers.map((product) => (
             <ProductCard key={product.id} product={product} accentColor="#15803D" />
           ))}
         </div>
 
         {hasMoreBestSellers && (
-          <div className="flex justify-center pt-1.5">
+          <div className="flex flex-col items-center gap-1.5 pt-1.5">
             <button
               type="button"
-              onClick={() => setVisibleBestSellersCount((prev) => prev + BEST_SELLERS_BATCH_SIZE)}
-              className="h-[30px] px-3.5 rounded-full bg-white hover:bg-[#E6F4EA] dark:bg-[#242424] dark:hover:bg-[#15803D]/20 border-[1.5px] border-[#15803D] text-[#15803D] dark:text-[#1DB954] text-[12px] font-bold transition-colors cursor-pointer"
+              onClick={() => setVisibleBestSellersCount((prev) => Math.min(bestSellersAll.length, prev + BEST_SELLERS_BATCH_SIZE))}
+              className="h-[32px] px-4 rounded-full bg-white hover:bg-[#E6F4EA] dark:bg-[#242424] dark:hover:bg-[#15803D]/20 border-[1.5px] border-[#15803D] text-[#15803D] dark:text-[#1DB954] text-[12px] font-bold transition-colors cursor-pointer"
             >
-              Load more
+              Load More Products
             </button>
           </div>
         )}
@@ -468,7 +467,7 @@ export function HomePage() {
         title="New Arrivals"
         seeAllLink="/shop?sort=newest"
         products={newArrivals}
-        headerColorClass="bg-[#6D28D9] text-white"
+        headerColorClass="bg-[#15803D] text-white"
       />
 
       {recentlyViewed.length > 0 && (
@@ -493,24 +492,24 @@ export function HomePage() {
             to="/shop"
             className="text-[11.5px] font-bold text-[#9DFC03] hover:text-white hover:underline whitespace-nowrap shrink-0"
           >
-            Show all
+            View All
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-[3px] items-stretch">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-[3px] items-stretch pt-0.5">
           {visibleOffers.map((product) => (
             <ProductCard key={product.id} product={product} accentColor="#1F2937" />
           ))}
         </div>
 
         {hasMoreOffers && (
-          <div className="flex justify-center pt-1.5">
+          <div className="flex flex-col items-center gap-1.5 pt-1.5">
             <button
               type="button"
-              onClick={() => setVisibleOffersCount((prev) => prev + OFFERS_BATCH_SIZE)}
-              className="h-[30px] px-3.5 rounded-full bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-300 dark:border-white/15 text-slate-900 dark:text-white text-[12px] font-bold transition-colors shadow-xs dark:shadow-none cursor-pointer"
+              onClick={() => setVisibleOffersCount((prev) => Math.min(products.length, prev + OFFERS_BATCH_SIZE))}
+              className="h-[32px] px-4 rounded-full bg-white hover:bg-slate-100 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] border border-slate-300 dark:border-white/15 text-slate-900 dark:text-white text-[12px] font-bold transition-colors shadow-xs dark:shadow-none cursor-pointer"
             >
-              Load more
+              Load More Products
             </button>
           </div>
         )}

@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Home, ShoppingBag, ShoppingCart, User as UserIcon } from 'lucide-react';
 import { useMarketplace } from '../../context/MarketplaceContext';
 
-function FlashSalesBasketIcon({ className = 'w-10 h-10' }: { className?: string }) {
+function FlashSalesDealsIcon({ className = 'w-10 h-10' }: { className?: string }) {
   const [imgFailed, setImgFailed] = useState(false);
 
   if (!imgFailed) {
@@ -26,12 +26,12 @@ function FlashSalesBasketIcon({ className = 'w-10 h-10' }: { className?: string 
         strokeWidth="3.6"
         strokeLinecap="round"
       />
-      {/* Solid white adBay shopping bag/basket with smooth bottom */}
+      {/* Solid white Bonlee shopping bag with smooth bottom */}
       <path
         d="M10.5 19.5c0-1.1.9-2 2-2h23c1.1 0 2 .9 2 2l1.6 14.2c.4 3.5-2.3 6.5-5.8 6.5H14.7c-3.5 0-6.2-3-5.8-6.5l1.6-14.2z"
         fill="#FFFFFF"
       />
-      {/* Yellow lightning bolt inside basket */}
+      {/* Yellow lightning bolt inside bag */}
       <path
         d="M26.2 21.8l-7.2 8.8h5.2l-1.9 7.1 7.6-9.1h-5.3l1.6-6.8z"
         fill="#FFD600"
@@ -161,7 +161,7 @@ export function MobileBottomNav() {
               isFlashSales ? 'ring-2 ring-[#00C853]' : ''
             }`}
           >
-            <FlashSalesBasketIcon className="w-11 h-11" />
+            <FlashSalesDealsIcon className="w-11 h-11" />
           </span>
           <span className="text-[11px] leading-none tracking-tight whitespace-nowrap">Flash Sales</span>
         </Link>

@@ -550,10 +550,6 @@ export function WpDataTable<T>({
       {sortedRows.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[#646970] dark:text-[#A0A5AA]">
           <div className="flex items-center gap-3">
-            <span className="tabular-nums">
-              {startIdx + 1}–{Math.min(startIdx + pageSize, sortedRows.length)} of{' '}
-              {sortedRows.length} items
-            </span>
             <select
               aria-label="Rows per page"
               value={pageSize}

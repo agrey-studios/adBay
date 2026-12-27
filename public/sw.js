@@ -1,4 +1,4 @@
-const CACHE_NAME = 'adbay-pwa-v7';
+const CACHE_NAME = 'bonlee-pwa-v8';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -86,8 +86,8 @@ self.addEventListener('push', (e) => {
     }
   }
   e.waitUntil(
-    self.registration.showNotification(d.title || 'adBay', {
-      body: d.body || 'New update on adBay',
+    self.registration.showNotification(d.title || 'Bonlee', {
+      body: d.body || 'New update on Bonlee',
       icon: '/icons/icon-192.png',
       badge: '/icons/badge-96.png',
       vibrate: [200, 100, 200],

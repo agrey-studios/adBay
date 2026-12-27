@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Check,
   ImagePlus,
-  Layers,
   ListChecks,
   Package,
   Plus,
@@ -14,7 +13,6 @@ import {
   Trash2,
   Truck,
   Upload,
-  X,
 } from 'lucide-react';
 import {
   Brand,
@@ -32,6 +30,17 @@ import {
 import { uploadMarketplaceFile } from '../../lib/firebase';
 import { ImageEditorModal } from '../common/ImageEditorModal';
 import { DELIVERY_COUNTIES, slugify } from '../../utils/format';
+import { VariantBuilderSection } from './VariantBuilderSection';
+import {
+  ProductVariantConfig,
+  resolveProductVariantConfig,
+  sanitizeVariantConfigForFirestore,
+  SellerVariantTemplate,
+  shouldWarnTooManyCombinations,
+  toLegacyVariationsArray,
+  VariantCombination,
+  VariantOptionGroup,
+} from '../../lib/variants';
 
 export const HANDLING_TAG_OPTIONS: Array<{ value: HandlingTag; label: string }> = [
   { value: 'bulky', label: 'Bulky' },
@@ -58,6 +67,7 @@ export interface RichProductSavePayload {
   stock: number;
   images: string[];
   variations: ProductVariation[];
+  variantConfig?: ProductVariantConfig | null;
   weightValue: number;
   weightUnit: ProductWeightUnit;
   weightKg: number;
@@ -79,6 +89,8 @@ interface RichProductFormProps {
   categories: Category[];
   brands: Brand[];
   editingProduct: Product | null;
+  variantTemplates?: SellerVariantTemplate[];
+  onSaveVariantTemplates?: (templates: SellerVariantTemplate[]) => Promise<void> | void;
   onSave: (payload: RichProductSavePayload) => Promise<void>;
   onCancel: () => void;
   onNotify: (text: string, type?: 'success' | 'error' | 'info') => void;
@@ -99,6 +111,8 @@ export function RichProductForm({
   categories,
   brands,
   editingProduct,
+  variantTemplates = [],
+  onSaveVariantTemplates,
   onSave,
   onCancel,
   onNotify,
@@ -125,8 +139,10 @@ export function RichProductForm({
   const [categoryAttributes, setCategoryAttributes] = useState<Record<string, string>>({});
   const [specRows, setSpecRows] = useState<SpecRow[]>([]);
 
-  const [variations, setVariations] = useState<ProductVariation[]>([]);
-  const [optionInputs, setOptionInputs] = useState<Record<number, string>>({});
+  const [variantOptions, setVariantOptions] = useState<VariantOptionGroup[]>([]);
+  const [variantCombinations, setVariantCombinations] = useState<VariantCombination[]>([]);
+  const [defaultCombinationKey, setDefaultCombinationKey] = useState<string | undefined>(undefined);
+  const [variantSoftWarningConfirmed, setVariantSoftWarningConfirmed] = useState(false);
 
   const [weightValue, setWeightValue] = useState('0.5');
   const [weightUnit, setWeightUnit] = useState<ProductWeightUnit>('kg');
@@ -187,12 +203,11 @@ export function RichProductForm({
 
       setCategoryAttributes(existingAttrs);
       setSpecRows(customSpecs);
-      setVariations(
-        (editingProduct.variations || []).map((v) => ({
-          name: v.name,
-          options: [...v.options],
-        }))
-      );
+      const hydratedCfg = resolveProductVariantConfig(editingProduct);
+      setVariantOptions(hydratedCfg?.options || []);
+      setVariantCombinations(hydratedCfg?.combinations || []);
+      setDefaultCombinationKey(hydratedCfg?.defaultCombinationKey);
+      setVariantSoftWarningConfirmed(false);
 
       if (editingProduct.weightValue && editingProduct.weightUnit) {
         setWeightValue(String(editingProduct.weightValue));
@@ -234,7 +249,10 @@ export function RichProductForm({
       setIsFlashDeal(false);
       setCategoryAttributes({});
       setSpecRows([]);
-      setVariations([]);
+      setVariantOptions([]);
+      setVariantCombinations([]);
+      setDefaultCombinationKey(undefined);
+      setVariantSoftWarningConfirmed(false);
       const initTpl = getCategoryUploadTemplate(defaultCategoryId);
       setWeightValue('1');
       setWeightUnit(initTpl.defaultWeightUnit);
@@ -313,34 +331,7 @@ export function RichProductForm({
     });
   };
 
-  const handleAddVariationPreset = (preset: ProductVariation) => {
-    setVariations((prev) => {
-      const exists = prev.some((v) => v.name.toLowerCase() === preset.name.toLowerCase());
-      if (exists) return prev;
-      return [...prev, { name: preset.name, options: [...preset.options] }];
-    });
-  };
-
-  const handleAddCustomVariation = () => {
-    setVariations((prev) => [...prev, { name: 'Option', options: [] }]);
-  };
-
-  const handleAddVariationOption = (groupIndex: number) => {
-    const raw = (optionInputs[groupIndex] || '').trim();
-    if (!raw) return;
-    const parts = raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    setVariations((prev) =>
-      prev.map((grp, idx) =>
-        idx === groupIndex
-          ? { ...grp, options: Array.from(new Set([...grp.options, ...parts])).slice(0, 20) }
-          : grp
-      )
-    );
-    setOptionInputs((prev) => ({ ...prev, [groupIndex]: '' }));
-  };
+  // Variation helpers now live in VariantBuilderSection / src/lib/variants.ts
 
   const handleAddSpecRow = (suggestedKey?: string) => {
     if (suggestedKey && specRows.some((r) => r.key.toLowerCase() === suggestedKey.toLowerCase())) {
@@ -409,13 +400,32 @@ export function RichProductForm({
       }
     });
 
-    const cleanedVariations = variations
-      .map((v) => ({
-        name: v.name.trim(),
-        options: v.options.map((o) => o.trim()).filter(Boolean),
-      }))
-      .filter((v) => v.name && v.options.length > 0)
-      .slice(0, 12);
+    const warnCheck = shouldWarnTooManyCombinations(variantOptions);
+    if (warnCheck.warn && !variantSoftWarningConfirmed) {
+      onNotify(warnCheck.message, 'info');
+      setVariantSoftWarningConfirmed(true);
+      return;
+    }
+
+    const activeCombos = variantCombinations.filter((c) => c.active !== false);
+    if (activeCombos.length > 0 && activeCombos.some((c) => !(c.priceKES > 0))) {
+      onNotify(
+        'Please set a valid price for all active variant combinations (or use Bulk Tools → Set all price).',
+        'error'
+      );
+      return;
+    }
+
+    const cleanedVariations = toLegacyVariationsArray(variantOptions);
+    const cleanedVariantConfig = sanitizeVariantConfigForFirestore(
+      variantOptions.some((g) => g.name.trim() && g.values.length > 0)
+        ? {
+            options: variantOptions,
+            combinations: variantCombinations,
+            defaultCombinationKey,
+          }
+        : null
+    );
 
     const slugBase = slugify(name.trim());
     const finalSlug = editingProduct?.slug
@@ -440,6 +450,7 @@ export function RichProductForm({
         stock: Math.max(0, Number(stock) || 0),
         images: images.slice(0, 8),
         variations: cleanedVariations,
+        variantConfig: cleanedVariantConfig,
         weightValue: weightNumeric,
         weightUnit,
         weightKg: computedWeightKg,
@@ -936,126 +947,27 @@ export function RichProductForm({
         </div>
       </section>
 
-      {/* 5. Interactive Variations Builder */}
-      <section className={sectionClass}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-white/10 pb-2.5">
-          <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-[#15803D] dark:text-[#1DB954]" />
-            <h3 className="text-[14px] font-bold text-slate-900 dark:text-white">
-              5. Product Variations (Sizes, Colors, Capacities)
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={handleAddCustomVariation}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-slate-100 hover:bg-slate-200 dark:bg-[#242424] dark:hover:bg-[#2A2A2A] text-[12px] font-semibold text-slate-900 dark:text-white"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#1DB954]" />
-            <span>Add Custom Variation</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11.5px] text-slate-500 dark:text-[#B3B3B3]">Presets for this category:</span>
-          {template.variationPresets.map((preset) => (
-            <button
-              key={preset.name}
-              type="button"
-              onClick={() => handleAddVariationPreset(preset)}
-              className="px-2.5 py-1 rounded-[6px] border border-slate-200 dark:border-white/15 bg-slate-50 hover:border-[#1DB954] dark:bg-[#242424] text-[11.5px] font-semibold text-slate-800 dark:text-white"
-            >
-              + {preset.name} ({preset.options.slice(0, 3).join(', ')})
-            </button>
-          ))}
-        </div>
-
-        {variations.length === 0 ? (
-          <p className="text-[12px] text-slate-500 dark:text-[#B3B3B3]">
-            Optional: add variation groups like Color, Size, Storage, or Pack Size so shoppers can pick exact options.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {variations.map((group, gIdx) => (
-              <div
-                key={`var-group-${gIdx}`}
-                className="p-3 rounded-[8px] bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 space-y-2.5"
-              >
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={group.name}
-                    onChange={(e) =>
-                      setVariations((prev) =>
-                        prev.map((v, i) => (i === gIdx ? { ...v, name: e.target.value } : v))
-                      )
-                    }
-                    placeholder="Variation name (e.g. Color, Size)"
-                    className={`flex-1 bg-white dark:bg-[#181818] font-semibold ${inputClass}`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setVariations((prev) => prev.filter((_, i) => i !== gIdx))}
-                    className="px-2.5 h-9 rounded-[6px] border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 text-[12px] font-semibold hover:bg-red-50 dark:hover:bg-red-500/10"
-                  >
-                    Remove
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {group.options.map((opt, oIdx) => (
-                    <span
-                      key={`${opt}_${oIdx}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/15 text-[12px] font-medium text-slate-800 dark:text-white"
-                    >
-                      <span>{opt}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setVariations((prev) =>
-                            prev.map((v, i) =>
-                              i === gIdx
-                                ? { ...v, options: v.options.filter((_, oi) => oi !== oIdx) }
-                                : v
-                            )
-                          )
-                        }
-                        className="text-slate-400 hover:text-red-500"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={optionInputs[gIdx] || ''}
-                    onChange={(e) =>
-                      setOptionInputs((prev) => ({ ...prev, [gIdx]: e.target.value }))
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddVariationOption(gIdx);
-                      }
-                    }}
-                    placeholder="Add options (e.g. Red, Blue or press Enter)"
-                    className={`flex-1 bg-white dark:bg-[#181818] ${inputClass}`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleAddVariationOption(gIdx)}
-                    className="px-3 h-9 rounded-[6px] bg-[#1DB954] hover:bg-[#1ED760] text-black text-[12px] font-bold"
-                  >
-                    Add
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      {/* 5. Seller-Controlled Variations & Combinations Builder */}
+      <VariantBuilderSection
+        categoryId={categoryId}
+        presets={template.variationPresets}
+        productImages={images}
+        options={variantOptions}
+        combinations={variantCombinations}
+        defaultCombinationKey={defaultCombinationKey}
+        templates={variantTemplates}
+        onChange={(next) => {
+          setVariantOptions(next.options);
+          setVariantCombinations(next.combinations);
+          setDefaultCombinationKey(next.defaultCombinationKey);
+        }}
+        onSaveTemplates={(nextTemplates) => onSaveVariantTemplates?.(nextTemplates)}
+        onNotify={onNotify}
+        inputClass={inputClass}
+        sectionClass={sectionClass}
+        softWarningConfirmed={variantSoftWarningConfirmed}
+        onConfirmSoftWarning={setVariantSoftWarningConfirmed}
+      />
 
       {/* 6. Weight, Units, Dimensions & Shipping */}
       <section className={sectionClass}>
@@ -1113,15 +1025,11 @@ export function RichProductForm({
 
           <div>
             <label className="block font-medium text-slate-600 dark:text-[#B3B3B3] mb-1">
-              Product Delivery Fee (KES)
+              Delivery Fee
             </label>
-            <input
-              type="number"
-              min={0}
-              value={deliveryFeeKES}
-              onChange={(e) => setDeliveryFeeKES(e.target.value)}
-              className={`w-full tabular-nums ${inputClass}`}
-            />
+            <div className="w-full px-3 py-2 rounded-[8px] border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#242424] text-[12px] text-slate-600 dark:text-[#B3B3B3]">
+              Calculated automatically by Bonlee delivery zone at checkout. Sellers do not set delivery fees.
+            </div>
           </div>
         </div>
 
@@ -1138,18 +1046,9 @@ export function RichProductForm({
               <span>Enable Express Delivery</span>
             </label>
             {expressDeliveryEnabled && (
-              <div>
-                <label className="block text-[11.5px] text-slate-600 dark:text-[#B3B3B3] mb-1">
-                  Express Delivery Price (KES)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={expressDeliveryFeeKES}
-                  onChange={(e) => setExpressDeliveryFeeKES(e.target.value)}
-                  className={`w-full tabular-nums bg-white dark:bg-[#181818] ${inputClass}`}
-                />
-              </div>
+              <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
+                Express delivery rates are set by Bonlee delivery zone at checkout. Sellers do not enter delivery fees.
+              </p>
             )}
           </div>
 

@@ -70,6 +70,11 @@ import {
 } from '../lib/checkoutDeliveryOptions';
 import { SellerDeliverySettingsSection } from '../components/seller/SellerDeliverySettingsSection';
 import {
+  BonleeSellerHomePanel,
+  BonleeSellerOrderBreakdownBar,
+  BonleeSellerPayoutStatementPanel,
+} from '../components/seller/BonleeSellerDashboardPanels';
+import {
   Brand,
   ChatMessage,
   CommissionRecord,
@@ -98,6 +103,11 @@ import { StarRating } from '../components/common/StarRating';
 import { OrderStatusTracker } from '../components/orders/OrderStatusTracker';
 import { RichProductForm, RichProductSavePayload } from '../components/seller/RichProductForm';
 import { formatProductWeight } from '../data/categoryTemplates';
+import {
+  loadLocalVariantTemplates,
+  saveLocalVariantTemplates,
+  SellerVariantTemplate,
+} from '../lib/variants';
 import { computeSellerRatingSummary, sortTimestampMs } from '../lib/reviews';
 import {
   canAccessSellerTab,
@@ -928,7 +938,7 @@ export function SellerDashboardPage() {
       title: editingProduct ? 'Update Product Listing' : 'Publish New Product',
       message: editingProduct
         ? `Save changes to "${data.name}" (${formatKES(data.priceKES)})?`
-        : `Publish "${data.name}" at ${formatKES(data.priceKES)} to adBay?`,
+        : `Publish "${data.name}" at ${formatKES(data.priceKES)} to Bonlee?`,
       confirmLabel: editingProduct ? 'Save Changes' : 'Publish Product',
     });
     if (!ok) return;
@@ -950,6 +960,20 @@ export function SellerDashboardPage() {
         };
         const majorChanged = hasMajorListingEdit(liveSnap, proposedMajor);
 
+        const existingProdLive =
+          editingProduct.live_data && typeof editingProduct.live_data === 'object'
+            ? { ...(editingProduct.live_data as Record<string, unknown>) }
+            : {};
+        if (data.variantConfig) {
+          existingProdLive.variantConfig = data.variantConfig;
+        } else {
+          delete existingProdLive.variantConfig;
+        }
+        const mergedLiveSnap = {
+          ...liveSnap,
+          ...(data.variantConfig ? { variantConfig: data.variantConfig } : {}),
+        };
+
         if (isLiveListing && majorChanged) {
           // Keep live listing active and untouched; queue major edit in pending_data
           await updateDoc(doc(db, 'products', editingProduct.id), {
@@ -959,7 +983,7 @@ export function SellerDashboardPage() {
             freeDelivery: data.freeDelivery,
             deliveryFeeKES: data.deliveryFeeKES,
             everApproved: true,
-            live_data: liveSnap,
+            live_data: mergedLiveSnap,
             pending_data: proposedMajor,
             hasPendingChanges: true,
             pendingSubmittedAt: serverTimestamp(),
@@ -977,7 +1001,7 @@ export function SellerDashboardPage() {
           });
           showToast('Changes submitted. Your listing remains live while we review.');
         } else {
-          // Minor instant-live edit (description typo fix, stock, shipping, pause/resume)
+          // Minor instant-live edit (description typo fix, stock, shipping, variants, pause/resume)
           await updateDoc(doc(db, 'products', editingProduct.id), {
             name: isLiveListing ? (liveSnap.name as string) || data.name : data.name,
             slug: isLiveListing ? (liveSnap.slug as string) || data.slug : data.slug,
@@ -994,6 +1018,7 @@ export function SellerDashboardPage() {
             stock: data.stock,
             images: isLiveListing ? ((liveSnap.images as string[])?.length ? liveSnap.images : data.images) : data.images,
             variations: data.variations,
+            live_data: isLiveListing ? mergedLiveSnap : existingProdLive,
             weightKg: data.weightKg,
             weightValue: data.weightValue,
             weightUnit: data.weightUnit,
@@ -1037,6 +1062,7 @@ export function SellerDashboardPage() {
           stock: data.stock,
           images: data.images,
           variations: data.variations,
+          ...(data.variantConfig ? { live_data: { variantConfig: data.variantConfig } } : {}),
           weightKg: data.weightKg,
           weightValue: data.weightValue,
           weightUnit: data.weightUnit,
@@ -1744,7 +1770,7 @@ export function SellerDashboardPage() {
         </div>
       }
     >
-      <SeoHead title="Partner Dashboard | adBay" description="Manage your products, official documents, verification, orders, and payouts on adBay." />
+      <SeoHead title="Partner Dashboard | Bonlee" description="Manage your products, official documents, verification, orders, and payouts on Bonlee." />
 
       <div className="max-w-6xl mx-auto space-y-[10px]">
         <WpPageHeader
@@ -1773,7 +1799,7 @@ export function SellerDashboardPage() {
                 to="/shop"
                 className="px-3 h-8 border border-[#C3C4C7] dark:border-white/15 bg-[#F6F7F7] hover:bg-[#EAEBEC] dark:bg-[#26292C] dark:hover:bg-white/10 text-[#1D2327] dark:text-white text-[12px] font-semibold rounded-[4px] inline-flex items-center whitespace-nowrap"
               >
-                Go to adBay Shop
+                Go to Bonlee Shop
               </Link>
               {canEditSettings && (
                 <button
@@ -1869,7 +1895,23 @@ export function SellerDashboardPage() {
         <div className="space-y-[10px]">
           {tab === 'overview' && (
             <div className="space-y-[10px]">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-[10px]">
+              <BonleeSellerHomePanel
+                suborders={suborders}
+                products={myProducts}
+                payouts={payouts}
+                refunds={refunds}
+                sellerRating={activeSeller?.ratingAvg}
+                sellerId={activeSeller?.id}
+                kycIncomplete={Boolean(activeSeller && !activeSeller.verified)}
+                onAddProduct={() => {
+                  setEditingProduct(null);
+                  setTab('add_product');
+                }}
+                onViewOrders={() => setTab('orders')}
+                onViewPayouts={() => setTab('payouts')}
+                onOpenVerification={() => setTab('verification')}
+              />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-[10px] hidden">
                 <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[8px] p-3.5 shadow-xs dark:shadow-none">
                   <p className="text-[12px] text-slate-600 dark:text-[#B3B3B3]">Total Sales</p>
                   <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatKES(stats.grossSales)}</p>
@@ -2078,6 +2120,31 @@ export function SellerDashboardPage() {
               categories={categories}
               brands={brands}
               editingProduct={editingProduct}
+              variantTemplates={(() => {
+                const liveTpls = (activeSeller.live_data as Record<string, unknown> | undefined)
+                  ?.variantTemplates;
+                return Array.isArray(liveTpls) && liveTpls.length > 0
+                  ? (liveTpls as SellerVariantTemplate[])
+                  : loadLocalVariantTemplates(activeSeller.id);
+              })()}
+              onSaveVariantTemplates={async (nextTemplates) => {
+                saveLocalVariantTemplates(activeSeller.id, nextTemplates);
+                try {
+                  const prevLive =
+                    activeSeller.live_data && typeof activeSeller.live_data === 'object'
+                      ? { ...(activeSeller.live_data as Record<string, unknown>) }
+                      : {};
+                  await updateDoc(doc(db, 'sellers', activeSeller.id), {
+                    live_data: {
+                      ...prevLive,
+                      variantTemplates: JSON.parse(JSON.stringify(nextTemplates)),
+                    },
+                    updatedAt: serverTimestamp(),
+                  });
+                } catch {
+                  // Saved locally if remote seller doc update isn't permitted
+                }
+              }}
               onSave={handleSaveRichProduct}
               onCancel={() => {
                 setEditingProduct(null);
@@ -2308,7 +2375,7 @@ export function SellerDashboardPage() {
                     const allowedButtons: SuborderStatus[] =
                       activeMethod === 'adbay_courier'
                         ? ['Confirmed', 'Processing', 'Ready for Pickup', 'Cancelled']
-                        : ['Confirmed', 'Processing', 'Ready for Pickup', 'In Transit', 'Delivered', 'Picked by Buyer', 'Cancelled'];
+                        : ['Confirmed', 'Processing', 'Ready for Pickup', 'In Transit', 'Delivered', 'Cancelled'];
                     const nextStepMap: Partial<Record<SuborderStatus, { next: SuborderStatus; label: string }>> = {
                       Pending: { next: 'Confirmed', label: 'Confirm Order' },
                       Confirmed: { next: 'Processing', label: 'Start Packing' },
@@ -2367,14 +2434,7 @@ export function SellerDashboardPage() {
                             </span>
                           ))}
                         </div>
-                        <p className="text-[12px] text-slate-600 dark:text-[#B3B3B3]">
-                          Product Subtotal: {formatKES(sub.subtotalKES)}
-                          {(sub.discountKES ?? 0) > 0 ? ` · Discount: -${formatKES(sub.discountKES ?? 0)}` : ''}
-                          {(sub.refundedAmountKES ?? 0) > 0 ? ` · Refunded: -${formatKES(sub.refundedAmountKES ?? 0)} (${sub.refundStatus || 'partial'})` : ''}
-                          {' '}· Commission ({sub.commissionRate}%): -{formatKES(sub.commissionKES)} · Net Earning:{' '}
-                          <strong className="text-[#15803D] dark:text-[#1DB954]">{formatKES(sub.sellerEarningKES)}</strong>
-                          <span className="text-slate-500 dark:text-[#737373]"> (Delivery fee {formatKES(sub.deliveryFeeKES)} excluded)</span>
-                        </p>
+                        <BonleeSellerOrderBreakdownBar suborder={sub} />
                         {!isClosed && canManageOrders && (
                           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
                             <select
@@ -2383,7 +2443,7 @@ export function SellerDashboardPage() {
                               onChange={(e) => setFulfilMethodBySub((p) => ({ ...p, [sub.id]: e.target.value as FulfilmentMethod }))}
                               className="h-8 px-2 border border-slate-200 dark:border-white/10 rounded-[6px] text-[12px] bg-white dark:bg-[#181818] text-slate-900 dark:text-white"
                             >
-                              <option value="adbay_courier">adBay Managed Courier</option>
+                              <option value="adbay_courier">Bonlee Managed Courier</option>
                               <option value="pickup_station">Pick-Up Station</option>
                               <option value="logistics_partner">Logistics Company</option>
                               <option value="third_party">Third-Party Courier</option>
@@ -3373,7 +3433,7 @@ export function SellerDashboardPage() {
                   <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatKES(stats.grossSales)}</p>
                 </div>
                 <div className="p-3 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[6px]">
-                  <p className="text-slate-600 dark:text-[#B3B3B3]">adBay Commission ({effectiveCommissionRate}% default)</p>
+                  <p className="text-slate-600 dark:text-[#B3B3B3]">Bonlee Commission ({effectiveCommissionRate}% default)</p>
                   <p className="text-lg font-bold tabular-nums text-red-600 dark:text-red-400">-{formatKES(stats.totalCommission)}</p>
                 </div>
                 <div className="p-3 bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[6px]">
@@ -3414,9 +3474,10 @@ export function SellerDashboardPage() {
                   </div>
                 </div>
                 <p className="text-[11.5px] text-slate-600 dark:text-[#B3B3B3]">
-                  Formula: Eligible product sales − adBay commission ({effectiveCommissionRate}% default on new orders; historical rates preserved on prior orders) − refunds/adjustments = Net seller earnings. Disputed orders are withheld until resolved.
+                  Formula: Product amount + Delivery fee held by Bonlee until buyer marks Complete − <strong>6% product commission</strong> − <strong>6% shipping commission</strong> − refunds/adjustments = Net seller payout. Historical rates preserved on prior orders. Disputed orders are withheld until resolved.
                 </p>
               </div>
+              <BonleeSellerPayoutStatementPanel suborders={suborders} />
 
               <div className="border-t border-slate-200 dark:border-white/10 pt-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3871,7 +3932,7 @@ export function SellerDashboardPage() {
                     <span>Store Verification &amp; Verified Badge</span>
                   </h2>
                   <p className="text-[12px] text-slate-600 dark:text-[#B3B3B3]">
-                    Initial approval lets you sell on adBay. To earn the <strong className="text-slate-900 dark:text-white">Verified</strong> badge, upload supporting business verification documents and photos below for dedicated verification review.
+                    Initial approval lets you sell on Bonlee. To earn the <strong className="text-slate-900 dark:text-white">Verified</strong> badge, upload supporting business verification documents and photos below for dedicated verification review.
                   </p>
                 </div>
                 <AccountBadges
@@ -3980,7 +4041,7 @@ export function SellerDashboardPage() {
                   e.preventDefault();
                   const ok = await confirmAction({
                     title: 'Submit Support Ticket',
-                    message: `Send support inquiry "${tSubj.trim()}" to adBay Support?`,
+                    message: `Send support inquiry "${tSubj.trim()}" to Bonlee Support?`,
                     confirmLabel: 'Submit Ticket',
                   });
                   if (!ok) return;

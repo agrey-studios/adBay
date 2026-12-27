@@ -34,7 +34,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
               onClick={() => window.location.reload()}
               className="px-5 py-2.5 bg-[#1DB954] text-black text-[13px] font-bold rounded-full hover:bg-[#1ed760] transition-colors"
             >
-              Reload adBay
+              Reload Bonlee
             </button>
           </div>
         </div>

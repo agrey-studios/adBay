@@ -74,7 +74,7 @@ export function GuestSignInSheet() {
               </h2>
               <p className="text-[12px] text-slate-600 dark:text-[#B3B3B3] mt-0.5">
                 {guestAuthSheet.subtitle ||
-                  'Free adBay account — you will return straight to this listing.'}
+                  'Free Bonlee account — you will return straight to this listing.'}
               </p>
             </div>
           </div>

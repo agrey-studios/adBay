@@ -732,7 +732,7 @@ export function PromotionsBrandsTab({
                     <span className="font-bold text-slate-900 dark:text-white">{b.name}</span>
                     {b.companyName && <span className="text-[12px] text-slate-600 dark:text-[#B3B3B3]">· {b.companyName}</span>}
                     {b.isOfficial !== false && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#E6F4EA] dark:bg-[#15803D]/20 text-[#15803D] dark:text-[#4ADE80] border border-[#15803D]/30">
                         <Award className="w-3 h-3" />
                         <span>Official</span>
                       </span>

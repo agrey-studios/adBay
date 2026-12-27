@@ -541,8 +541,8 @@ export function PickupStationDashboardPage() {
       }
     >
       <SeoHead
-        title={`${activeStation.name} · Pickup Station Desk | adBay`}
-        description="adBay pickup station parcel receiving, storage bin inventory, buyer OTP collection verification, and settlements."
+        title={`${activeStation.name} · Pickup Station Desk | Bonlee`}
+        description="Bonlee pickup station parcel receiving, storage bin inventory, buyer OTP collection verification, and settlements."
       />
 
       <div className="max-w-6xl mx-auto space-y-4">
@@ -916,7 +916,7 @@ export function PickupStationDashboardPage() {
                 Register Additional Pickup Station Location
               </h2>
               <p className="text-[12px] text-slate-500 dark:text-[#B3B3B3]">
-                New station branches remain Pending until verified by adBay Admin.
+                New station branches remain Pending until verified by Bonlee Admin.
               </p>
               {pickupStations.some((s) => s.active !== false && s.status === 'approved') && (
                 <PresetPickupAddressPicker

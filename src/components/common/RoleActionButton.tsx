@@ -55,7 +55,7 @@ export function RoleActionButton({
       label: 'Admin Dashboard',
       subtext: 'Manage platform',
       to: '/admin',
-      pillClass: 'bg-[#6D28D9] hover:bg-[#5B21B6] text-white',
+      pillClass: 'bg-white hover:bg-[#E6F4EA] dark:bg-[#181818] dark:hover:bg-[#15803D]/20 text-[#171717] dark:text-white border-[1.5px] border-[#171717] dark:border-[#4ADE80]',
       Icon: ShieldCheck,
     };
   } else if (sellerProfile || hasSellerPortalAccess) {

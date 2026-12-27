@@ -254,11 +254,11 @@ export function WpPortalShell({
 
           <Link
             to="/"
-            aria-label="adBay Home"
+            aria-label="Bonlee Home"
             className="inline-flex shrink-0 items-center gap-1.5 group"
           >
             <span className="font-display font-black text-[20px] sm:text-[23px] tracking-tight text-[#171717] dark:text-white leading-none whitespace-nowrap">
-              adBay
+              Bonlee
             </span>
             <KenyaFlagIcon className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] shrink-0 translate-y-[1px]" />
           </Link>
@@ -511,7 +511,7 @@ export function WpPortalShell({
               <div className="flex h-[60px] items-center justify-between border-b border-[#D4D9D1] bg-white px-3.5 dark:border-white/10 dark:bg-[#141414]">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="font-display font-black text-[18px] tracking-tight text-[#171717] dark:text-white">
-                    adBay
+                    Bonlee
                   </span>
                   <KenyaFlagIcon className="w-3.5 h-3.5 shrink-0" />
                   <span className="ml-1 truncate rounded bg-[#171717] px-1.5 py-0.5 text-[10px] font-bold text-[#9DFC03]">
@@ -567,7 +567,7 @@ export function WpPortalShell({
             <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="font-display font-black text-[13px] text-[#171717] dark:text-white">
-                  adBay
+                  Bonlee
                 </span>
                 <KenyaFlagIcon className="w-3.5 h-3.5 shrink-0" />
                 <span className="text-[#171717]/30 dark:text-white/20">·</span>

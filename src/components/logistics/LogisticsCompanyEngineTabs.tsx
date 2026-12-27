@@ -991,7 +991,7 @@ export function LogisticsCompanyEngineTabs({
             Organisation Settings &amp; Coverage
           </h2>
           <p className="text-[12px] text-slate-500 dark:text-[#B3B3B3]">
-            Non-admin profile edits put the organisation into pending review until approved by adBay Admin.
+            Non-admin profile edits put the organisation into pending review until approved by Bonlee Admin.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

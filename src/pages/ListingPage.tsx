@@ -180,14 +180,14 @@ export function ListingPage() {
   };
 
   const pageTitle = isDealsPage
-    ? "Today's Deals & Discounts | adBay"
+    ? "Today's Deals & Discounts | Bonlee"
     : queryText
-    ? `Search: "${queryText}" | adBay`
+    ? `Search: "${queryText}" | Bonlee`
     : activeStoreObj
-    ? `${activeStoreObj.storeName} | Verified Store on adBay`
+    ? `${activeStoreObj.storeName} | Verified Store on Bonlee`
     : activeCategoryObj
-    ? `${activeCategoryObj.name} | Shop Online on adBay`
-    : 'Products | adBay Marketplace';
+    ? `${activeCategoryObj.name} | Shop Online on Bonlee`
+    : 'Products | Bonlee Marketplace';
 
   const selectCls =
     'w-full h-9 px-2.5 border border-slate-200 dark:border-white/10 rounded-[6px] bg-slate-50 dark:bg-[#242424] text-slate-900 dark:text-white text-[12.5px] focus:outline-none focus:border-[#1DB954]';
@@ -412,7 +412,7 @@ export function ListingPage() {
     <div className="w-full px-[2px] py-[7px]">
       <SeoHead
         title={pageTitle}
-        description="Browse verified retail products on adBay with category filters, KES prices, and M-Pesa checkout."
+        description="Browse verified retail products on Bonlee with category filters, KES prices, and M-Pesa checkout."
       />
 
       {/* Main Full-Width Listing Content (Single black category row lives in Header) */}

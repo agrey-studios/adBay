@@ -24,7 +24,7 @@ export function PresetPickupAddressPicker({
   selectedStationId,
   onSelectStation,
   title = 'Select Preset Pickup Address',
-  subtitle = 'Choose an approved adBay pickup station address (County → Town → Pickup Station).',
+  subtitle = 'Choose an approved Bonlee pickup station address (County → Town → Pickup Station).',
   showNoneOption = false,
   noneLabel = '-- Choose a preset pickup address --',
   compact = false,

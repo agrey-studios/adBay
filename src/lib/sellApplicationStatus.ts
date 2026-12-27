@@ -1,5 +1,5 @@
 import type { PartnerApplication } from '../types/logistics';
-import type { Seller, UserProfile } from '../types/marketplace';
+import type { Seller, Store, UserProfile } from '../types/marketplace';
 import { canSellerStayLive } from './sellerContinuity';
 
 export type SellPageUserState =
@@ -10,6 +10,26 @@ export type SellPageUserState =
   | 'other_role'
   | 'rejected'
   | 'suspended';
+
+/**
+ * Single source of truth seller lifecycle status used across Menu, Account,
+ * Become Seller (/sell, /become-seller), Add Product, and Seller Portal.
+ */
+export type UnifiedSellerStatus =
+  | 'none'
+  | 'pending'
+  | 'approved_live'
+  | 'suspended'
+  | 'rejected';
+
+export interface UnifiedSellerMenuItem {
+  id: string;
+  label: string;
+  to: string;
+  badge?: string;
+  disabled?: boolean;
+  highlight?: boolean;
+}
 
 export interface SellApplicationPrefill {
   fullName: string;
@@ -28,6 +48,7 @@ export interface SellApplicationPrefill {
 
 export interface SellPageStatusResult {
   state: SellPageUserState;
+  sellerStatus: UnifiedSellerStatus;
   appliedDate: string;
   applicationId?: string;
   shopName?: string;
@@ -46,9 +67,19 @@ export function formatAppliedDate(raw: unknown): string {
   if (!raw) return 'recently';
   try {
     let d: Date | null = null;
-    if (typeof raw === 'object' && raw !== null && 'toDate' in raw && typeof (raw as { toDate: () => Date }).toDate === 'function') {
+    if (
+      typeof raw === 'object' &&
+      raw !== null &&
+      'toDate' in raw &&
+      typeof (raw as { toDate: () => Date }).toDate === 'function'
+    ) {
       d = (raw as { toDate: () => Date }).toDate();
-    } else if (typeof raw === 'object' && raw !== null && 'seconds' in raw && typeof (raw as { seconds: number }).seconds === 'number') {
+    } else if (
+      typeof raw === 'object' &&
+      raw !== null &&
+      'seconds' in raw &&
+      typeof (raw as { seconds: number }).seconds === 'number'
+    ) {
       d = new Date((raw as { seconds: number }).seconds * 1000);
     } else if (typeof raw === 'string' || typeof raw === 'number') {
       d = new Date(raw);
@@ -88,10 +119,20 @@ export function isValidKenyaPhone(input: string): boolean {
 
 function getTimestampMillis(raw: unknown): number {
   if (!raw) return 0;
-  if (typeof raw === 'object' && raw !== null && 'toDate' in raw && typeof (raw as { toDate: () => Date }).toDate === 'function') {
+  if (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'toDate' in raw &&
+    typeof (raw as { toDate: () => Date }).toDate === 'function'
+  ) {
     return (raw as { toDate: () => Date }).toDate().getTime();
   }
-  if (typeof raw === 'object' && raw !== null && 'seconds' in raw && typeof (raw as { seconds: number }).seconds === 'number') {
+  if (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'seconds' in raw &&
+    typeof (raw as { seconds: number }).seconds === 'number'
+  ) {
     return (raw as { seconds: number }).seconds * 1000;
   }
   if (typeof raw === 'string' || typeof raw === 'number') {
@@ -101,7 +142,7 @@ function getTimestampMillis(raw: unknown): number {
   return 0;
 }
 
-function buildHandle(nameOrSlug?: string): string {
+export function buildShopHandle(nameOrSlug?: string): string {
   const clean = (nameOrSlug || 'myshop')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '')
@@ -116,7 +157,8 @@ function detectOtherRole(params: {
   hasCourierAccess?: boolean;
   applications?: PartnerApplication[];
 }): { label: string; article: 'a' | 'an'; canSell: boolean } | null {
-  const { userProfile, isAdmin, hasLogisticsPortalAccess, hasCourierAccess, applications = [] } = params;
+  const { userProfile, isAdmin, hasLogisticsPortalAccess, hasCourierAccess, applications = [] } =
+    params;
   const roleSet = new Set<string>();
   if (userProfile?.role) roleSet.add(String(userProfile.role).toLowerCase());
   if (Array.isArray(userProfile?.roles)) {
@@ -125,16 +167,31 @@ function detectOtherRole(params: {
     }
   }
 
-  if (isAdmin || roleSet.has('admin') || roleSet.has('super_admin') || roleSet.has('superadmin')) {
+  if (
+    isAdmin ||
+    roleSet.has('admin') ||
+    roleSet.has('super_admin') ||
+    roleSet.has('superadmin')
+  ) {
     return { label: 'Admin', article: 'an', canSell: true };
   }
   if (roleSet.has('moderator') || roleSet.has('mod')) {
     return { label: 'Moderator', article: 'a', canSell: false };
   }
-  if (hasCourierAccess || roleSet.has('courier') || roleSet.has('delivery_partner') || roleSet.has('rider')) {
+  if (
+    hasCourierAccess ||
+    roleSet.has('courier') ||
+    roleSet.has('delivery_partner') ||
+    roleSet.has('rider')
+  ) {
     return { label: 'Delivery Partner', article: 'a', canSell: false };
   }
-  if (hasLogisticsPortalAccess || roleSet.has('logistics') || roleSet.has('logistics_partner') || roleSet.has('partner')) {
+  if (
+    hasLogisticsPortalAccess ||
+    roleSet.has('logistics') ||
+    roleSet.has('logistics_partner') ||
+    roleSet.has('partner')
+  ) {
     return { label: 'Partner', article: 'a', canSell: false };
   }
 
@@ -155,6 +212,7 @@ export function resolveSellPageStatus(params: {
   isAuthenticated: boolean;
   userProfile?: Partial<UserProfile> | null;
   sellerDoc?: Partial<Seller> | null;
+  storeDoc?: Partial<Store> | null;
   applications?: PartnerApplication[];
   isAdmin?: boolean;
   hasLogisticsPortalAccess?: boolean;
@@ -164,6 +222,7 @@ export function resolveSellPageStatus(params: {
     isAuthenticated,
     userProfile,
     sellerDoc,
+    storeDoc,
     applications = [],
     isAdmin = false,
     hasLogisticsPortalAccess = false,
@@ -172,59 +231,87 @@ export function resolveSellPageStatus(params: {
 
   // 1. Guest
   if (!isAuthenticated) {
-    return { state: 'guest', appliedDate: '' };
+    return { state: 'guest', sellerStatus: 'none', appliedDate: '' };
   }
 
   // Sort applications newest first
   const sortedApps = [...applications].sort(
-    (a, b) => getTimestampMillis(b.updatedAt || b.createdAt) - getTimestampMillis(a.updatedAt || a.createdAt)
+    (a, b) =>
+      getTimestampMillis(b.updatedAt || b.createdAt) -
+      getTimestampMillis(a.updatedAt || a.createdAt)
   );
   const latestSellerApp = sortedApps.find((a) => a.category === 'seller');
   const latestAnyApp = sortedApps[0];
 
+  const userSellerStatus = (
+    userProfile as { seller_status?: UnifiedSellerStatus } | null | undefined
+  )?.seller_status;
+
   // 2. Suspended seller (highest priority for signed-in users)
-  if (sellerDoc?.status === 'suspended') {
+  if (sellerDoc?.status === 'suspended' || storeDoc?.status === 'suspended' || userSellerStatus === 'suspended') {
     const suspReason =
       (sellerDoc as { suspensionReason?: string; reviewNote?: string; rejectionReason?: string })
-        .suspensionReason ||
-      (sellerDoc as { reviewNote?: string }).reviewNote ||
-      'Your seller account has been suspended by an adBay administrator pending review.';
+        ?.suspensionReason ||
+      (sellerDoc as { reviewNote?: string })?.reviewNote ||
+      'Your seller account has been suspended by an Bonlee administrator pending review.';
+    const name = sellerDoc?.storeName || storeDoc?.storeName;
+    const slug = sellerDoc?.slug || storeDoc?.slug;
     return {
       state: 'suspended',
-      appliedDate: formatAppliedDate(sellerDoc.createdAt),
-      shopName: sellerDoc.storeName,
-      shopHandle: buildHandle(sellerDoc.slug || sellerDoc.storeName),
+      sellerStatus: 'suspended',
+      appliedDate: formatAppliedDate(sellerDoc?.createdAt),
+      shopName: name,
+      shopHandle: buildShopHandle(slug || name),
+      shopSlug: slug,
+      shopId: sellerDoc?.id || sellerDoc?.ownerId || storeDoc?.id,
       reason: suspReason,
     };
   }
 
-  // 3. Approved Seller (approved_live or approved_with_pending_changes)
-  if (sellerDoc && canSellerStayLive(sellerDoc)) {
+  // 3. Approved Seller (approved_live or approved_with_pending_changes — also checks linked live store doc)
+  const storeIsLive = Boolean(storeDoc && storeDoc.status === 'approved');
+  if (
+    (sellerDoc && canSellerStayLive(sellerDoc)) ||
+    storeIsLive ||
+    userSellerStatus === 'approved_live'
+  ) {
     const hasPendingChanges = Boolean(
-      sellerDoc.hasPendingChanges ||
-        sellerDoc.status === 'approved_with_pending_changes' ||
-        (sellerDoc.pending_data && Object.keys(sellerDoc.pending_data).length > 0)
+      sellerDoc?.hasPendingChanges ||
+        sellerDoc?.status === 'approved_with_pending_changes' ||
+        (sellerDoc?.pending_data && Object.keys(sellerDoc.pending_data).length > 0) ||
+        storeDoc?.hasPendingChanges ||
+        (storeDoc?.pending_data && Object.keys(storeDoc.pending_data).length > 0)
     );
+    const shopName = sellerDoc?.storeName || storeDoc?.storeName || 'My Shop';
+    const shopSlug = sellerDoc?.slug || storeDoc?.slug;
+    const shopId =
+      sellerDoc?.id ||
+      sellerDoc?.ownerId ||
+      storeDoc?.id ||
+      (userProfile as { shop_id?: string } | null | undefined)?.shop_id;
     return {
       state: 'approved_seller',
-      appliedDate: formatAppliedDate(sellerDoc.createdAt),
-      shopName: sellerDoc.storeName || 'My Shop',
-      shopHandle: buildHandle(sellerDoc.slug || sellerDoc.storeName),
-      shopSlug: sellerDoc.slug,
-      shopId: sellerDoc.id || sellerDoc.ownerId,
+      sellerStatus: 'approved_live',
+      appliedDate: formatAppliedDate(sellerDoc?.createdAt),
+      shopName,
+      shopHandle: buildShopHandle(shopSlug || shopName),
+      shopSlug,
+      shopId,
       hasPendingChanges,
     };
   }
 
-  // 4. Pending approval (first application — either sellers/{uid} or partner_applications)
+  // 4. Pending approval (first application — either sellers/{uid}, user.seller_status, or partner_applications)
   if (
     sellerDoc?.status === 'pending' ||
     sellerDoc?.status === 'under_review' ||
+    userSellerStatus === 'pending' ||
     latestAnyApp?.status === 'pending'
   ) {
     const app = latestAnyApp?.status === 'pending' ? latestAnyApp : undefined;
     return {
       state: 'pending_approval',
+      sellerStatus: 'pending',
       appliedDate: formatAppliedDate(app?.createdAt || sellerDoc?.createdAt),
       applicationId: app?.id || sellerDoc?.id,
       shopName: app?.businessName || sellerDoc?.storeName,
@@ -242,6 +329,7 @@ export function resolveSellPageStatus(params: {
   if (otherRole) {
     return {
       state: 'other_role',
+      sellerStatus: 'none',
       appliedDate: '',
       roleLabel: otherRole.label,
       roleArticle: otherRole.article,
@@ -251,7 +339,9 @@ export function resolveSellPageStatus(params: {
 
   // 6. Rejected application (pre-fill previous details for Edit and Re-apply)
   const isSellerDocRejected =
-    sellerDoc?.status === 'rejected' || sellerDoc?.status === 'rejected_first_application';
+    sellerDoc?.status === 'rejected' ||
+    sellerDoc?.status === 'rejected_first_application' ||
+    userSellerStatus === 'rejected';
   const isAppRejected = latestSellerApp?.status === 'rejected';
   if (isSellerDocRejected || isAppRejected) {
     const reason =
@@ -266,11 +356,13 @@ export function resolveSellPageStatus(params: {
       'Your application did not meet our verification requirements. Please review your details and re-apply.';
     return {
       state: 'rejected',
+      sellerStatus: 'rejected',
       appliedDate: formatAppliedDate(latestSellerApp?.createdAt || sellerDoc?.createdAt),
       applicationId: latestSellerApp?.id || sellerDoc?.id,
       reason,
       prefill: {
-        fullName: latestSellerApp?.applicantName || sellerDoc?.fullName || userProfile?.displayName || '',
+        fullName:
+          latestSellerApp?.applicantName || sellerDoc?.fullName || userProfile?.displayName || '',
         storeName: latestSellerApp?.businessName || sellerDoc?.storeName || '',
         category:
           (latestSellerApp as { primaryCategory?: string } | undefined)?.primaryCategory || '',
@@ -292,17 +384,138 @@ export function resolveSellPageStatus(params: {
   }
 
   // 7. New user (never applied)
-  return { state: 'new_user', appliedDate: '' };
+  return { state: 'new_user', sellerStatus: 'none', appliedDate: '' };
+}
+
+/**
+ * Returns the exact seller menu configuration for the current unified status.
+ * Ensures Become Seller is completely removed once approved_live / pending / suspended / rejected.
+ */
+export function buildSellerMenuConfig(status: SellPageStatusResult): {
+  showBecomeSeller: boolean;
+  showSellerSection: boolean;
+  sectionTitle: string;
+  items: UnifiedSellerMenuItem[];
+} {
+  if (status.sellerStatus === 'approved_live') {
+    const shopUrl = status.shopId ? `/shop/${status.shopId}` : '/seller';
+    const handleSuffix = status.shopHandle ? ` (${status.shopHandle})` : '';
+    return {
+      showBecomeSeller: false,
+      showSellerSection: true,
+      sectionTitle: 'Seller',
+      items: [
+        { id: 'dashboard', label: 'Seller Dashboard', to: '/seller' },
+        { id: 'add_product', label: 'Add a Product', to: '/seller?tab=add_product' },
+        { id: 'products', label: 'My Products', to: '/seller?tab=products' },
+        { id: 'orders', label: 'Seller Orders', to: '/seller?tab=orders' },
+        { id: 'shop', label: `Go to My Shop${handleSuffix}`, to: shopUrl },
+        {
+          id: 'edit_shop',
+          label: 'Edit Shop',
+          to: '/seller?tab=settings',
+          badge: status.hasPendingChanges ? 'Changes pending approval' : undefined,
+        },
+      ],
+    };
+  }
+
+  if (status.sellerStatus === 'pending') {
+    return {
+      showBecomeSeller: false,
+      showSellerSection: false,
+      sectionTitle: 'Seller Status',
+      items: [
+        {
+          id: 'pending',
+          label: 'Seller Application Pending',
+          to: '/sell',
+          badge: 'Under review',
+        },
+      ],
+    };
+  }
+
+  if (status.sellerStatus === 'suspended') {
+    return {
+      showBecomeSeller: false,
+      showSellerSection: false,
+      sectionTitle: 'Seller Status',
+      items: [
+        {
+          id: 'suspended',
+          label: 'Seller Status: Suspended',
+          to: '/sell',
+          disabled: true,
+        },
+      ],
+    };
+  }
+
+  if (status.sellerStatus === 'rejected') {
+    return {
+      showBecomeSeller: false,
+      showSellerSection: false,
+      sectionTitle: 'Seller Status',
+      items: [
+        {
+          id: 'rejected',
+          label: 'Seller Status: Rejected',
+          to: '/sell',
+        },
+      ],
+    };
+  }
+
+  // Guest or buyer-only (none)
+  return {
+    showBecomeSeller: true,
+    showSellerSection: false,
+    sectionTitle: '',
+    items: [
+      {
+        id: 'become_seller',
+        label: 'Become Seller',
+        to: '/sell',
+        highlight: true,
+      },
+    ],
+  };
+}
+
+export function isShopHandleTaken(
+  candidateHandleOrName: string,
+  existingStores: Array<Partial<Store>>,
+  excludeOwnerUid?: string
+): boolean {
+  const target = buildShopHandle(candidateHandleOrName).toLowerCase();
+  return existingStores.some((s) => {
+    if (excludeOwnerUid && (s.ownerId === excludeOwnerUid || s.id === excludeOwnerUid)) {
+      return false;
+    }
+    const existing = buildShopHandle(s.slug || s.storeName).toLowerCase();
+    return existing === target;
+  });
 }
 
 export function getSellCtaTarget(params: {
   isAuthenticated: boolean;
   sellerDoc?: Partial<Seller> | null;
+  storeDoc?: Partial<Store> | null;
+  userProfile?: Partial<UserProfile> | null;
+  applications?: PartnerApplication[];
 }): { to: string; requireAuth: boolean } {
   if (!params.isAuthenticated) {
     return { to: '/sell', requireAuth: true };
   }
-  if (params.sellerDoc && canSellerStayLive(params.sellerDoc)) {
+  const resolved = resolveSellPageStatus({
+    isAuthenticated: true,
+    sellerDoc: params.sellerDoc,
+    storeDoc: params.storeDoc,
+    userProfile: params.userProfile,
+    applications: params.applications,
+  });
+  if (resolved.sellerStatus === 'approved_live') {
     return { to: '/seller?tab=add_product', requireAuth: false };
   }
   return { to: '/sell', requireAuth: false };

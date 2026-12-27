@@ -14,9 +14,11 @@ import {
   HelpCircle,
   Home,
   Lock,
+  LogOut,
   MapPin,
   Package,
   Search,
+  Settings,
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
@@ -32,6 +34,7 @@ import { KenyaFlagIcon } from '../common/KenyaFlagIcon';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { CategoryIcon } from '../common/CategoryIcon';
 import { formatKES } from '../../utils/format';
+import { buildSellerMenuConfig } from '../../lib/sellApplicationStatus';
 
 export type SidebarVariant =
   | 'none'
@@ -78,9 +81,12 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
     siteContent,
     user,
     isAdmin,
+    sellerStatusState,
     openBecomePartnerModal,
+    logout,
   } = useMarketplace();
 
+  const sellerMenu = buildSellerMenuConfig(sellerStatusState);
   const activeVariant = variant ?? getSidebarVariantForPath(location.pathname);
   const cartCount = cart.reduce((s, item) => s + item.quantity, 0);
 
@@ -95,23 +101,23 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
   };
 
   const discoverLinks = [
-    { label: 'Home', to: '/', icon: Home, color: 'text-emerald-600 dark:text-[#1DB954]', active: location.pathname === '/' },
-    { label: 'Products', to: '/shop', icon: Search, color: 'text-sky-600 dark:text-sky-400', active: isNavActive('/shop') },
-    { label: 'All Categories', to: '/categories', icon: Grid, color: 'text-violet-600 dark:text-violet-400', active: location.pathname === '/categories' },
-    { label: "Today's Deals", to: '/deals', icon: Flame, color: 'text-amber-600 dark:text-amber-400', active: location.pathname === '/deals' },
-    { label: 'New Arrivals', to: '/shop?sort=newest', icon: Sparkles, color: 'text-rose-600 dark:text-rose-400', active: isNavActive('/shop', 'sort=newest') },
-    { label: 'Official Brands', to: '/brands', icon: Award, color: 'text-purple-600 dark:text-purple-400', active: location.pathname === '/brands' || location.pathname === '/stores' },
-    { label: 'Track Orders', to: '/track', icon: Truck, color: 'text-indigo-600 dark:text-indigo-400', active: location.pathname === '/track' || (location.pathname === '/account' && location.search.includes('tab=tracking')) },
-    { label: 'Help & Support', to: '/page/contact-us', icon: HelpCircle, color: 'text-teal-600 dark:text-teal-400', active: location.pathname === '/page/contact-us' },
+    { label: 'Home', to: '/', icon: Home, color: 'text-[#15803D] dark:text-[#4ADE80]', active: location.pathname === '/' },
+    { label: 'Products', to: '/shop', icon: Search, color: 'text-slate-700 dark:text-[#D4D4D4]', active: isNavActive('/shop') },
+    { label: 'All Categories', to: '/categories', icon: Grid, color: 'text-slate-700 dark:text-[#D4D4D4]', active: location.pathname === '/categories' },
+    { label: "Today's Deals", to: '/deals', icon: Flame, color: 'text-[#EA580C] dark:text-[#FB923C]', active: location.pathname === '/deals' },
+    { label: 'New Arrivals', to: '/shop?sort=newest', icon: Sparkles, color: 'text-[#15803D] dark:text-[#4ADE80]', active: isNavActive('/shop', 'sort=newest') },
+    { label: 'Official Brands', to: '/brands', icon: Award, color: 'text-[#15803D] dark:text-[#4ADE80]', active: location.pathname === '/brands' || location.pathname === '/stores' },
+    { label: 'Track Orders', to: '/track', icon: Truck, color: 'text-slate-700 dark:text-[#D4D4D4]', active: location.pathname === '/track' || (location.pathname === '/account' && location.search.includes('tab=tracking')) },
+    { label: 'Help & Support', to: '/contact', icon: HelpCircle, color: 'text-slate-700 dark:text-[#D4D4D4]', active: location.pathname === '/contact' || location.pathname === '/page/contact-us' },
   ];
 
   const policyLinks = [
-    { label: 'About adBay', to: '/page/about-us', icon: FileText, color: 'text-slate-600 dark:text-slate-300' },
-    { label: 'Contact Us', to: '/page/contact-us', icon: Headphones, color: 'text-teal-600 dark:text-teal-400' },
-    { label: 'FAQs', to: '/page/faqs', icon: HelpCircle, color: 'text-sky-600 dark:text-sky-400' },
-    { label: 'Return Policy', to: '/page/return-policy', icon: ShieldCheck, color: 'text-emerald-600 dark:text-[#1DB954]' },
-    { label: 'Terms & Conditions', to: '/page/terms-and-conditions', icon: FileText, color: 'text-amber-600 dark:text-amber-400' },
-    { label: 'Privacy Policy', to: '/page/privacy-policy', icon: Lock, color: 'text-indigo-600 dark:text-indigo-400' },
+    { label: 'About Bonlee', to: '/about', icon: FileText, color: 'text-slate-600 dark:text-slate-300' },
+    { label: 'Contact Us', to: '/contact', icon: Headphones, color: 'text-slate-600 dark:text-slate-300' },
+    { label: 'FAQs', to: '/faq', icon: HelpCircle, color: 'text-slate-600 dark:text-slate-300' },
+    { label: 'Return Policy', to: '/returns', icon: ShieldCheck, color: 'text-[#15803D] dark:text-[#4ADE80]' },
+    { label: 'Terms & Conditions', to: '/terms', icon: FileText, color: 'text-slate-600 dark:text-slate-300' },
+    { label: 'Privacy Policy', to: '/privacy', icon: Lock, color: 'text-slate-600 dark:text-slate-300' },
   ];
 
   const topCategories = categories.filter((c) => !c.parentId);
@@ -283,7 +289,7 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
           </Link>
           <Link to="/brands" className={linkCls(false)}>
             <span className="inline-flex items-center gap-2">
-              <Award className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+              <Award className="w-4 h-4 text-[#15803D] dark:text-[#4ADE80]" />
               <span>Official Brands</span>
             </span>
           </Link>
@@ -347,7 +353,7 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
           to="/sell"
           className="block w-full py-1.5 text-center bg-[#171717] hover:bg-[#262626] text-[#9DFC03] font-bold text-[12px] rounded-full transition-colors"
         >
-          Sell on adBay
+          Sell on Bonlee
         </Link>
       </div>
     </div>
@@ -366,7 +372,7 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
           </Link>
           <Link to="/categories" className={linkCls(false)}>
             <span className="inline-flex items-center gap-2">
-              <Grid className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+              <Grid className="w-4 h-4 text-[#15803D] dark:text-[#4ADE80]" />
               <span>Browse Categories</span>
             </span>
           </Link>
@@ -572,18 +578,32 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
 
       {!isAdmin && (
         <div className="border-t border-slate-200 dark:border-white/10 pt-3">
-          <p className={sectionLabelCls}>Sell With adBay</p>
+          <p className={sectionLabelCls}>{sellerMenu.sectionTitle || 'Sell With Bonlee'}</p>
           <nav className="space-y-0.5">
-            <Link
-              to="/sell"
-              onClick={onCloseMobile}
-              className={`w-full text-left ${linkCls(location.pathname === '/sell')}`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Store className="w-4 h-4 text-emerald-600 dark:text-[#1DB954]" />
-                <span>Become Seller</span>
-              </span>
-            </Link>
+            {sellerMenu.items.map((item) => {
+              const active =
+                location.pathname + location.search === item.to ||
+                (item.to === '/sell' && location.pathname === '/sell') ||
+                (item.to === '/seller' && location.pathname === '/seller' && !location.search);
+              return (
+                <Link
+                  key={item.id}
+                  to={item.to}
+                  onClick={onCloseMobile}
+                  className={`w-full text-left ${linkCls(active || Boolean(item.highlight && !user))}`}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Store className={`w-4 h-4 shrink-0 ${active ? 'text-[#9DFC03]' : 'text-emerald-600 dark:text-[#1DB954]'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge && (
+                    <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                      {item.badge}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
           </nav>
         </div>
       )}
@@ -621,9 +641,12 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
       <div className="border-b border-slate-200 dark:border-white/10 shrink-0 px-3.5 h-12 flex items-center justify-between">
         <Link to="/" onClick={onCloseMobile} className="inline-flex items-center gap-1.5 group">
           <span className="font-display text-[20px] font-black text-slate-900 dark:text-white tracking-tight leading-none">
-            adBay
+            Bonlee
           </span>
-          <KenyaFlagIcon className="w-[18px] h-[18px] shrink-0" />
+          <span className="inline-flex items-center gap-1 ml-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-[10.5px] font-bold text-slate-700 dark:text-[#D4D4D4]">
+            <KenyaFlagIcon className="w-[14px] h-[14px] shrink-0" />
+            <span>KES</span>
+          </span>
         </Link>
         <button
           type="button"
@@ -647,7 +670,7 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
                   className={linkCls(location.pathname === '/account' && !location.search)}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <UserIcon className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                    <UserIcon className="w-4 h-4 text-[#15803D] dark:text-[#4ADE80] shrink-0" />
                     <span>My Account</span>
                   </span>
                 </Link>
@@ -657,7 +680,7 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
                   className={linkCls(location.search.includes('tab=orders'))}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Package className="w-4 h-4 text-emerald-600 dark:text-[#4ADE80] shrink-0" />
+                    <Package className="w-4 h-4 text-[#15803D] dark:text-[#4ADE80] shrink-0" />
                     <span>My Orders</span>
                   </span>
                 </Link>
@@ -667,7 +690,7 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
                   className={linkCls(location.search.includes('tab=tracking'))}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <Truck className="w-4 h-4 text-slate-600 dark:text-[#B3B3B3] shrink-0" />
                     <span>Order Tracking</span>
                   </span>
                 </Link>
@@ -677,8 +700,8 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
                   className={linkCls(location.search.includes('tab=wishlist'))}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Heart className="w-4 h-4 text-rose-500 shrink-0" />
-                    <span>Saved Items</span>
+                    <Heart className="w-4 h-4 text-[#EA580C] shrink-0" />
+                    <span>Wishlist</span>
                   </span>
                 </Link>
                 <Link
@@ -687,8 +710,18 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
                   className={linkCls(location.search.includes('tab=addresses'))}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <MapPin className="w-4 h-4 text-slate-600 dark:text-[#B3B3B3] shrink-0" />
                     <span>Addresses</span>
+                  </span>
+                </Link>
+                <Link
+                  to="/account?tab=settings"
+                  onClick={onCloseMobile}
+                  className={linkCls(location.search.includes('tab=settings'))}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Settings className="w-4 h-4 text-slate-600 dark:text-[#B3B3B3] shrink-0" />
+                    <span>Settings</span>
                   </span>
                 </Link>
               </>
@@ -700,18 +733,29 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
                 </span>
               </Link>
             )}
-            {!isAdmin && (
-              <Link
-                to="/sell"
-                onClick={onCloseMobile}
-                className={`w-full text-left ${linkCls(location.pathname === '/sell')}`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Store className="w-4 h-4 text-emerald-600 dark:text-[#4ADE80] shrink-0" />
-                  <span>Become Seller</span>
-                </span>
-              </Link>
-            )}
+            {!isAdmin && !sellerMenu.showSellerSection && sellerMenu.items.map((item) => {
+              const active = Boolean(
+                location.pathname === item.to || (item.highlight && location.pathname === '/sell')
+              );
+              return (
+                <Link
+                  key={item.id}
+                  to={item.to}
+                  onClick={onCloseMobile}
+                  className={`w-full text-left ${linkCls(active)}`}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Store className={`w-4 h-4 shrink-0 ${active ? 'text-[#9DFC03]' : 'text-emerald-600 dark:text-[#4ADE80]'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge && (
+                    <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                      {item.badge}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
             <PWAInstallButton
               variant="menu-item"
               label="Install App"
@@ -721,29 +765,83 @@ export function LeftSidebar({ variant, mobileOpen, onCloseMobile }: LeftSidebarP
           </nav>
         </div>
 
+        {!isAdmin && sellerMenu.showSellerSection && (
+          <div className="border-t border-slate-200 dark:border-white/10 pt-3">
+            <p className={sectionLabelCls}>Seller</p>
+            <nav className="flex flex-col gap-1" aria-label="Seller navigation">
+              {sellerMenu.items.map((item) => {
+                const active =
+                  location.pathname + location.search === item.to ||
+                  (item.id === 'dashboard' && location.pathname === '/seller' && !location.search);
+                return (
+                  <Link
+                    key={item.id}
+                    to={item.to}
+                    onClick={onCloseMobile}
+                    className={`w-full text-left ${linkCls(active)}`}
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <Store className={`w-4 h-4 shrink-0 ${active ? 'text-[#9DFC03]' : 'text-emerald-600 dark:text-[#4ADE80]'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge && (
+                      <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
+                        {item.badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        )}
+
         <div className="border-t border-slate-200 dark:border-white/10 pt-3">
-          <p className={sectionLabelCls}>Legal</p>
-          <nav className="flex flex-col gap-1" aria-label="Terms and privacy">
+          <p className={sectionLabelCls}>Support &amp; Legal</p>
+          <nav className="flex flex-col gap-1" aria-label="Support and legal">
             <Link
-              to="/page/terms-and-conditions"
+              to="/contact"
               onClick={onCloseMobile}
-              className={linkCls(location.pathname === '/page/terms-and-conditions')}
+              className={linkCls(location.pathname === '/contact' || location.pathname === '/page/contact-us')}
             >
               <span className="inline-flex items-center gap-2">
-                <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <HelpCircle className="w-4 h-4 text-[#15803D] dark:text-[#4ADE80] shrink-0" />
+                <span>Help &amp; Support</span>
+              </span>
+            </Link>
+            <Link
+              to="/terms"
+              onClick={onCloseMobile}
+              className={linkCls(location.pathname === '/terms' || location.pathname === '/page/terms-and-conditions')}
+            >
+              <span className="inline-flex items-center gap-2">
+                <FileText className="w-4 h-4 text-slate-600 dark:text-[#B3B3B3] shrink-0" />
                 <span>Terms &amp; Conditions</span>
               </span>
             </Link>
             <Link
-              to="/page/privacy-policy"
+              to="/privacy"
               onClick={onCloseMobile}
-              className={linkCls(location.pathname === '/page/privacy-policy')}
+              className={linkCls(location.pathname === '/privacy' || location.pathname === '/page/privacy-policy')}
             >
               <span className="inline-flex items-center gap-2">
-                <Lock className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <Lock className="w-4 h-4 text-slate-600 dark:text-[#B3B3B3] shrink-0" />
                 <span>Privacy Policy</span>
               </span>
             </Link>
+            {user && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseMobile();
+                  logout();
+                }}
+                className="w-full text-left flex items-center gap-2 px-2.5 py-2 rounded-[6px] text-[12.5px] font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>Log Out</span>
+              </button>
+            )}
           </nav>
         </div>
       </div>

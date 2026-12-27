@@ -366,7 +366,7 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
           res.status(403).json({
             ok: false,
             code: 'ACCOUNT_SUSPENDED',
-            message: 'Your adBay account has been suspended. Contact contact@adbay.co.ke.',
+            message: 'Your Bonlee account has been suspended. Contact c-care@bonlee.co.ke or +254 111 296 955.',
           });
           return;
         }
@@ -416,7 +416,7 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
   router.get('/health', (_req, res) => {
     res.json({
       ok: true,
-      service: 'adbay-api',
+      service: 'bonlee-api',
       firebaseConfigured: Boolean(FB_CONFIG.projectId && FB_CONFIG.firestoreDatabaseId),
       projectId: FB_CONFIG.projectId,
       databaseId: FB_CONFIG.firestoreDatabaseId,
@@ -801,11 +801,11 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
 
       const settings: CanonicalSettingsRef = settingsDoc
         ? {
-            defaultCommissionRate: Number(settingsDoc.defaultCommissionRate ?? 7),
-            defaultCommissionDecimal: Number(settingsDoc.defaultCommissionDecimal ?? 0.07),
+            defaultCommissionRate: Number(settingsDoc.defaultCommissionRate ?? 6),
+            defaultCommissionDecimal: Number(settingsDoc.defaultCommissionDecimal ?? 0.06),
             standardDeliveryFeeKES: Number(settingsDoc.standardDeliveryFeeKES ?? 250),
             expressDeliveryFeeKES: Number(settingsDoc.expressDeliveryFeeKES ?? 550),
-            pickupBaseFeeKES: Number(settingsDoc.pickupBaseFeeKES ?? 120),
+            pickupBaseFeeKES: Number(settingsDoc.pickupBaseFeeKES ?? 100),
             freeDeliveryThresholdKES: 0,
             categoryShippingRates:
               settingsDoc.categoryShippingRates && typeof settingsDoc.categoryShippingRates === 'object'
@@ -825,8 +825,8 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
           ? {
               id: requestedStationId!,
               companyId: stationDoc.companyId ? String(stationDoc.companyId) : null,
-              companyName: String(stationDoc.companyName || 'adBay Express Network'),
-              ownerUid: String(stationDoc.ownerUid || 'system-adbay'),
+              companyName: String(stationDoc.companyName || 'Bonlee Express Network'),
+              ownerUid: String(stationDoc.ownerUid || 'system-bonlee'),
               isIndependent: Boolean(stationDoc.isIndependent),
               name: String(stationDoc.name || 'Pickup Station'),
               stationCode: String(stationDoc.stationCode || requestedStationId!),
@@ -837,7 +837,7 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
               lat: Number(stationDoc.lat ?? 0),
               lng: Number(stationDoc.lng ?? 0),
               operatingHours: String(stationDoc.operatingHours || ''),
-              feeKES: Number(stationDoc.feeKES ?? settings.pickupBaseFeeKES ?? 120),
+              feeKES: Number(stationDoc.feeKES ?? settings.pickupBaseFeeKES ?? 100),
               handlingFeeKES: Number(stationDoc.handlingFeeKES ?? 45),
               capacityParcels: Number(stationDoc.capacityParcels ?? 250),
               activeParcelsCount: Number(stationDoc.activeParcelsCount ?? 0),
@@ -891,6 +891,8 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
               weightKg: doc.weightKg != null ? Number(doc.weightKg) : undefined,
               dimensionsCm: doc.dimensionsCm ? String(doc.dimensionsCm) : undefined,
               handlingTags: Array.isArray(doc.handlingTags) ? doc.handlingTags.map(String) : undefined,
+              variations: Array.isArray(doc.variations) ? doc.variations : undefined,
+              live_data: doc.live_data && typeof doc.live_data === 'object' ? (doc.live_data as Record<string, unknown>) : undefined,
               status: String(doc.status || 'active'),
               isDemo: Boolean(doc.isDemo),
             });
@@ -931,14 +933,24 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
         const cleanCode = couponCode.trim().toUpperCase();
         const couponDoc = await fetchFirestoreDocWithToken('coupons', cleanCode, token);
         if (couponDoc && couponDoc.active === true) {
-          coupon = {
-            code: String(couponDoc.code),
-            discountType: couponDoc.discountType === 'fixed' ? ('fixed' as const) : ('percent' as const),
-            discountValue: Number(couponDoc.discountValue || 0),
-            minSpendKES: Number(couponDoc.minSpendKES || 0),
-            sellerId: couponDoc.sellerId ? String(couponDoc.sellerId) : undefined,
-            active: true,
-          };
+          const expiresRaw = couponDoc.expiresAt;
+          const expiresMs =
+            typeof expiresRaw === 'number'
+              ? expiresRaw
+              : typeof expiresRaw === 'string'
+                ? Date.parse(expiresRaw)
+                : NaN;
+          const notExpired = Number.isNaN(expiresMs) || expiresMs > Date.now();
+          if (notExpired) {
+            coupon = {
+              code: String(couponDoc.code),
+              discountType: couponDoc.discountType === 'fixed' ? ('fixed' as const) : ('percent' as const),
+              discountValue: Number(couponDoc.discountValue || 0),
+              minSpendKES: Number(couponDoc.minSpendKES || 0),
+              sellerId: couponDoc.sellerId ? String(couponDoc.sellerId) : undefined,
+              active: true,
+            };
+          }
         }
       }
 
@@ -1073,7 +1085,7 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
       const timestamp = formatDarajaTimestamp();
       const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
       const rawHost = req.get('host') || '';
-      const safeHost = SAFE_HOST_RE.test(rawHost) ? rawHost : 'www.adbay.co.ke';
+      const safeHost = SAFE_HOST_RE.test(rawHost) ? rawHost : 'www.bonlee.co.ke';
       const callbackBase = (process.env.APP_URL || `${req.protocol}://${safeHost}`).replace(/\/$/, '');
       const callbackUrl = process.env.MPESA_CALLBACK_URL || `${callbackBase}/api/payments/mpesa/callback`;
 
@@ -1094,7 +1106,7 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
           PhoneNumber: normalizedPhone,
           CallBackURL: callbackUrl,
           AccountReference: orderNumber.slice(0, 12),
-          TransactionDesc: `adBay Order ${orderNumber}`.slice(0, 13),
+          TransactionDesc: `Bonlee ${orderNumber}`.slice(0, 13),
         }),
       });
 
@@ -1329,7 +1341,7 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
     }
 
     try {
-      const reference = `ADBAY_${orderNumber.trim()}_${Date.now()}`;
+      const reference = `BONLEE_${orderNumber.trim()}_${Date.now()}`;
       const response = await fetch('https://api.paystack.co/transaction/initialize', {
         method: 'POST',
         headers: {
@@ -1492,8 +1504,8 @@ export function createApiRouter(options?: { enableTestRoutes?: boolean }) {
       const cleanTo = to.trim().toLowerCase();
       const endpoint = webhookUrl || 'https://api.resend.com/emails';
       const payload = webhookUrl
-        ? { to: cleanTo, from: process.env.EMAIL_FROM || 'contact@adbay.co.ke', subject: subject.trim().slice(0, 140), text: text.trim().slice(0, 2000) }
-        : { from: process.env.EMAIL_FROM || 'contact@adbay.co.ke', to: [cleanTo], subject: subject.trim().slice(0, 140), text: text.trim().slice(0, 2000) };
+        ? { to: cleanTo, from: process.env.EMAIL_FROM || 'c-care@bonlee.co.ke', subject: subject.trim().slice(0, 140), text: text.trim().slice(0, 2000) }
+        : { from: process.env.EMAIL_FROM || 'c-care@bonlee.co.ke', to: [cleanTo], subject: subject.trim().slice(0, 140), text: text.trim().slice(0, 2000) };
 
       const mailRes = await fetch(endpoint, {
         method: 'POST',
@@ -2077,7 +2089,7 @@ export function createExpressApp(options?: { enableTestRoutes?: boolean }) {
   app.use(express.json({ limit: '8mb' }));
 
   app.get('/robots.txt', (_req, res) => {
-    const baseUrl = process.env.APP_URL || 'https://www.adbay.co.ke';
+    const baseUrl = (process.env.APP_URL || 'https://www.bonlee.co.ke').replace(/\/$/, '');
     res.type('text/plain').send(
       [
         'User-agent: *',
@@ -2088,17 +2100,22 @@ export function createExpressApp(options?: { enableTestRoutes?: boolean }) {
         'Disallow: /logistics',
         'Disallow: /checkout',
         'Disallow: /account',
+        'Disallow: /*?*sort=',
+        'Disallow: /*?*filter=',
         `Sitemap: ${baseUrl}/sitemap.xml`,
       ].join('\n')
     );
   });
 
   app.get('/sitemap.xml', (_req, res) => {
-    const baseUrl = (process.env.APP_URL || 'https://www.adbay.co.ke').replace(/\/$/, '');
+    const baseUrl = (process.env.APP_URL || 'https://www.bonlee.co.ke').replace(/\/$/, '');
+    const lastmod = '2026-12-26';
     const staticRoutes = [
       '/',
       '/shop',
       '/deals',
+      '/categories',
+      '/stores',
       '/category/phones-tablets',
       '/category/computers-accessories',
       '/category/electronics',
@@ -2107,16 +2124,32 @@ export function createExpressApp(options?: { enableTestRoutes?: boolean }) {
       '/category/home-living',
       '/category/kitchen-dining',
       '/category/beauty-personal-care',
+      '/category/baby-kids-toys',
+      '/category/health-fitness',
+      '/category/sports-outdoors',
       '/sell',
-      '/courier',
-      '/logistics',
+      '/terms',
+      '/privacy',
+      '/returns',
+      '/delivery',
+      '/payment',
+      '/seller-terms',
+      '/seller-fees',
+      '/prohibited-items',
+      '/dispute-resolution',
+      '/cookies',
+      '/warranty',
+      '/complaints',
+      '/contact',
+      '/about',
+      '/faq',
     ];
     const urls = staticRoutes
       .map(
         (route) =>
-          `  <url><loc>${baseUrl}${route}</loc><changefreq>daily</changefreq><priority>${
-            route === '/' ? '1.0' : '0.8'
-          }</priority></url>`
+          `  <url><loc>${baseUrl}${route}</loc><lastmod>${lastmod}</lastmod><changefreq>${
+            route === '/' || route === '/deals' ? 'daily' : 'weekly'
+          }</changefreq><priority>${route === '/' ? '1.0' : '0.8'}</priority></url>`
       )
       .join('\n');
 
@@ -2142,9 +2175,9 @@ export function createExpressApp(options?: { enableTestRoutes?: boolean }) {
       .type('application/manifest+json')
       .json({
         id: baseUrl,
-        name: 'adBay',
-        short_name: 'adBay',
-        description: 'Buy and sell on adBay',
+        name: 'Bonlee',
+        short_name: 'Bonlee',
+        description: 'Bonlee | Affordable Online Shopping in Kenya',
         start_url: baseUrl,
         scope: baseUrl,
         display: 'standalone',
@@ -2180,6 +2213,10 @@ export function createExpressApp(options?: { enableTestRoutes?: boolean }) {
       });
   });
 
+  app.get(['/basket', '/basket/'], (_req, res) => {
+    res.redirect(301, '/cart');
+  });
+
   app.use('/api', createApiRouter(options));
   return app;
 }
@@ -2209,7 +2246,7 @@ async function startServer() {
 
   const port = Number(process.env.PORT || 3000);
   httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`adBay server listening on http://0.0.0.0:${port}`);
+    console.log(`Bonlee server listening on http://0.0.0.0:${port}`);
   });
 }
 

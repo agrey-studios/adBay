@@ -130,6 +130,8 @@ export async function validateCheckoutOnServer(params: {
       weightKg: p.weightKg,
       dimensionsCm: p.dimensionsCm,
       handlingTags: p.handlingTags,
+      variations: p.variations,
+      live_data: p.live_data,
       status: p.status,
       isDemo: true,
     }));
@@ -265,6 +267,8 @@ export async function placeMultivendorOrderTransaction(params: {
       weightKg: entry.product.weightKg,
       dimensionsCm: entry.product.dimensionsCm,
       handlingTags: entry.product.handlingTags,
+      variations: entry.product.variations,
+      live_data: entry.product.live_data,
       status: entry.product.status,
       isDemo: entry.product.isDemo,
     });
@@ -479,6 +483,8 @@ export async function placeMultivendorOrderTransaction(params: {
             current.expressDeliveryEnabled = data.expressDeliveryEnabled;
             current.expressDeliveryFeeKES = data.expressDeliveryFeeKES;
             current.handlingTags = data.handlingTags;
+            current.variations = data.variations;
+            current.live_data = data.live_data;
           }
         }
       }
@@ -1432,7 +1438,7 @@ export async function checkSimilarOrRegisteredContacts(params: {
 
     if (emExactUid && emExactUid !== params.user.uid) {
       emailMatch = 'exact';
-      warnings.push('This email address is already registered to another adBay account.');
+      warnings.push('This email address is already registered to another Bonlee account.');
     } else if (emSimUid && emSimUid !== params.user.uid) {
       emailMatch = 'similar';
       warnings.push('A closely matching email address (for example, dot/alias variant) is already registered.');
@@ -1440,7 +1446,7 @@ export async function checkSimilarOrRegisteredContacts(params: {
 
     if (phExactUid && phExactUid !== params.user.uid) {
       phoneMatch = 'exact';
-      warnings.push('This phone number is already registered on adBay.');
+      warnings.push('This phone number is already registered on Bonlee.');
     } else if (phSimUid && phSimUid !== params.user.uid) {
       phoneMatch = 'similar';
       warnings.push('A similar phone number format (+254 / 07...) is already linked to another account.');
@@ -1466,17 +1472,17 @@ export async function checkSimilarOrRegisteredContacts(params: {
       };
       if (json.emailRegistered && emailMatch === 'none') {
         emailMatch = 'exact';
-        warnings.push('This email address is already registered on adBay.');
+        warnings.push('This email address is already registered on Bonlee.');
       } else if (json.emailSimilar && emailMatch === 'none') {
         emailMatch = 'similar';
-        warnings.push('A similar email address is already registered on adBay.');
+        warnings.push('A similar email address is already registered on Bonlee.');
       }
       if (json.phoneRegistered && phoneMatch === 'none') {
         phoneMatch = 'exact';
-        warnings.push('This phone number is already registered on adBay.');
+        warnings.push('This phone number is already registered on Bonlee.');
       } else if (json.phoneSimilar && phoneMatch === 'none') {
         phoneMatch = 'similar';
-        warnings.push('A similar phone number is already registered on adBay.');
+        warnings.push('A similar phone number is already registered on Bonlee.');
       }
     }
   } catch {

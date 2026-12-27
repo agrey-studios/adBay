@@ -438,13 +438,13 @@ export function FlashSalesPage() {
     return {
       id: item.productId,
       sellerId: item.sellerId || 'adbay-official',
-      sellerName: item.sellerName || 'adBay Official',
+      sellerName: item.sellerName || 'Bonlee Official',
       sellerVerified: true,
       name: cleanFlashTitle(item.title),
       slug: item.slug || item.productId,
       sku: `FL-${item.id.slice(0, 8).toUpperCase()}`,
       categoryId: item.categoryId || 'electronics',
-      description: `Limited-time adBay Flash Sale deal (${activeSlotObj.rangeLabel} EAT).`,
+      description: `Limited-time Bonlee Flash Sale deal (${activeSlotObj.rangeLabel} EAT).`,
       priceKES: item.flashPrice,
       originalPriceKES: item.originalPrice,
       discountPercent: getDiscountPercent(item.originalPrice, item.flashPrice),
@@ -572,7 +572,7 @@ export function FlashSalesPage() {
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#121212] pb-6">
-      {/* 1. Sticky adBay Green Gradient Header + Current/Future Time Slots ONLY */}
+      {/* 1. Sticky Bonlee Green Gradient Header + Current/Future Time Slots ONLY */}
       <div style={{ top: stickyTop }} className="sticky z-20 shadow-md">
         <div className="bg-gradient-to-r from-[#76FF03] via-[#00E676] to-[#00C853] px-2.5 sm:px-4 pt-2 pb-2">
           <div className="flex items-center justify-between gap-2 mb-2">

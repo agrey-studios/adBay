@@ -41,6 +41,7 @@ import { ProductCard } from '../components/products/ProductCard';
 import { FrequentlyBoughtTogetherSection } from '../components/products/FrequentlyBoughtTogetherSection';
 import { UsersAlsoBoughtSection } from '../components/products/UsersAlsoBoughtSection';
 import { SellerReviewsSection } from '../components/products/SellerReviewsSection';
+import { BonleeProductTrust } from '../components/products/BonleeProductTrust';
 import {
   buildFrequentlyBoughtTogether,
   buildUsersAlsoBought,
@@ -61,93 +62,13 @@ import { formatKES, formatTimestamp, getStockStatusLabel } from '../utils/format
 import { DeliverToSelection, DeliverToSelector } from '../components/delivery/DeliverToSelector';
 import { formatProductDeliverySummary } from '../lib/checkoutDeliveryOptions';
 
-const COLOR_SHADE_MAP: Record<string, string> = {
-  black: '#111827',
-  'phantom black': '#0F172A',
-  'space black': '#18181B',
-  obsidian: '#1C1917',
-  graphite: '#374151',
-  charcoal: '#27272A',
-  white: '#FFFFFF',
-  'pearl white': '#F8FAFC',
-  ivory: '#FFFFF0',
-  cream: '#FFFDD0',
-  silver: '#C0C0C0',
-  titanium: '#878681',
-  gray: '#6B7280',
-  grey: '#6B7280',
-  'space gray': '#4B5563',
-  'space grey': '#4B5563',
-  slate: '#64748B',
-  blue: '#2563EB',
-  'royal blue': '#1D4ED8',
-  'sky blue': '#38BDF8',
-  'light blue': '#7DD3FC',
-  'dark blue': '#1E3A8A',
-  'midnight blue': '#1E293B',
-  navy: '#1E3A8A',
-  cobalt: '#0047AB',
-  teal: '#0D9488',
-  cyan: '#06B6D4',
-  turquoise: '#14B8A6',
-  aqua: '#22D3EE',
-  green: '#16A34A',
-  'dark green': '#14532D',
-  'forest green': '#166534',
-  emerald: '#059669',
-  olive: '#65A30D',
-  sage: '#84A98C',
-  mint: '#6EE7B7',
-  lime: '#84CC16',
-  red: '#DC2626',
-  crimson: '#BE123C',
-  maroon: '#7F1D1D',
-  burgundy: '#881337',
-  wine: '#722F37',
-  coral: '#FB7185',
-  pink: '#EC4899',
-  rose: '#F43F5E',
-  'rose gold': '#E0A899',
-  blush: '#FBCFE8',
-  magenta: '#D946EF',
-  purple: '#7C3AED',
-  violet: '#8B5CF6',
-  lavender: '#C4B5FD',
-  plum: '#6B21A8',
-  yellow: '#EAB308',
-  mustard: '#CA8A04',
-  gold: '#D4AF37',
-  champagne: '#F7E7CE',
-  bronze: '#CD7F32',
-  copper: '#B87333',
-  brown: '#78350F',
-  'dark brown': '#451A03',
-  tan: '#D2B48C',
-  beige: '#F5F5DC',
-  khaki: '#BDB76B',
-  sand: '#E6D3B3',
-  camel: '#C19A6B',
-  coffee: '#6F4E37',
-  mocha: '#7B5B4A',
-  orange: '#F97316',
-  peach: '#FDBA74',
-  terracotta: '#C2410C',
-};
-
-function resolveColorShade(variationName: string, option: string): string | null {
-  const cleanOpt = option.trim().toLowerCase();
-  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(cleanOpt)) return cleanOpt;
-  if (COLOR_SHADE_MAP[cleanOpt]) return COLOR_SHADE_MAP[cleanOpt];
-
-  const isColorGroup = /colou?r|shade|finish|tone|tint/i.test(variationName);
-  if (!isColorGroup) return null;
-
-  const entries = Object.entries(COLOR_SHADE_MAP).sort((a, b) => b[0].length - a[0].length);
-  for (const [key, hex] of entries) {
-    if (cleanOpt.includes(key)) return hex;
-  }
-  return null;
-}
+import { BuyerVariantSelector } from '../components/products/BuyerVariantSelector';
+import {
+  formatVariantSelectionSummary,
+  getDefaultSelectionsForConfig,
+  resolveCombinationForSelections,
+  resolveProductVariantConfig,
+} from '../lib/variants';
 
 export function ProductDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -202,17 +123,36 @@ export function ProductDetailPage() {
     getPersonalizedRecommendationsEnabled(user?.uid)
   );
 
+  const [variantImageOverride, setVariantImageOverride] = useState<string | null>(null);
+
+  const variantConfig = useMemo(
+    () => (product ? resolveProductVariantConfig(product) : null),
+    [product]
+  );
+
+  const variantResolution = useMemo(() => {
+    if (!product) return null;
+    return resolveCombinationForSelections(product, variantConfig, selectedVariations);
+  }, [product, variantConfig, selectedVariations]);
+
   useEffect(() => {
     if (!product) return;
     recordProductView(product.id);
     setActiveImgIdx(0);
     setQuantity(1);
-    const defaults: Record<string, string> = {};
-    (product.variations || []).forEach((v) => {
-      if (v.options[0]) defaults[v.name] = v.options[0];
-    });
-    setSelectedVariations(defaults);
+    setVariantImageOverride(null);
+    const resolvedCfg = resolveProductVariantConfig(product);
+    setSelectedVariations(getDefaultSelectionsForConfig(resolvedCfg));
   }, [product?.id]);
+
+  useEffect(() => {
+    if (!variantResolution) return;
+    if (variantResolution.effectiveImageUrl) {
+      setVariantImageOverride(variantResolution.effectiveImageUrl);
+    } else {
+      setVariantImageOverride(null);
+    }
+  }, [variantResolution?.effectiveImageUrl]);
 
   // Listen to published reviews for this product
   useEffect(() => {
@@ -431,7 +371,7 @@ export function ProductDetailPage() {
         item,
         1,
         item.id === product?.id
-          ? Object.values(selectedVariations).filter(Boolean).join(' / ') || undefined
+          ? formatVariantSelectionSummary(variantConfig?.options || [], selectedVariations) || undefined
           : item.variations?.[0]?.options?.[0]
       );
     }
@@ -499,19 +439,30 @@ export function ProductDetailPage() {
     );
   }
 
-  const variationSummary = Object.entries(selectedVariations)
-    .map(([k, v]) => `${k}: ${v}`)
-    .join(', ');
+  const variationSummary = formatVariantSelectionSummary(
+    variantConfig?.options || [],
+    selectedVariations
+  );
+
+  const effectivePriceKES = variantResolution ? variantResolution.effectivePriceKES : product.priceKES;
+  const effectiveStock = variantResolution ? variantResolution.effectiveStock : product.stock;
+  const isVariantBuyable = variantResolution ? variantResolution.isBuyable : product.stock > 0;
+  const showPriceRange =
+    Boolean(variantResolution?.hasMatrix) &&
+    !variantResolution?.isComplete &&
+    Boolean(variantResolution?.priceRangeKES) &&
+    variantResolution!.priceRangeKES!.min !== variantResolution!.priceRangeKES!.max;
 
   const discount =
     product.discountPercent ||
-    (product.originalPriceKES && product.originalPriceKES > product.priceKES
-      ? Math.round(((product.originalPriceKES - product.priceKES) / product.originalPriceKES) * 100)
+    (product.originalPriceKES && product.originalPriceKES > effectivePriceKES && !showPriceRange
+      ? Math.round(((product.originalPriceKES - effectivePriceKES) / product.originalPriceKES) * 100)
       : 0);
 
   const isSaved = wishlistIds.has(product.id);
 
   const handleBuyNow = async () => {
+    if (!isVariantBuyable) return;
     await addToCart(product, quantity, variationSummary);
     navigate('/cart');
   };
@@ -589,7 +540,7 @@ export function ProductDetailPage() {
       await addDoc(collection(db, 'reviews'), {
         productId: product.id,
         userId: user.uid,
-        userName: hasPurchased ? 'Verified Buyer' : 'adBay Shopper',
+        userName: hasPurchased ? 'Verified Buyer' : 'Bonlee Shopper',
         rating: newRating,
         comment: newComment.trim().slice(0, 1400),
         verifiedPurchase: hasPurchased,
@@ -636,7 +587,7 @@ export function ProductDetailPage() {
   return (
     <div className="w-full px-[2px] py-[7px] space-y-[7px]">
       <SeoHead
-        title={`${product.name} | Buy on adBay`}
+        title={`${product.name} | Buy on Bonlee`}
         description={product.description.slice(0, 155)}
         canonicalPath={`/product/${product.slug}`}
         product={product}
@@ -715,10 +666,10 @@ export function ProductDetailPage() {
               className="group w-full h-full p-2 flex items-center justify-center cursor-zoom-in"
             >
               <img
-                src={galleryItems[activeImgIdx]?.src || product.images[0]}
+                src={variantImageOverride || galleryItems[activeImgIdx]?.src || product.images[0]}
                 alt={product.name}
                 referrerPolicy="no-referrer"
-                className={`w-full h-full object-contain transition-transform duration-300 group-hover:scale-125 ${galleryItems[activeImgIdx]?.transformClass || ''}`}
+                className={`w-full h-full object-contain transition-transform duration-300 group-hover:scale-125 ${variantImageOverride ? '' : galleryItems[activeImgIdx]?.transformClass || ''}`}
               />
             </button>
 
@@ -766,10 +717,13 @@ export function ProductDetailPage() {
                 <button
                   key={`${item.src}-${idx}`}
                   type="button"
-                  onClick={() => setActiveImgIdx(idx)}
+                  onClick={() => {
+                    setVariantImageOverride(null);
+                    setActiveImgIdx(idx);
+                  }}
                   title={item.label}
                   className={`aspect-square rounded-[6px] p-1 bg-slate-50 dark:bg-[#242424] overflow-hidden transition-all cursor-pointer ${
-                    activeImgIdx === idx
+                    !variantImageOverride && activeImgIdx === idx
                       ? 'ring-2 ring-[#15803D]'
                       : 'hover:ring-1 hover:ring-slate-300 dark:hover:ring-white/30'
                   }`}
@@ -820,8 +774,8 @@ export function ProductDetailPage() {
                   )}
                 </Link>
                 {(store?.isOfficial || matchingBrand?.isOfficial) && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30 leading-none">
-                    <Award className="w-2.5 h-2.5 text-purple-600 dark:text-purple-300" />
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E6F4EA] dark:bg-[#15803D]/20 text-[#15803D] dark:text-[#4ADE80] border border-[#15803D]/30 leading-none">
+                    <Award className="w-2.5 h-2.5 text-[#15803D] dark:text-[#4ADE80]" />
                     Official
                   </span>
                 )}
@@ -853,9 +807,11 @@ export function ProductDetailPage() {
             <div className="rounded-[8px] bg-emerald-50/60 dark:bg-[#15803D]/10 border border-emerald-200/70 dark:border-[#15803D]/25 px-2.5 py-2 space-y-1">
               <div className="flex items-baseline gap-2 flex-wrap">
                 <span className="text-[16px] lg:text-[20px] font-bold text-slate-900 dark:text-white tabular-nums">
-                  {formatKES(product.priceKES)}
+                  {showPriceRange && variantResolution?.priceRangeKES
+                    ? `${formatKES(variantResolution.priceRangeKES.min)} – ${formatKES(variantResolution.priceRangeKES.max)}`
+                    : formatKES(effectivePriceKES)}
                 </span>
-                {product.originalPriceKES && product.originalPriceKES > product.priceKES && (
+                {!showPriceRange && product.originalPriceKES && product.originalPriceKES > effectivePriceKES && (
                   <span className="text-[11px] lg:text-[13px] text-slate-500 dark:text-[#B3B3B3] line-through tabular-nums">
                     {formatKES(product.originalPriceKES)}
                   </span>
@@ -867,8 +823,25 @@ export function ProductDetailPage() {
                 )}
               </div>
               {(() => {
-                const stockStatus = getStockStatusLabel(product.stock);
-                const realStock = Math.max(0, Math.floor(product.stock));
+                const baseStockStatus = getStockStatusLabel(product.stock);
+                const stockStatus = variantResolution?.hasMatrix
+                  ? getStockStatusLabel(effectiveStock)
+                  : baseStockStatus;
+                const realStock = Math.max(0, Math.floor(effectiveStock));
+                if (variantResolution?.hasMatrix && !variantResolution.isComplete && variantResolution.unavailableReason) {
+                  return (
+                    <p className="text-[12px] leading-[1.4] font-semibold text-amber-700 dark:text-amber-300">
+                      {variantResolution.unavailableReason}
+                    </p>
+                  );
+                }
+                if (variantResolution?.hasMatrix && !variantResolution.isBuyable && variantResolution.unavailableReason) {
+                  return (
+                    <p className="text-[12px] leading-[1.4] font-semibold text-red-600 dark:text-red-400">
+                      {variantResolution.unavailableReason}
+                    </p>
+                  );
+                }
                 return (
                   <p
                     className={`text-[12px] leading-[1.4] ${
@@ -899,44 +872,25 @@ export function ProductDetailPage() {
             )}
           </div>
 
-          {/* Variations — with real color shade swatches */}
-          {product.variations && product.variations.length > 0 && (
-            <div className="space-y-[6px] lg:space-y-2 rounded-[8px] bg-slate-50/75 dark:bg-[#242424]/70 border border-slate-200/70 dark:border-white/10 p-2">
-              {product.variations.map((v) => (
-                <div key={v.name}>
-                  <p className="text-[12px] font-bold text-slate-900 dark:text-white mb-1">
-                    {v.name}: <span className="font-semibold text-slate-700 dark:text-[#D4D4D4]">{selectedVariations[v.name]}</span>
-                  </p>
-                  <div className="flex flex-wrap gap-[5px]">
-                    {v.options.map((opt) => {
-                      const active = selectedVariations[v.name] === opt;
-                      const shadeHex = resolveColorShade(v.name, opt);
-                      return (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => setSelectedVariations((prev) => ({ ...prev, [v.name]: opt }))}
-                          className={`h-[24px] lg:h-[26px] ${shadeHex ? 'pl-1 pr-2' : 'px-2'} rounded-full border text-[11.5px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                            active
-                              ? 'border-[#15803D] bg-[#E6F4EA] text-[#15803D] dark:border-[#4ADE80] dark:bg-[#15803D]/25 dark:text-[#4ADE80] ring-1 ring-[#15803D]/25'
-                              : 'border-slate-300 dark:border-white/20 bg-white dark:bg-[#1E1E1E] text-slate-800 dark:text-[#D4D4D4] hover:border-[#15803D] dark:hover:text-white'
-                          }`}
-                        >
-                          {shadeHex && (
-                            <span
-                              aria-hidden="true"
-                              style={{ backgroundColor: shadeHex }}
-                              className="w-3.5 h-3.5 rounded-full border border-black/20 dark:border-white/30 shrink-0 shadow-inner"
-                            />
-                          )}
-                          <span>{opt}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
+          {/* Variations — adaptive seller-configured selector */}
+          {variantConfig && variantConfig.options.length > 0 && (
+            <BuyerVariantSelector
+              config={variantConfig}
+              selected={selectedVariations}
+              productImages={product.images}
+              onSelect={(optionName, value) => {
+                setSelectedVariations((prev) => {
+                  const next = { ...prev };
+                  if (!value) {
+                    delete next[optionName];
+                  } else {
+                    next[optionName] = value;
+                  }
+                  return next;
+                });
+                setQuantity(1);
+              }}
+            />
           )}
 
           {/* Qty & Actions — compact horizontal row with reduced button heights */}
@@ -959,7 +913,7 @@ export function ProductDetailPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      const maxStock = Math.max(1, Math.floor(product.stock || 0));
+                      const maxStock = Math.max(1, Math.floor(effectiveStock || 0));
                       if (quantity >= maxStock) {
                         showToast(`Only ${maxStock} available`, 'error');
                         return;
@@ -976,13 +930,14 @@ export function ProductDetailPage() {
 
               <button
                 type="button"
-                disabled={product.stock <= 0}
+                disabled={!isVariantBuyable}
                 onClick={async () => {
+                  if (!isVariantBuyable) return;
                   await addToCart(product, quantity, variationSummary);
                   setJustAdded(true);
                   window.setTimeout(() => setJustAdded(false), 1000);
                 }}
-                className="flex-1 min-w-0 h-[26px] px-2 bg-white hover:bg-[#E6F4EA] border border-[#15803D] text-[#15803D] dark:bg-[#181818] dark:border-[#4ADE80] dark:text-[#4ADE80] disabled:opacity-40 text-[12px] font-bold rounded-full flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                className="flex-1 min-w-0 h-[26px] px-2 bg-white hover:bg-[#E6F4EA] border border-[#15803D] text-[#15803D] dark:bg-[#181818] dark:border-[#4ADE80] dark:text-[#4ADE80] disabled:opacity-40 disabled:cursor-not-allowed text-[12px] font-bold rounded-full flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
               >
                 {justAdded ? (
                   <>
@@ -999,14 +954,14 @@ export function ProductDetailPage() {
 
               <button
                 type="button"
-                disabled={product.stock <= 0 || !deliverToSelection?.isValid}
+                disabled={!isVariantBuyable || !deliverToSelection?.isValid}
                 onClick={handleBuyNow}
                 className="flex-1 min-w-0 h-[26px] px-2 bg-[#15803D] hover:bg-[#166534] disabled:opacity-40 disabled:cursor-not-allowed text-white text-[12px] font-bold rounded-full flex items-center justify-center transition-colors whitespace-nowrap cursor-pointer"
               >
                 Buy Now
               </button>
             </div>
-            {product.stock > 0 && !deliverToSelection?.isValid && (
+            {isVariantBuyable && !deliverToSelection?.isValid && (
               <p className="py-1.5 text-[12px] font-bold text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-[8px] px-[8px] flex items-center justify-center text-center leading-tight">
                 Please select where to deliver this to
               </p>
@@ -1082,10 +1037,17 @@ export function ProductDetailPage() {
             <div className="flex items-start gap-2 rounded-[6px] bg-emerald-50/60 dark:bg-[#15803D]/10 border border-emerald-200/60 dark:border-[#15803D]/25 px-2.5 py-2">
               <ShieldCheck className="w-4 h-4 text-[#15803D] dark:text-[#4ADE80] shrink-0 mt-0.5" />
               <div>
-                <p className="font-semibold text-slate-900 dark:text-white text-[12px]">7-Day Return Policy</p>
-                <p className="text-[11.5px] leading-[1.4] text-slate-600 dark:text-[#B3B3B3]">Protected M-Pesa &amp; Mastercard / card payments</p>
+                <p className="font-semibold text-slate-900 dark:text-white text-[12px]">Buyer Protection</p>
+                <p className="text-[11.5px] leading-[1.4] text-slate-600 dark:text-[#B3B3B3]">Pay with M-Pesa — money held by Bonlee until Complete</p>
               </div>
             </div>
+            <BonleeProductTrust
+              sellerId={product.sellerId}
+              sellerName={product.sellerName}
+              isOfficialStore={Boolean(store?.isOfficial || (store?.verified && /bonlee/i.test(product.sellerName || '')))}
+              warrantyText={product.specs?.Warranty || product.specs?.warranty}
+              productTitle={product.name}
+            />
           </div>
 
           <div className="bg-slate-50 dark:bg-[#242424] border border-slate-200 dark:border-white/10 rounded-[8px] p-[8px] lg:p-[12px] space-y-[6px] lg:space-y-2 text-[12px] lg:text-[13px]">
@@ -1116,8 +1078,8 @@ export function ProductDetailPage() {
                     )}
                   </Link>
                   {(store?.isOfficial || matchingBrand?.isOfficial) && (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30 leading-none shrink-0">
-                      <Award className="w-2.5 h-2.5 text-purple-600 dark:text-purple-300" />
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E6F4EA] dark:bg-[#15803D]/20 text-[#15803D] dark:text-[#4ADE80] border border-[#15803D]/30 leading-none shrink-0">
+                      <Award className="w-2.5 h-2.5 text-[#15803D] dark:text-[#4ADE80]" />
                       Official
                     </span>
                   )}
@@ -1352,7 +1314,7 @@ export function ProductDetailPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[12.5px]">
                     <span className="font-semibold text-slate-900 dark:text-white">
-                      {rev.verifiedPurchase ? 'Verified Buyer' : 'adBay Shopper'}
+                      {rev.verifiedPurchase ? 'Verified Buyer' : 'Bonlee Shopper'}
                     </span>
                     {rev.verifiedPurchase && (
                       <span className="inline-flex items-center gap-0.5 text-[11.5px] font-medium text-[#15803D] dark:text-[#1DB954]">

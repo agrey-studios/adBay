@@ -270,7 +270,7 @@ export function computeFeeForDeliveryOption(params: {
     if (method === 'pickup_station') {
       return (pickupStation?.feeKES && pickupStation.feeKES > 0 ? pickupStation.feeKES : undefined)
         ?? settings.pickupBaseFeeKES
-        ?? 170;
+        ?? 100;
     }
     return settings.standardDeliveryFeeKES;
   }
@@ -297,7 +297,7 @@ export function computeFeeForDeliveryOption(params: {
     if (method === 'pickup_station') {
       return (pickupStation?.feeKES && pickupStation.feeKES > 0 ? pickupStation.feeKES : undefined)
         ?? settings.pickupBaseFeeKES
-        ?? 170;
+        ?? 100;
     }
     return settings.standardDeliveryFeeKES;
   }

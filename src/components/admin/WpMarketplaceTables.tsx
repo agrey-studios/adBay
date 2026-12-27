@@ -40,6 +40,7 @@ import { DEFAULT_COMMISSION_RATE } from '../../lib/checkoutMath';
 import { convertWeightToKg, WEIGHT_UNIT_OPTIONS } from '../../data/categoryTemplates';
 import { IMG_SMARTPHONE } from '../../data/seedCatalog';
 import { computeListingDiff, computeSellerDiff } from '../../lib/sellerContinuity';
+import { auditProductVariantsForAdmin } from '../../lib/variants';
 import {
   Brand,
   Category,
@@ -496,7 +497,7 @@ export function WpUsersPage({
     <div className="space-y-4">
       <WpPageHeader
         title="Users & Access Control"
-        description="Manage customer, seller, courier, support, and administrator accounts across adBay."
+        description="Manage customer, seller, courier, support, and administrator accounts across Bonlee."
         primaryActionLabel={subTab === 'users' && canCreate ? '+ Add User' : undefined}
         onPrimaryAction={() => setShowCreateModal(true)}
         subTabs={
@@ -2361,7 +2362,7 @@ export function WpProductsPage({
     const map = new Map<string, { id: string; name: string; verified: boolean }>();
     for (const s of sellers) map.set(s.id, { id: s.id, name: s.storeName, verified: Boolean(s.verified) });
     for (const st of stores) if (!map.has(st.id)) map.set(st.id, { id: st.id, name: st.storeName, verified: Boolean(st.verified) });
-    if (!map.has(actorUid)) map.set(actorUid, { id: actorUid, name: 'adBay Direct', verified: true });
+    if (!map.has(actorUid)) map.set(actorUid, { id: actorUid, name: 'Bonlee Direct', verified: true });
     return Array.from(map.values());
   }, [sellers, stores, actorUid]);
 
@@ -2714,16 +2715,27 @@ export function WpProductsPage({
             key: 'status',
             label: 'Status',
             sortValue: (p) => p.status,
-            render: (p) => (
-              <div className="flex flex-col items-start gap-0.5">
-                <WpStatusText status={p.status} />
-                {p.hasPendingChanges && (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-bold">
-                    Edit Pending
-                  </span>
-                )}
-              </div>
-            ),
+            render: (p) => {
+              const variantAudit = auditProductVariantsForAdmin(p);
+              return (
+                <div className="flex flex-col items-start gap-0.5">
+                  <WpStatusText status={p.status} />
+                  {p.hasPendingChanges && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-bold">
+                      Edit Pending
+                    </span>
+                  )}
+                  {variantAudit.flagged && (
+                    <span
+                      title={variantAudit.issues.map((i) => i.message).join(' | ')}
+                      className="px-1.5 py-0.5 rounded bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300 text-[10px] font-bold"
+                    >
+                      Variant Flag ({variantAudit.issues.length})
+                    </span>
+                  )}
+                </div>
+              );
+            },
           },
         ]}
         renderRowActions={(p) => (
@@ -3865,13 +3877,31 @@ export function WpOrdersPage({
               <div className="divide-y divide-[#EAEAEA] dark:divide-white/10 border border-[#C3C4C7] dark:border-white/10 rounded-[4px]">
                 {suborders
                   .filter((s) => s.orderId === selectedOrder.id)
-                  .map((sub) => (
+                  .map((sub) => {
+                    const productAmt = Math.max(0, (sub.subtotalKES ?? 0) - (sub.discountKES ?? 0));
+                    const deliveryAmt = Math.max(0, sub.deliveryFeeKES ?? 0);
+                    const totalPaid = productAmt + deliveryAmt;
+                    const prodRatePct = sub.commissionRate ?? 6;
+                    const shipRatePct = 6;
+                    const prodComm = Math.round(productAmt * (prodRatePct / 100));
+                    const shipComm = Math.round(deliveryAmt * (shipRatePct / 100));
+                    const totalComm = prodComm + shipComm;
+                    const sellerNet = Math.max(0, totalPaid - totalComm);
+                    const escrowStatus = ['Cancelled', 'Returned'].includes(sub.status)
+                      ? 'Refunded'
+                      : ['Delivered', 'Picked by Buyer'].includes(sub.status)
+                        ? 'Released'
+                        : 'Held';
+                    return (
                     <div key={sub.id} className="p-3 space-y-2 text-[12.5px]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <div className="font-semibold text-[#1D2327] dark:text-white">{sub.sellerName}</div>
-                          <div className="text-[11.5px] text-[#646970] dark:text-[#A0A5AA]">
-                            {sub.items.length} item(s) · Products {formatKES(sub.subtotalKES)} · {sub.commissionRate}% Fee {formatKES(sub.commissionKES)} · Delivery {formatKES(sub.deliveryFeeKES)}
+                          <div className="font-semibold text-[#1D2327] dark:text-white">Sold by {sub.sellerName}</div>
+                          <div className="text-[11.5px] text-[#646970] dark:text-[#A0A5AA] tabular-nums">
+                            {sub.items.length} item(s) · Product {formatKES(productAmt)} + Delivery {formatKES(deliveryAmt)} = Buyer Paid {formatKES(totalPaid)}
+                          </div>
+                          <div className="text-[11.5px] text-[#646970] dark:text-[#A0A5AA] tabular-nums">
+                            Less {prodRatePct}% product ({formatKES(prodComm)}) + {shipRatePct}% shipping ({formatKES(shipComm)}) = Bonlee Comm {formatKES(totalComm)} · Seller Net <strong className="text-[#15803D] dark:text-[#4ADE80]">{formatKES(sellerNet)}</strong> · Escrow: <strong>{escrowStatus}</strong>
                           </div>
                         </div>
                         <div className="flex items-center gap-3">
@@ -3939,7 +3969,7 @@ export function WpOrdersPage({
                             }}
                             className="h-[28px] px-2 border border-[#C3C4C7] dark:border-white/15 rounded-[4px] bg-white dark:bg-[#1E1E1E] text-[11.5px]"
                           >
-                            <option value="adbay_courier">adBay Managed Courier</option>
+                            <option value="adbay_courier">Bonlee Managed Courier</option>
                             <option value="seller_managed">Seller Managed</option>
                             <option value="logistics_partner">Logistics Partner</option>
                             <option value="pickup_station">Pick-Up Station</option>
@@ -3948,7 +3978,8 @@ export function WpOrdersPage({
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
               </div>
             </div>
           </div>

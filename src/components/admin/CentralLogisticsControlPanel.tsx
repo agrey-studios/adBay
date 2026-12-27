@@ -520,7 +520,7 @@ export function CentralLogisticsControlPanel({
     try {
       const res = await backupLegacyDeliveryCollections({
         actorUid: adminUser.uid,
-        actorEmail: adminUser.email || 'admin@adbay.co.ke',
+        actorEmail: adminUser.email || 'admin@bonlee.co.ke',
         backupLabel: `Admin Logistics Snapshot ${new Date().toISOString().slice(0, 10)}`,
       });
       triggerJsonBackupDownload(`adbay-logistics-archive-${res.createdAtIso.slice(0, 10)}.json`, res.jsonPayload);
@@ -1186,7 +1186,7 @@ export function CentralLogisticsControlPanel({
           exceptions={exceptions}
           shipments={shipments}
           actorUid={adminUser.uid}
-          actorName={adminUser.displayName || 'adBay Admin'}
+          actorName={adminUser.displayName || 'Bonlee Admin'}
           actorRole="admin"
           isAdmin
           onNotify={showToast}

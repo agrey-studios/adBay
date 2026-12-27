@@ -34,8 +34,8 @@ export function CategoriesPage() {
   return (
     <div className="w-full px-[2px] py-[7px] space-y-[7px]">
       <SeoHead
-        title="All Categories | adBay"
-        description="Browse all retail shopping categories and subcategories on adBay."
+        title="All Categories | Bonlee"
+        description="Browse all retail shopping categories and subcategories on Bonlee."
         canonicalPath="/categories"
       />
 
@@ -46,7 +46,7 @@ export function CategoriesPage() {
             <span>Browse All Categories</span>
           </h1>
           <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3] mt-0.5">
-            Browse {categories.length} departments and nested subcategories across adBay.
+            Browse {categories.length} departments and nested subcategories across Bonlee.
           </p>
         </div>
         <Link

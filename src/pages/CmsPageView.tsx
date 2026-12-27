@@ -19,6 +19,8 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { SeoHead } from '../components/common/SeoHead';
+import { BONLEE_BRAND, buildBonleeWhatsAppUrl } from '../lib/bonleeBrand';
+import { BONLEE_POLICY_DOCS, BONLEE_POLICY_VERSION, getBonleePolicyBySlug } from '../data/bonleePolicies';
 
 function sanitizeExternalUrl(raw?: string): string | null {
   if (!raw) return null;
@@ -43,27 +45,24 @@ function ContactUsView() {
   const [submitted, setSubmitted] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const rawConfiguredPhone = siteContent.whatsappNumber || siteContent.contactPhone || '';
-  const isPlaceholderPhone = rawConfiguredPhone.replace(/\D/g, '') === '254700123456';
-  const whatsappRaw = isPlaceholderPhone ? '' : rawConfiguredPhone;
-  const whatsappDigits = whatsappRaw.replace(/\D/g, '');
-  const whatsappHref = whatsappDigits
-    ? `https://wa.me/${whatsappDigits}?text=${encodeURIComponent('Hello adBay Support, I need assistance.')}`
-    : null;
-  const supportEmail = siteContent.contactEmail || 'contact@adbay.co.ke';
+  const whatsappRaw = BONLEE_BRAND.phoneDisplay;
+  const whatsappHref = buildBonleeWhatsAppUrl('Hello Bonlee Support, I need assistance.');
+  const supportEmail = siteContent.contactEmail && siteContent.contactEmail.includes('bonlee')
+    ? siteContent.contactEmail
+    : BONLEE_BRAND.email;
 
   const socialHandles = useMemo(() => {
     const items: Array<{ id: string; label: string; handle: string; url: string }> = [];
     const fb = sanitizeExternalUrl(siteContent.socialFacebook);
-    if (fb) items.push({ id: 'facebook', label: 'Facebook', handle: '@adbaykenya', url: fb });
+    if (fb) items.push({ id: 'facebook', label: 'Facebook', handle: '@bonleekenya', url: fb });
     const ig = sanitizeExternalUrl(siteContent.socialInstagram);
-    if (ig) items.push({ id: 'instagram', label: 'Instagram', handle: '@adbaykenya', url: ig });
+    if (ig) items.push({ id: 'instagram', label: 'Instagram', handle: '@bonleekenya', url: ig });
     const tw = sanitizeExternalUrl(siteContent.socialTwitter);
-    if (tw) items.push({ id: 'x', label: 'X (Twitter)', handle: '@adbaykenya', url: tw });
+    if (tw) items.push({ id: 'x', label: 'X (Twitter)', handle: '@bonleekenya', url: tw });
     const tt = sanitizeExternalUrl(siteContent.socialTiktok);
-    if (tt) items.push({ id: 'tiktok', label: 'TikTok', handle: '@adbaykenya', url: tt });
+    if (tt) items.push({ id: 'tiktok', label: 'TikTok', handle: '@bonleekenya', url: tt });
     const yt = sanitizeExternalUrl(siteContent.socialYoutube);
-    if (yt) items.push({ id: 'youtube', label: 'YouTube', handle: '@adbaykenya', url: yt });
+    if (yt) items.push({ id: 'youtube', label: 'YouTube', handle: '@bonleekenya', url: yt });
     if (whatsappHref) items.push({ id: 'whatsapp', label: 'WhatsApp', handle: whatsappRaw, url: whatsappHref });
     return items;
   }, [siteContent, whatsappHref, whatsappRaw]);
@@ -101,7 +100,7 @@ function ContactUsView() {
         : cleanMessage;
       await addDoc(collection(db, 'supportTickets'), {
         userId: user.uid,
-        userName: (name.trim() || userProfile?.displayName || user.displayName || 'adBay Member').slice(0, 120),
+        userName: (name.trim() || userProfile?.displayName || user.displayName || 'Bonlee Member').slice(0, 120),
         subject: cleanSubject.slice(0, 160),
         message: fullMessage.slice(0, 2000),
         status: 'open',
@@ -111,7 +110,7 @@ function ContactUsView() {
       setSubmitted(true);
       setSubject('');
       setMessage('');
-      showToast('Your message has been sent to adBay Support');
+      showToast('Your message has been sent to Bonlee Support');
     } catch {
       setErrorMsg('Could not send your message right now. Please try WhatsApp or Email Us above.');
     } finally {
@@ -122,12 +121,12 @@ function ContactUsView() {
   return (
     <div className="space-y-3 sm:space-y-4">
       <SeoHead
-        title={`Contact Us | adBay`}
-        description="Contact adBay support via WhatsApp, email, or our contact form."
-        canonicalPath="/page/contact-us"
+        title="Contact Us | Bonlee"
+        description="Contact Bonlee Customer Care via email c-care@bonlee.co.ke or phone/WhatsApp +254 111 296 955."
+        canonicalPath="/contact"
       />
 
-      <div className="px-3 sm:px-0">
+      <div className="px-3 sm:px-0 flex flex-wrap items-center justify-between gap-2">
         <Link
           to="/"
           className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-slate-600 hover:text-slate-900 dark:text-[#B3B3B3] dark:hover:text-white"
@@ -135,6 +134,9 @@ function ContactUsView() {
           <ArrowLeft className="w-4 h-4 shrink-0" />
           <span>Back to Marketplace</span>
         </Link>
+        <span className="text-[11.5px] text-slate-500 dark:text-[#A3A3A3]">
+          Last updated: {BONLEE_BRAND.lastUpdated} · Version {BONLEE_POLICY_VERSION}
+        </span>
       </div>
 
       {/* Header */}
@@ -142,14 +144,14 @@ function ContactUsView() {
         <div className="inline-flex items-center gap-2 text-[#15803D] dark:text-[#9DFC03]">
           <LifeBuoy className="w-5 h-5 shrink-0" />
           <span className="text-[11.5px] font-bold uppercase tracking-wider leading-none">
-            adBay Support Center
+            Bonlee Support Center
           </span>
         </div>
         <h1 className="text-[22px] sm:text-[26px] font-extrabold text-slate-900 dark:text-white leading-tight">
           Contact Us
         </h1>
         <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3] leading-relaxed">
-          Have a question about an order, M-Pesa payment, delivery, or partnering with adBay? Reach our team directly using any option below.
+          Have a question about an order, M-Pesa payment, delivery, or selling on Bonlee? Reach our team directly at <strong>{BONLEE_BRAND.email}</strong> or call/WhatsApp <a href={BONLEE_BRAND.telHref} className="font-semibold underline">{BONLEE_BRAND.phoneDisplay}</a>.
         </p>
       </section>
 
@@ -228,7 +230,7 @@ function ContactUsView() {
             <p className="text-[12.5px] text-slate-700 dark:text-[#D4D4D4]">
               {user
                 ? 'Our support team has received your inquiry. You can view replies anytime under Help & Support in your account.'
-                : 'Your email app was opened with your message addressed to adBay Support.'}
+                : 'Your email app was opened with your message addressed to Bonlee Support.'}
             </p>
             <button
               type="button"
@@ -327,7 +329,7 @@ function ContactUsView() {
             <span>Need order-specific tracking help?</span>
           </h2>
           <p className="text-[12.5px] text-white/75">
-            Track live replies and updates directly inside your adBay account.
+            Track live replies and updates directly inside your Bonlee account.
           </p>
         </div>
         <Link
@@ -347,7 +349,7 @@ function ContactUsView() {
             <span>Our Social Handles</span>
           </h2>
           <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
-            Follow adBay for daily deals, new arrivals, and delivery updates.
+            Follow Bonlee for daily deals, new arrivals, and delivery updates.
           </p>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -404,12 +406,12 @@ function FaqsView() {
   return (
     <div className="space-y-3 sm:space-y-4">
       <SeoHead
-        title="Frequently Asked Questions | adBay"
-        description={siteContent.seoDefaultDescription}
-        canonicalPath="/page/faqs"
+        title="Frequently Asked Questions | Bonlee"
+        description={siteContent.seoDefaultDescription || BONLEE_BRAND.description}
+        canonicalPath="/faq"
       />
 
-      <div className="px-3 sm:px-0">
+      <div className="px-3 sm:px-0 flex flex-wrap items-center justify-between gap-2">
         <Link
           to="/"
           className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-slate-600 hover:text-slate-900 dark:text-[#B3B3B3] dark:hover:text-white"
@@ -417,6 +419,9 @@ function FaqsView() {
           <ArrowLeft className="w-4 h-4 shrink-0" />
           <span>Back to Marketplace</span>
         </Link>
+        <span className="text-[11.5px] text-slate-500 dark:text-[#A3A3A3]">
+          Last updated: {BONLEE_BRAND.lastUpdated} · Version {BONLEE_POLICY_VERSION}
+        </span>
       </div>
 
       {/* Header & Search */}
@@ -432,7 +437,7 @@ function FaqsView() {
             Frequently Asked Questions
           </h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3]">
-            Quick answers on orders, M-Pesa payments, pickup stations, returns, and becoming an adBay partner.
+            Quick answers on orders, M-Pesa held payments, delivery fees, returns, disputes, and selling on Bonlee.
           </p>
         </div>
 
@@ -528,7 +533,7 @@ function FaqsView() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            to="/page/contact-us"
+            to="/contact"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-[8px] bg-[#171717] text-white dark:bg-[#9DFC03] dark:text-[#171717] text-[12.5px] font-bold"
           >
             <Mail className="w-4 h-4 shrink-0" />
@@ -547,11 +552,12 @@ function FaqsView() {
   );
 }
 
-export function CmsPageView() {
-  const { slug } = useParams<{ slug: string }>();
+export function CmsPageView({ slugOverride }: { slugOverride?: string } = {}) {
+  const { slug: paramSlug } = useParams<{ slug: string }>();
+  const slug = (slugOverride || paramSlug || '').toLowerCase();
   const { cmsPages, siteContent } = useMarketplace();
 
-  if (slug === 'contact-us') {
+  if (slug === 'contact' || slug === 'contact-us') {
     return (
       <div className="w-full px-0 sm:px-6 py-2.5 sm:py-6 sm:max-w-4xl sm:mx-auto">
         <ContactUsView />
@@ -559,10 +565,139 @@ export function CmsPageView() {
     );
   }
 
-  if (slug === 'faqs') {
+  if (slug === 'faq' || slug === 'faqs') {
     return (
       <div className="w-full px-0 sm:px-6 py-2.5 sm:py-6 sm:max-w-4xl sm:mx-auto">
         <FaqsView />
+      </div>
+    );
+  }
+
+  const bonleePolicy = getBonleePolicyBySlug(slug);
+  if (bonleePolicy) {
+    return (
+      <div className="w-full px-0 sm:px-6 py-2.5 sm:py-6 sm:max-w-4xl sm:mx-auto space-y-3 sm:space-y-5">
+        <SeoHead
+          title={`${bonleePolicy.title} | ${BONLEE_BRAND.name}`}
+          description={bonleePolicy.metaDescription}
+          canonicalPath={bonleePolicy.path}
+          breadcrumbs={[
+            { name: 'Home', path: '/' },
+            { name: bonleePolicy.shortTitle, path: bonleePolicy.path },
+          ]}
+        />
+
+        <div className="px-3 sm:px-0 flex flex-wrap items-center justify-between gap-2">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-slate-600 hover:text-slate-900 dark:text-[#B3B3B3] dark:hover:text-white"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span>Back to Marketplace</span>
+          </Link>
+          <span className="text-[11.5px] text-slate-500 dark:text-[#A3A3A3]">
+            Last updated: {bonleePolicy.lastUpdated} · Version {bonleePolicy.version}
+          </span>
+        </div>
+
+        <article className="bg-white dark:bg-[#181818] border-y sm:border border-slate-200 dark:border-white/10 rounded-none sm:rounded-[10px] p-4 sm:p-8 space-y-5 shadow-xs dark:shadow-none">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 text-[#15803D] dark:text-[#9DFC03]">
+              <FileText className="w-5 h-5 shrink-0" />
+              <span className="text-[11.5px] font-bold uppercase tracking-wider leading-none">
+                Bonlee Policy
+              </span>
+            </div>
+            <h1 className="text-[22px] sm:text-[26px] font-extrabold text-slate-900 dark:text-white">
+              {bonleePolicy.title}
+            </h1>
+            <p className="text-[13.5px] text-slate-600 dark:text-[#B3B3B3] leading-relaxed">
+              {bonleePolicy.summary}
+            </p>
+          </div>
+
+          {bonleePolicy.sections.length > 1 && (
+            <nav
+              aria-label="Policy contents"
+              className="rounded-[8px] border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#222222] p-3.5 space-y-1.5"
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#A3A3A3]">
+                Contents
+              </div>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[12.5px]">
+                {bonleePolicy.sections.map((section) => (
+                  <li key={section.id}>
+                    <a
+                      href={`#${section.id}`}
+                      className="text-[#15803D] dark:text-[#9DFC03] hover:underline font-medium"
+                    >
+                      {section.heading}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+
+          <div className="space-y-5">
+            {bonleePolicy.sections.map((section) => (
+              <section key={section.id} id={section.id} className="space-y-2 scroll-mt-20">
+                <h2 className="text-[16px] font-bold text-slate-900 dark:text-white">
+                  {section.heading}
+                </h2>
+                {section.paragraphs.map((p, idx) => (
+                  <p
+                    key={idx}
+                    className="text-[13.5px] text-slate-600 dark:text-[#C4C4C4] leading-relaxed"
+                  >
+                    {p}
+                  </p>
+                ))}
+                {section.bullets && section.bullets.length > 0 && (
+                  <ul className="list-disc pl-5 space-y-1 text-[13.5px] text-slate-600 dark:text-[#C4C4C4]">
+                    {section.bullets.map((b, idx) => (
+                      <li key={idx}>{b}</li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ))}
+          </div>
+
+          <div className="pt-4 border-t border-slate-200 dark:border-white/10 space-y-3 text-[12px] text-slate-500 dark:text-[#B3B3B3]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Customer Care:{' '}
+                <a href={`mailto:${BONLEE_BRAND.email}`} className="font-semibold underline">
+                  {BONLEE_BRAND.email}
+                </a>{' '}
+                ·{' '}
+                <a href={BONLEE_BRAND.telHref} className="font-semibold underline">
+                  {BONLEE_BRAND.phoneDisplay}
+                </a>
+              </span>
+              <a
+                href={BONLEE_BRAND.whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#15803D] dark:text-[#9DFC03] font-bold hover:underline"
+              >
+                WhatsApp Support →
+              </a>
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 pt-2 border-t border-slate-100 dark:border-white/5 text-[11.5px]">
+              {BONLEE_POLICY_DOCS.filter((d) => d.slug !== bonleePolicy.slug).map((d) => (
+                <Link
+                  key={d.slug}
+                  to={d.path}
+                  className="hover:text-[#15803D] dark:hover:text-[#9DFC03] hover:underline"
+                >
+                  {d.shortTitle}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </article>
       </div>
     );
   }
@@ -581,7 +716,7 @@ export function CmsPageView() {
             to="/"
             className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#1DB954] text-black text-[13px] font-bold rounded-[8px] hover:bg-[#1ed760]"
           >
-            Back to adBay Home
+            Back to Bonlee Home
           </Link>
         </div>
       </div>
@@ -591,12 +726,12 @@ export function CmsPageView() {
   return (
     <div className="w-full px-0 sm:px-6 py-2.5 sm:py-6 sm:max-w-4xl sm:mx-auto space-y-3 sm:space-y-5">
       <SeoHead
-        title={page.metaTitle || `${page.title} | adBay`}
-        description={page.metaDescription || siteContent.seoDefaultDescription}
-        canonicalPath={`/page/${page.slug}`}
+        title={page.metaTitle || `${page.title} | Bonlee`}
+        description={page.metaDescription || siteContent.seoDefaultDescription || BONLEE_BRAND.description}
+        canonicalPath={`/${page.slug}`}
       />
 
-      <div className="px-3 sm:px-0">
+      <div className="px-3 sm:px-0 flex flex-wrap items-center justify-between gap-2">
         <Link
           to="/"
           className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-slate-600 hover:text-slate-900 dark:text-[#B3B3B3] dark:hover:text-white"
@@ -604,20 +739,27 @@ export function CmsPageView() {
           <ArrowLeft className="w-4 h-4 shrink-0" />
           <span>Back to Marketplace</span>
         </Link>
+        {(page.lastUpdatedDate || page.version) && (
+          <span className="text-[11.5px] text-slate-500 dark:text-[#A3A3A3]">
+            {page.lastUpdatedDate ? `Last updated: ${page.lastUpdatedDate}` : ''}
+            {page.lastUpdatedDate && page.version ? ' · ' : ''}
+            {page.version ? `Version ${page.version}` : ''}
+          </span>
+        )}
       </div>
 
       <article className="bg-white dark:bg-[#181818] border-y sm:border border-slate-200 dark:border-white/10 rounded-none sm:rounded-[10px] p-4 sm:p-8 space-y-4 shadow-xs dark:shadow-none">
         <div className="inline-flex items-center gap-2 text-[#15803D] dark:text-[#9DFC03]">
           <FileText className="w-5 h-5 shrink-0" />
-          <span className="text-[11.5px] font-bold uppercase tracking-wider leading-none">adBay Information</span>
+          <span className="text-[11.5px] font-bold uppercase tracking-wider leading-none">Bonlee Information</span>
         </div>
         <h1 className="text-[22px] sm:text-[24px] font-extrabold text-slate-900 dark:text-white">{page.title}</h1>
         <div className="text-[13.5px] text-slate-600 dark:text-[#B3B3B3] leading-relaxed whitespace-pre-line">
           {page.content}
         </div>
         <div className="pt-4 border-t border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 text-[12px] text-slate-500 dark:text-[#B3B3B3]">
-          <span>Contact: {siteContent.contactEmail} · {siteContent.contactPhone}</span>
-          <Link to="/page/contact-us" className="text-[#15803D] dark:text-[#9DFC03] font-bold hover:underline">
+          <span>Contact: {BONLEE_BRAND.email} · {BONLEE_BRAND.phoneDisplay}</span>
+          <Link to="/contact" className="text-[#15803D] dark:text-[#9DFC03] font-bold hover:underline">
             Contact Support →
           </Link>
         </div>

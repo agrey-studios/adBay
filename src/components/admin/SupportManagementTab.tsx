@@ -126,7 +126,7 @@ export function SupportManagementTab({
                         });
                         if (!ok) return;
                         await updateDoc(doc(db, 'supportTickets', t.id), {
-                          adminReply: ticketReply[t.id] || 'In progress with adBay support.',
+                          adminReply: ticketReply[t.id] || 'In progress with Bonlee support.',
                           status: 'in_progress',
                           updatedAt: serverTimestamp(),
                         });
@@ -147,7 +147,7 @@ export function SupportManagementTab({
                         });
                         if (!ok) return;
                         await updateDoc(doc(db, 'supportTickets', t.id), {
-                          adminReply: ticketReply[t.id] || 'Resolved by adBay support.',
+                          adminReply: ticketReply[t.id] || 'Resolved by Bonlee support.',
                           status: 'resolved',
                           updatedAt: serverTimestamp(),
                         });

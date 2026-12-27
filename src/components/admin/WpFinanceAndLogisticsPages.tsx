@@ -513,11 +513,53 @@ export function WpCommissionsPage({
     });
   }, [commissions, suborders, commSearch]);
 
+  const reconciliation = useMemo(() => {
+    let earnedProd = 0;
+    let earnedShip = 0;
+    let expectedProd = 0;
+    let expectedShip = 0;
+    let reversedTotal = 0;
+    let heldTotal = 0;
+
+    for (const sub of suborders) {
+      const productAmt = Math.max(0, (sub.subtotalKES ?? 0) - (sub.discountKES ?? 0));
+      const deliveryAmt = Math.max(0, sub.deliveryFeeKES ?? 0);
+      const prodRate = (sub.commissionRate ?? 6) / 100;
+      const shipRate = 0.06;
+      const pComm = Math.round(productAmt * prodRate);
+      const sComm = Math.round(deliveryAmt * shipRate);
+      if (['Cancelled', 'Returned'].includes(sub.status)) {
+        reversedTotal += pComm + sComm;
+      } else if (['Delivered', 'Picked by Buyer'].includes(sub.status)) {
+        earnedProd += pComm;
+        earnedShip += sComm;
+      } else {
+        heldTotal += productAmt + deliveryAmt;
+        expectedProd += pComm;
+        expectedShip += sComm;
+      }
+    }
+
+    const paidOutTotal = payouts
+      .filter((p) => String(p.status).toLowerCase() === 'paid')
+      .reduce((s, p) => s + Math.max(0, Number(p.amountKES || 0)), 0);
+
+    return {
+      earnedProd,
+      earnedShip,
+      earnedTotal: earnedProd + earnedShip,
+      expectedTotal: expectedProd + expectedShip,
+      reversedTotal,
+      heldTotal,
+      paidOutTotal,
+    };
+  }, [suborders, payouts]);
+
   return (
     <div className="space-y-4">
       <WpPageHeader
         title="Commissions & Weekly Settlements"
-        description={`Default commission ${defaultCommissionRate}% (delivery excluded) · Next ${settlementDay || DEFAULT_SETTLEMENT_DAY} settlement: ${getNextMondaySettlementDate()}`}
+        description={`Default ${defaultCommissionRate}% product + 6% shipping commission (future orders only) · Earned only on completed/released orders · Next ${settlementDay || DEFAULT_SETTLEMENT_DAY} settlement: ${getNextMondaySettlementDate()}`}
         primaryActionLabel={canExport ? 'Export Settlements CSV' : undefined}
         onPrimaryAction={onExportSettlementsCsv}
         subTabs={[
@@ -527,6 +569,33 @@ export function WpCommissionsPage({
         activeSubTab={subTab}
         onSubTabChange={(id) => setSubTab(id as typeof subTab)}
       />
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-[12px]">
+        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[6px] p-2.5">
+          <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Earned Comm (Total)</p>
+          <p className="text-[15px] font-bold text-[#15803D] dark:text-[#4ADE80] tabular-nums">{formatKES(reconciliation.earnedTotal)}</p>
+        </div>
+        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[6px] p-2.5">
+          <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Product Comm (6%)</p>
+          <p className="text-[15px] font-bold text-[#15803D] dark:text-[#4ADE80] tabular-nums">{formatKES(reconciliation.earnedProd)}</p>
+        </div>
+        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[6px] p-2.5">
+          <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Shipping Comm (6%)</p>
+          <p className="text-[15px] font-bold text-[#15803D] dark:text-[#4ADE80] tabular-nums">{formatKES(reconciliation.earnedShip)}</p>
+        </div>
+        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[6px] p-2.5">
+          <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Expected (Held Orders)</p>
+          <p className="text-[15px] font-bold text-amber-700 dark:text-amber-400 tabular-nums">{formatKES(reconciliation.expectedTotal)}</p>
+        </div>
+        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[6px] p-2.5">
+          <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Reversed (Cancel/Return)</p>
+          <p className="text-[15px] font-bold text-rose-700 dark:text-rose-400 tabular-nums">{formatKES(reconciliation.reversedTotal)}</p>
+        </div>
+        <div className="bg-white dark:bg-[#181818] border border-slate-200 dark:border-white/10 rounded-[6px] p-2.5">
+          <p className="text-[11px] text-slate-500 dark:text-[#B3B3B3]">Paid Out to Sellers</p>
+          <p className="text-[15px] font-bold text-slate-900 dark:text-white tabular-nums">{formatKES(reconciliation.paidOutTotal)}</p>
+        </div>
+      </div>
 
       {subTab === 'settlements' ? (
         <WpDataTable
@@ -1195,7 +1264,7 @@ export function WpLogisticsPartnersPage({
     <div className="space-y-4">
       <WpPageHeader
         title="Logistics Partners & Couriers"
-        description="Verify logistics companies, courier companies, and independent riders operating on the adBay network."
+        description="Verify logistics companies, courier companies, and independent riders operating on the Bonlee network."
       />
 
       <WpDataTable
@@ -1426,7 +1495,7 @@ export function WpPickupPointsPage({
         {
           ...(editingId ? { id: editingId } : {}),
           companyId: pickedCmp?.id || null,
-          companyName: pickedCmp?.companyName || 'adBay Independent Station',
+          companyName: pickedCmp?.companyName || 'Bonlee Independent Station',
           ownerUid: adminUid,
           isIndependent: !pickedCmp,
           name: name.trim(),
@@ -1484,7 +1553,7 @@ export function WpPickupPointsPage({
     <div className="space-y-4">
       <WpPageHeader
         title="Pickup Points"
-        description="Manage adBay-owned and partner-operated parcel pickup stations and capacities. No collection fees at pickup (price + shipping prepaid)."
+        description="Manage Bonlee-owned and partner-operated parcel pickup stations and capacities. No collection fees at pickup (price + shipping prepaid)."
         primaryActionLabel={canCreate || canManage ? '+ Add Pickup Station' : undefined}
         onPrimaryAction={openCreate}
       />

@@ -37,10 +37,10 @@ export function SellStatusPanel({
         </div>
         <div className="space-y-1.5">
           <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-            Sign in to sell on adBay
+            Sign in to sell on Bonlee
           </h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3] max-w-md mx-auto">
-            Sign in or create a free adBay account to apply and reach shoppers across Kenya with M-Pesa protection.
+            Sign in or create a free Bonlee account to apply and reach shoppers across Kenya with M-Pesa protection.
           </p>
         </div>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
@@ -88,7 +88,7 @@ export function SellStatusPanel({
             onClick={onNavigateAction}
             className="px-6 h-10 rounded-full bg-[#171717] hover:bg-[#262626] dark:bg-white dark:text-[#171717] text-white text-[13px] font-bold inline-flex items-center justify-center transition-colors"
           >
-            Browse adBay
+            Browse Bonlee
           </Link>
         </div>
       </div>
@@ -104,7 +104,7 @@ export function SellStatusPanel({
         </div>
         <div className="space-y-2">
           <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-            You&apos;re Already a Seller on adBay
+            You&apos;re Already a Seller on Bonlee
           </h1>
           <div className="inline-flex flex-wrap items-center justify-center gap-1.5 text-[13px] font-bold text-slate-900 dark:text-white">
             <span>{status.shopName || 'My Shop'}</span>
@@ -166,7 +166,7 @@ export function SellStatusPanel({
         </div>
         <div className="space-y-1.5">
           <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-            You&apos;re Already {article} {roleLabel} on adBay
+            You&apos;re Already {article} {roleLabel} on Bonlee
           </h1>
           <p className="text-[13px] text-slate-600 dark:text-[#B3B3B3] max-w-md mx-auto">
             Your account is currently registered with the <strong className="text-slate-900 dark:text-white">{roleLabel}</strong> role. You cannot submit a duplicate application for another role without admin action.

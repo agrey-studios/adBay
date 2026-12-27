@@ -176,7 +176,7 @@ export function AdminPricingZonesPanel({
       `${rateMethod.replace(/_/g, ' ')} (${rateSpeed}, ${rateZoneTier})`;
     const ok = await confirmAction({
       title: 'Save Delivery Rate Card?',
-      message: `Save delivery tariff "${label}" for ${pickedCompany?.companyName || 'adBay Express Network'}?`,
+      message: `Save delivery tariff "${label}" for ${pickedCompany?.companyName || 'Bonlee Express Network'}?`,
       confirmLabel: 'Save Rate',
     });
     if (!ok) return;
@@ -184,7 +184,7 @@ export function AdminPricingZonesPanel({
       await saveDeliveryRate({
         ...(editingRateId ? { id: editingRateId } : {}),
         companyId: rateCompanyId,
-        companyName: pickedCompany?.companyName || 'adBay Express Network',
+        companyName: pickedCompany?.companyName || 'Bonlee Express Network',
         name: label,
         deliveryMethodCode: rateMethod,
         speedTier: rateSpeed,
@@ -282,7 +282,7 @@ export function AdminPricingZonesPanel({
                 <label className="space-y-1">
                   <span className="block font-semibold text-slate-700 dark:text-[#D4D4D4]">Carrier / Network</span>
                   <select value={rateCompanyId} onChange={(e) => setRateCompanyId(e.target.value)} className={`w-full ${inputClass}`}>
-                    <option value={DEFAULT_ADBAY_COMPANY_ID}>adBay Express Network</option>
+                    <option value={DEFAULT_ADBAY_COMPANY_ID}>Bonlee Express Network</option>
                     {companies
                       .filter((c) => c.id !== DEFAULT_ADBAY_COMPANY_ID)
                       .map((c) => (

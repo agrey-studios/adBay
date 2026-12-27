@@ -902,6 +902,7 @@ export interface Coupon {
   sellerId?: string;
   staffUids?: string[];
   active: boolean;
+  expiresAt?: unknown;
   createdAt?: unknown;
 }
 
@@ -928,6 +929,10 @@ export interface MarketplaceSettings {
   settlementSchedule?: 'weekly' | 'biweekly' | 'monthly';
   settlementDay?: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
   settlementHoldDays?: number;
+  /** Disabled by default (only Home Delivery + Pickup Station active). */
+  logisticsCompaniesEnabled?: boolean;
+  homeDeliveryEnabled?: boolean;
+  pickupStationsEnabled?: boolean;
   supportEmail: string;
   updatedAt?: unknown;
 }
@@ -946,6 +951,13 @@ export interface AuditLog {
   createdAt?: unknown;
 }
 
+export interface CmsPageVersionEntry {
+  version: string;
+  updatedAt: string;
+  updatedBy: string;
+  changeSummary?: string;
+}
+
 export interface CmsPage {
   id: string;
   slug: string;
@@ -953,6 +965,10 @@ export interface CmsPage {
   content: string;
   metaTitle?: string;
   metaDescription?: string;
+  version?: string;
+  lastUpdatedDate?: string;
+  changeSummary?: string; // Internal admin-only note; never shown publicly
+  versionHistory?: CmsPageVersionEntry[];
   published: boolean;
   updatedBy?: string;
   updatedAt?: unknown;

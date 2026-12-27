@@ -143,7 +143,7 @@ export function BecomePartnerModal({
     setAllowReapply(false);
 
     if (!user) {
-      setStatusResult({ state: 'guest', appliedDate: '' });
+      setStatusResult({ state: 'guest', sellerStatus: 'none', appliedDate: '' });
       setCheckingStatus(false);
       return;
     }
@@ -415,7 +415,7 @@ export function BecomePartnerModal({
         <div className="bg-[#171717] text-white px-5 py-3.5 flex items-center justify-between gap-3">
           <div>
             <h2 id="become-partner-modal-title" className="text-[16px] font-extrabold tracking-tight">
-              Sell on adBay
+              Sell on Bonlee
             </h2>
             <p className="text-[11.5px] text-white/75">
               {statusResult && statusResult.state !== 'new_user' && !(statusResult.state === 'rejected' && allowReapply)
@@ -478,14 +478,14 @@ export function BecomePartnerModal({
           ) : !user || (statusResult && statusResult.state !== 'new_user' && !(statusResult.state === 'rejected' && allowReapply)) ? (
             <SellStatusPanel
               compact
-              status={statusResult || { state: 'guest', appliedDate: '' }}
+              status={statusResult || { state: 'guest', sellerStatus: 'none', appliedDate: '' }}
               onEditReapply={() => setAllowReapply(true)}
               onNavigateAction={onClose}
             />
           ) : step === 1 ? (
             <div className="space-y-4">
               <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3]">
-                Select the partner program you would like to apply for. Official partner accounts are registered and activated by adBay administrators after review.
+                Select the partner program you would like to apply for. Official partner accounts are registered and activated by Bonlee administrators after review.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
                 {PARTNER_CHOICES.map((choice) => {
@@ -759,8 +759,8 @@ export function BecomePartnerModal({
                     </div>
 
                     {isPickupStoreFlow && (
-                      <div className="sm:col-span-2 p-3.5 rounded-[8px] bg-teal-50/70 dark:bg-teal-950/25 border border-teal-200 dark:border-teal-500/30 space-y-3">
-                        <p className="inline-flex items-center gap-2 text-[12.5px] font-bold text-teal-900 dark:text-teal-200">
+                      <div className="sm:col-span-2 p-3.5 rounded-[8px] bg-[#F3F5F2] dark:bg-[#15803D]/15 border border-[#15803D]/25 space-y-3">
+                        <p className="inline-flex items-center gap-2 text-[12.5px] font-bold text-[#15803D] dark:text-[#4ADE80]">
                           <Store className="w-4 h-4 shrink-0" />
                           <span>Secure Physical Store Requirement</span>
                         </p>
@@ -943,7 +943,7 @@ export function BecomePartnerModal({
                   className="mt-0.5 accent-[#171717] dark:accent-[#9DFC03]"
                 />
                 <span>
-                  I confirm these details are accurate and understand that adBay administrators review and register all partner accounts.
+                  I confirm these details are accurate and understand that Bonlee administrators review and register all partner accounts.
                 </span>
               </label>
             </div>
@@ -954,7 +954,7 @@ export function BecomePartnerModal({
                 {selectedLabel} Application Submitted
               </h3>
               <p className="text-[12.5px] text-slate-600 dark:text-[#B3B3B3] max-w-md mx-auto">
-                Thank you! An adBay administrator will review your details and register your partner account once approved.
+                Thank you! An Bonlee administrator will review your details and register your partner account once approved.
               </p>
               {applicationRef && (
                 <p className="inline-block px-3 py-1 rounded bg-slate-100 dark:bg-[#242424] text-[12px] font-mono font-bold text-slate-800 dark:text-white">
