@@ -410,7 +410,9 @@ export async function placeMultivendorOrderTransaction(params: {
     }));
 
   const uniqueSellerIds = Array.from(new Set(items.map((i) => i.product.sellerId).filter(Boolean)));
-  const canCommitShipmentsAtomically = uniqueSellerIds.length <= 4;
+  // Commit shipments in dedicated per-seller batches right after the core order transaction
+  // so multi-seller orders stay well within Firestore's transaction rule evaluation limits.
+  const canCommitShipmentsAtomically = false;
 
   let computed: {
     breakdown: MultivendorOrderBreakdown;
@@ -491,6 +493,7 @@ export async function placeMultivendorOrderTransaction(params: {
 
       // Read authoritative stores/{sellerId}.commissionRate so suborders create matches Firestore rules exactly (including 0% overrides)
       const txSellerRates: Record<string, number> = { ...sellerRates };
+      const authoritativeStoreRates: Record<string, number> = {};
       for (const sellerId of uniqueSellerIds) {
         try {
           const storeSnap = await tx.get(doc(db, 'stores', sellerId));
@@ -502,6 +505,7 @@ export async function placeMultivendorOrderTransaction(params: {
               storeData.commissionRate <= 50
             ) {
               txSellerRates[sellerId] = storeData.commissionRate;
+              authoritativeStoreRates[sellerId] = storeData.commissionRate;
             }
           }
         } catch {
@@ -509,9 +513,15 @@ export async function placeMultivendorOrderTransaction(params: {
         }
       }
 
-      const hasZeroStoreOverride = uniqueSellerIds.some((sid) => txSellerRates[sid] === 0);
+      const serverRateMismatch = Boolean(
+        params.serverBreakdown &&
+          Object.entries(authoritativeStoreRates).some(([sid, authRate]) => {
+            const grp = params.serverBreakdown!.sellerGroups.find((g) => g.sellerId === sid);
+            return grp ? Math.abs(grp.commissionRate - authRate) > 0.001 : true;
+          })
+      );
       const breakdown =
-        params.serverBreakdown && liveSnaps.size === 0 && !hasZeroStoreOverride
+        params.serverBreakdown && liveSnaps.size === 0 && !serverRateMismatch
           ? params.serverBreakdown
           : computeMultivendorBreakdown({
               items: items.map((i) => ({
@@ -644,7 +654,7 @@ export async function placeMultivendorOrderTransaction(params: {
           orderNumber,
           sellerId: group.sellerId,
           storeId: group.sellerId,
-          sellerName: group.sellerName.slice(0, 120),
+          sellerName: (group.sellerName || 'Bonlee Seller').trim().slice(0, 120),
           customerId: user.uid,
           customerName: clampedCustomerName,
           customerPhone: clampedCustomerPhone,
@@ -707,8 +717,13 @@ export async function placeMultivendorOrderTransaction(params: {
           commissionAmountKES: group.commissionKES,
           sellerEarningKES: group.sellerEarningKES,
           settlementDay: settings.settlementDay || 'Monday',
-          ...(Array.isArray(matchedStore?.staffUids) && matchedStore.staffUids.length > 0
-            ? { staffUids: matchedStore.staffUids.slice(0, 25) }
+          ...(Array.isArray(matchedStore?.staffUids) &&
+          matchedStore.staffUids.filter((u): u is string => typeof u === 'string' && u.trim().length > 0).length > 0
+            ? {
+                staffUids: matchedStore.staffUids
+                  .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+                  .slice(0, 25),
+              }
             : {}),
           status: 'held',
           createdAt: serverTimestamp(),
@@ -747,7 +762,7 @@ export async function placeMultivendorOrderTransaction(params: {
         createdAt: serverTimestamp(),
       });
 
-      // Keep <= 4 seller groups in the same transaction to stay well within Firestore's 20-document rule read cap
+      // Commit core order records atomically in runTransaction; shipments run in dedicated per-seller batches below
       const atomicShipments = canCommitShipmentsAtomically
         ? writeShipmentsIntoTransaction(tx, buildShipmentInputs(createdSubs))
         : null;
@@ -759,9 +774,11 @@ export async function placeMultivendorOrderTransaction(params: {
     const rawMsg = txErr instanceof Error ? txErr.message : String(txErr);
     if (code === 'permission-denied' || /insufficient permissions/i.test(rawMsg)) {
       console.error('placeMultivendorOrderTransaction permission-denied:', {
+        phase: 'core_order_transaction',
         code,
         rawMsg,
         orderNumber,
+        orderId: orderRef.id,
         uid: user.uid,
         emailVerified: currentUser.emailVerified,
         deliveryCountyLength: params.deliveryCounty.trim().length,
@@ -769,6 +786,10 @@ export async function placeMultivendorOrderTransaction(params: {
         deliveryAddressLength: params.deliveryAddressText.trim().length,
         phoneLength: params.customerPhone.trim().length,
         sellerCount: uniqueSellerIds.length,
+        liveItemCount: items.filter((i) => liveProductIds.has(i.product.id)).length,
+        hasPickupStation: Boolean(stationId),
+        stationIdValid: !stationId || /^[a-zA-Z0-9_-]{1,128}$/.test(stationId),
+        hasLogisticsCompany: Boolean(resolvedLogisticsId),
         paymentMethod: params.paymentMethod,
         deliveryMethodCode: resolvedMethodCode,
       });
@@ -779,10 +800,28 @@ export async function placeMultivendorOrderTransaction(params: {
     throw txErr;
   }
 
-  // Fallback for large 5+ seller carts (keeps per-seller batches separate from the 20-doc rule cap)
-  const createdShipments =
-    computed.atomicShipments ??
-    (await createShipmentsForOrder(buildShipmentInputs(computed.createdSubs)));
+  // Dedicated per-seller shipment batches keep every multi-seller checkout within Firestore's rule limits
+  let createdShipments = computed.atomicShipments ?? [];
+  if (!computed.atomicShipments) {
+    try {
+      createdShipments = await createShipmentsForOrder(buildShipmentInputs(computed.createdSubs));
+    } catch (shipErr) {
+      const code = (shipErr as { code?: string })?.code;
+      const rawMsg = shipErr instanceof Error ? shipErr.message : String(shipErr);
+      console.error('placeMultivendorOrderTransaction shipment batch failed:', {
+        phase: 'shipments_batch',
+        code,
+        rawMsg,
+        orderNumber,
+        orderId: orderRef.id,
+        uid: user.uid,
+        sellerCount: uniqueSellerIds.length,
+        deliveryMethodCode: resolvedMethodCode,
+      });
+      // Core order, suborders, commissions, and payment records are already committed;
+      // avoid throwing here so the buyer is never prompted to create a duplicate order.
+    }
+  }
 
   const postTasks: Promise<unknown>[] = [
     addDoc(collection(db, 'users', user.uid, 'notifications'), {

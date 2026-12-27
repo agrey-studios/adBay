@@ -2032,7 +2032,8 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
     );
 
     // 1. Rules: 0% admin store commission override supported, default fallback stays >= 1
-    expect(rulesText).toContain('get(/databases/$(database)/documents/stores/$(data.sellerId)).data.commissionRate >= 0');
+    expect(rulesText).toContain('function storeDoc(id)');
+    expect(rulesText).toContain('storeDoc(data.sellerId).commissionRate >= 0');
     expect(rulesText).toContain('data.commissionRate >= 1 && data.commissionRate <= 50');
 
     // 2. Rules: strict product decrement & null salesCount guard
@@ -4619,5 +4620,118 @@ describe('adBay Multivendor Marketplace — End-to-End Business, Payment & Secur
       twoSellersDoor.sellerGroups.reduce((s, g) => s + g.deliveryFeeKES, 0)
     );
     expect(twoSellersDoor.totalKES).toBe(28248 + twoSellersDoor.deliveryFeeKES);
+  });
+
+  it('74. keeps multi-seller pickup_station checkout compliant with firestore.rules and splits shipment batches', async () => {
+    const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    const orderSrc = readSrc('src/services/orderService.ts');
+    const rulesSrc = readSrc('firestore.rules');
+
+    // 1. Core transaction avoids bundling shipment ledger writes inside runTransaction
+    expect(orderSrc).toContain('const canCommitShipmentsAtomically = false;');
+    expect(orderSrc).toContain('authoritativeStoreRates');
+    expect(orderSrc).toContain('serverRateMismatch');
+    expect(orderSrc).toContain("phase: 'core_order_transaction'");
+    expect(orderSrc).toContain("phase: 'shipments_batch'");
+    expect(orderSrc).toContain("sellerName: (group.sellerName || 'Bonlee Seller').trim().slice(0, 120)");
+
+    // 2. Hardened auth/admin helpers guard missing status fields and buyer create rules short-circuit before isAdmin()
+    expect(rulesSrc).toContain("!('status' in userData())");
+    expect(rulesSrc).toContain("('status' in adminData())");
+    expect(rulesSrc).toContain('function unchangedOpt(k)');
+    const shipmentsBlock = rulesSrc.slice(rulesSrc.indexOf('match /shipments/{shipmentId}'), rulesSrc.indexOf('match /shipment_items/{itemId}'));
+    const shipmentsCreate = shipmentsBlock.slice(shipmentsBlock.indexOf('allow create:'), shipmentsBlock.indexOf('allow update:'));
+    expect(shipmentsCreate.indexOf("incoming().status == 'awaiting_payment'")).toBeLessThan(shipmentsCreate.indexOf('|| isAdmin()'));
+
+    // 3. Verify 2-seller pickup_station breakdown satisfies every firestore.rules arithmetic invariant
+    const { computeMultivendorBreakdown } = await import('../src/lib/checkoutMath');
+    const productsMap = new Map([
+      [
+        'p-1',
+        {
+          id: 'p-1',
+          sellerId: 'demo-store-nairobi-tech',
+          sellerName: 'Nairobi Tech Hub',
+          name: 'Phone',
+          slug: 'phone',
+          sku: 'PH-1',
+          categoryId: 'phones-tablets',
+          priceKES: 24999,
+          stock: 10,
+          salesCount: 0,
+          images: ['https://example.com/1.jpg'],
+          freeDelivery: false,
+          status: 'active',
+        },
+      ],
+      [
+        'p-2',
+        {
+          id: 'p-2',
+          sellerId: 'demo-store-coast-botanicals',
+          sellerName: 'Coast Botanicals KE',
+          name: 'Serum',
+          slug: 'serum',
+          sku: 'SR-1',
+          categoryId: 'beauty',
+          priceKES: 3250,
+          stock: 10,
+          salesCount: 0,
+          images: ['https://example.com/2.jpg'],
+          freeDelivery: false,
+          status: 'active',
+        },
+      ],
+    ]);
+    const breakdown = computeMultivendorBreakdown({
+      items: [
+        { productId: 'p-1', quantity: 1 },
+        { productId: 'p-2', quantity: 1 },
+      ],
+      productsById: productsMap as any,
+      categoryRates: { 'phones-tablets': 6, beauty: 6 },
+      sellerRates: {},
+      deliveryMethod: 'pickup',
+      deliveryMethodCode: 'pickup_station',
+      pickupStation: {
+        id: 'st-rapture-tassia',
+        companyId: 'adbay-express',
+        companyName: 'Bonlee Express Network',
+        ownerUid: 'system-adbay',
+        isIndependent: false,
+        name: 'Rapture Centre',
+        stationCode: 'STN-TAS-01',
+        county: 'Nairobi',
+        town: 'Tassia',
+        areaNote: 'Tassia',
+        address: 'Rapture Centre, Tassia',
+        lat: -1.3,
+        lng: 36.89,
+        operatingHours: '8-6',
+        feeKES: 100,
+        handlingFeeKES: 0,
+        capacityParcels: 100,
+        activeParcelsCount: 0,
+        storageRacksCount: 5,
+        staffUids: [],
+        status: 'approved',
+        active: true,
+      },
+      useDynamicPricing: false,
+      deliveryCounty: 'Nairobi',
+      deliveryTown: 'Tassia',
+    });
+
+    expect(breakdown.discountKES).toBeLessThanOrEqual(breakdown.subtotalKES);
+    expect(breakdown.totalKES).toBe(breakdown.subtotalKES - breakdown.discountKES + breakdown.deliveryFeeKES);
+    expect(breakdown.sellerGroups).toHaveLength(2);
+    for (const g of breakdown.sellerGroups) {
+      const net = g.subtotalKES - g.discountKES;
+      expect(g.commissionRate).toBeGreaterThanOrEqual(1);
+      expect(g.commissionRate).toBeLessThanOrEqual(50);
+      expect(g.commissionKES + g.sellerEarningKES).toBe(net);
+      expect(g.commissionKES * 100).toBeGreaterThanOrEqual(net * g.commissionRate - 51);
+      expect(g.commissionKES * 100).toBeLessThanOrEqual(net * g.commissionRate + 51);
+    }
   });
 });
